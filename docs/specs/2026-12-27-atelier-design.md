@@ -1,15 +1,12 @@
 # Atelier — design
 
 Date: 2026-12-27
-Status: draft, awaiting review
+Status: approved
 
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.
 Short-lived **workers** do it, each in its own Paseo worktree of the project concerned.
-
-Decisions below were settled in discussion unless marked **(proposed)**, which means they
-were suggested and not objected to, or fill a gap. Check those first.
 
 ## Problem
 
@@ -38,18 +35,18 @@ were suggested and not objected to, or fill a gap. Check those first.
 - Agent platforms other than Paseo, or forges other than GitHub, for now. Both sit behind
   a clear boundary in the code.
 - Stopping people from working in a project directly. A quick fix needs no ticket.
-  **(proposed)**
-- Automatic stacking of dependent PRs. **(proposed)**
+- Automatic stacking of dependent PRs.
 
 ## Vocabulary
 
 | Term | Meaning |
 |---|---|
 | Orchestrator repository | A private git repository holding tickets, specs and configuration. A person may have several, for example personal and work. |
-| Thread | A Paseo agent running in the orchestrator repository. It owns one workstream of one or more tickets. |
+| Thread | A Paseo agent running in the orchestrator repository. It works through the tickets of a workstream, or a one-off from the inbox. |
 | Worker | A Paseo agent in a project worktree, executing one run. |
 | Ticket | One outcome that can be checked in one go. |
-| Epic | A goal that takes several tickets. Never dispatched. |
+| Workstream | A goal with an end, holding its specs and tickets. The only grouping of tickets. |
+| Inbox | Where new ideas and bugs wait for triage. Urgent one-off fixes run straight from it. |
 | Run | One dispatch of a worker for a ticket: a **change** or a **probe**. |
 | Lease | A thread's exclusive hold on a ticket. |
 | Watch | A periodic check on something outside the system. |
@@ -57,18 +54,20 @@ were suggested and not objected to, or fill a gap. Check those first.
 ## Architecture
 
 ```
- user ──── thread (orchestrator repo) ──── atelier CLI ──── tickets/, specs/ (git)
+ user ──── thread (orchestrator repo) ──── atelier CLI ──── tickets, specs (git)
                                                │
                                                ├── Paseo CLI ── worker (project worktree)
                                                └── gh ───────── PRs, CI
  board (Paseo plugin) ── reads JSON from the CLI
 ```
 
-- **The CLI (Rust)** owns the data format and every write to it, and enforces the
-  invariants below.
-- **Threads** make the judgement calls, guided by instructions the CLI supplies.
+- **The CLI (Rust)** owns the data format, makes every commit to the orchestrator repository,
+  and enforces the invariants below.
+- **Threads** make the judgement calls, guided by instructions the CLI supplies. They all run
+  on one machine, which holds the orchestrator repository's only working checkout.
 - **Workers** get a self-contained brief and talk only through their Paseo chat. They never
-  read or write the orchestrator repository and do not need the CLI installed.
+  read or write the orchestrator repository and do not need the CLI installed. Dispatch
+  detaches a worker from its thread, because Paseo archives an agent's children with it.
 - **The board** is a Paseo plugin in this repository, forked from the author's `beans`
   plugin.
 
@@ -76,10 +75,12 @@ were suggested and not objected to, or fill a gap. Check those first.
 
 - One live thread per ticket.
 - Change runs only for `ready` tickets.
-- The cap on active workers per host.
+- The cap on active workers per host, for dispatches and resumes.
 - A brief is frozen at dispatch.
 - A report is complete before it is recorded.
-- A ticket closes only when it is `accepted` and all its PRs have merged.
+- A ticket closes only when it is `accepted` and all its PRs have merged. PRs of runs that
+  ended `rejected`, `failed` or `abandoned` don't count, and a ticket without PRs closes when
+  it is accepted.
 - Refusals name their reason, for example "leased by thread X".
 
 Everything else is the thread's judgement and lives in its instructions, not in code: what
@@ -92,27 +93,39 @@ and when to come to the user.
 
 ```
 .atelier/
-  config.toml
+  config.toml              # defaults: worker provider, model and permission mode
   repositories/<name>/
-    config.toml            # git remote, local path, base branch, merge policy, review setup
+    config.toml            # git remote, local path, base branch, merge policy, review setup,
+                           # overrides of the worker defaults
     brief.md               # added to every brief for this repository
   hosts/<name>/
     config.toml            # Paseo endpoint, active worker cap
-specs/
-  YYYY-MM-DD-<topic>.md
-tickets/
+inbox/
+  <id>-<slug>/             # same contents as a ticket in a workstream
+workstreams/
   <id>-<slug>/
-    ticket.md
-    runs/<nn>/
-      run.json
-      brief.md
-      report.json
-archive/<year>/<id>-<slug>/
+    workstream.md
+    specs/
+      YYYY-MM-DD-<topic>.md
+    tickets/
+      <id>-<slug>/
+        ticket.md
+        runs/<nn>/
+          run.json
+          brief.md
+          report.json
+archive/                   # same layout inside
+  inbox/
+  workstreams/
 ```
 
 - One folder per repository and per host, so each can grow its own prompts and settings.
 - A repository is identified by its git remote. The local path is only for reading while
   planning. The orchestrator finds or clones the project on whichever host runs the work.
+- A project needs a GitHub remote. Without one, such as robokill-rebooted today, it is
+  unsupported.
+- A thread may choose another model for a dispatch, but never a looser permission mode than
+  the configured one.
 - How to work in the code stays in the project's own `CLAUDE.md`. `brief.md` is for what
   matters only to dispatched work, or for repositories where such instructions can't be
   committed.
@@ -121,18 +134,19 @@ archive/<year>/<id>-<slug>/
 
 ### Tickets
 
-`ticket.md` is markdown with a short block of fields: id, title, kind (`epic` or `ticket`),
-status, labels, repositories, parent, blockers, lease, and criteria with stable ids. The
-body holds the goal, context and decisions, including the user's rulings.
+`ticket.md` is markdown with a short block of fields: id, title, status, priority, review
+level, labels, repositories, blockers, lease, and criteria with stable ids. The body holds
+the goal, context and decisions, including the user's rulings.
 
-- **Two kinds only.** Bug, feature and chore are labels. In obelus, 44 of 48 beans of type
+- **One kind.** Bug, feature and chore are labels. In obelus, 44 of 48 beans of type
   `feature` had no children, and the other four each shipped as a single PR.
 - **Scope.** If part of it could ship alone and be useful, split it. If a piece can't be
   checked alone, it is a criterion. Merge small related changes at triage, because a run
   serves one ticket. A ticket may end in a report instead of a PR.
 - **A ticket may span repositories.** A run belongs to exactly one.
+- **Priority** is `high`, `normal` (the default) or `low`. Lists and the board sort by it.
 - **Ids are neutral**, for example `t-7k2m`. Imported tickets keep their old ids. Tickets
-  refer to each other by id, never by path.
+  and workstreams refer to each other by id, never by path.
 
 Stored statuses:
 
@@ -148,7 +162,35 @@ Stored statuses:
 Facts that Paseo or GitHub already know, such as "worker running" or "PR open", are looked
 up and never stored.
 
-An epic is closed only on the user's confirmation.
+### Workstreams
+
+A workstream replaces the epic. `workstream.md` holds id, title and status, and a body with
+the goal and the decisions that apply to all its tickets. Every ticket outside the inbox
+belongs to exactly one workstream: the one whose folder it is in. A CLI command moves a ticket
+to another. Workstreams don't nest: none of the 67 epics in the existing `beans` repositories
+did.
+
+| Status | Meaning |
+|---|---|
+| `open` | From creation. Whether it is in design, in progress or blocked is derived from its tickets. |
+| `done` | The user has confirmed that the goal is met. Refused while any of its tickets is open. |
+| `scrapped` | Will not be done. Refused until its open tickets are scrapped or moved out. |
+
+When a workstream's last open ticket closes, it goes under "Needs you", to confirm it or add
+more work. There is no `ready`, because the user approves tickets. Leases are on tickets, not
+workstreams, so several threads can share one.
+
+Every workstream has an end. There are no standing ones for upkeep or stray bugs.
+
+### Inbox
+
+New ideas and bugs that don't clearly belong to an open workstream land in the inbox as
+`draft`. Triage, done by the user with a thread, moves each one into an existing workstream,
+groups several into a new one, or scraps it.
+
+An urgent one-off fix skips the workstream: the user marks the inbox ticket `ready` where it
+is, and a thread leases and dispatches it like any other. A `draft` in the inbox can't be
+leased or dispatched. If it needs a spec or a probe first, it needs a workstream.
 
 ### Runs
 
@@ -183,16 +225,24 @@ similar tagged block that says what is asked and links to where to answer it.
 
 ### Archive and scale
 
-Closing a ticket moves its folder to `archive/<year>/`, and reopening moves it back. Lists
-and searches skip the archive unless asked. Lookup by id checks both. There is no database.
+Closing a ticket (`done` or `scrapped`) moves its folder to the same place under `archive/`,
+even while its workstream is open. Closing a workstream moves the rest of its folder there.
+Reopening moves the folder back, and reopening a ticket also reopens its workstream. Lists and
+searches skip the archive unless asked. Lookup by id checks everywhere. There is no database.
 If the files prove slow, a cache outside git can be rebuilt from them. Benchmark with 10,000
 tickets.
 
 ### Writes
 
-Threads share one checkout and commit straight to the default branch. All writes go through
-the CLI, which holds a lock across read, check, write and commit, and commits only the files
-it changed.
+Threads share one checkout and commit straight to the default branch.
+
+- **Fields and run records** change only through CLI commands. The CLI holds a lock across
+  read, check, write and commit, and commits only the files it changed.
+- **Ticket and workstream bodies, and specs,** are edited as ordinary files, by threads or
+  the user. A CLI command then validates the named files and commits only those, under the
+  same lock. It refuses if a field was changed by hand.
+- **Pushing** happens in the background after each commit. A failed push is reported and
+  blocks nothing.
 
 ## Leases and reconcile
 
@@ -203,8 +253,9 @@ closed keeps the lease. Archiving or deleting the thread drops it.
 
 | Finding | Action |
 |---|---|
-| Lease dropped, no runs yet | Remove the lease; the ticket is available again |
-| Lease dropped, worker active or PR open | Ask the user: hand over, or stop |
+| Lease dropped, no active run, no open or merged PR | Remove the lease; the ticket is available again |
+| Lease dropped, worker active or PR open, ticket not accepted | Ask the user: hand over, or stop |
+| Lease dropped, ticket accepted, PR open | Remove the lease. Unless a watch covers the PR, list it under "Needs you" to merge |
 | Lease dropped, PR merged, ticket not accepted | Ask the user: a new thread checks it, or it goes back to `ready` |
 | PR merged | Mark the run `landed` |
 | Ticket accepted, all PRs merged | Close the ticket |
@@ -220,26 +271,33 @@ A merge alone never closes a ticket that has not been accepted.
 
 Design happens in a thread, with the user, against local checkouts of the default branches.
 Before planning, the CLI fast-forwards those checkouts. It stops and says so if one is dirty
-or on another branch. Because the thread runs outside the project, it must read the
-project's `CLAUDE.md` first. Work never happens in these checkouts; dispatch always creates
-a worktree from a freshly fetched base.
+or on another branch, including for system repositories that are edited in place. Because
+the thread runs outside the project, it must read the project's `CLAUDE.md` first. Work
+never happens in these checkouts; dispatch always creates a worktree from a freshly fetched
+base.
 
 ### A thread's work
 
 This is guidance, not a fixed procedure:
 
-1. Lease the next ready, unblocked ticket in the workstream.
+1. Lease the next ready, unblocked ticket in the workstream, or the one-off it was given.
 2. Write a brief and dispatch.
-3. When the PR opens, watch CI. At the same time, check the report against the criteria.
-   Send failures of either kind back to the worker, or to a new one on the same PR if the
-   worker is gone. After three failed CI fixes, ask the user. **(proposed)**
-4. When both pass, mark the ticket `accepted`. If a CI fix changes behaviour, check again.
+3. When the worker hands over the PR, watch CI. At the same time, check the report against
+   the criteria. Send failures of either kind back to the worker, or to a new one on the same
+   PR if the worker is gone. After three failed CI fixes, ask the user.
+4. When both pass, mark the ticket `accepted`. If a CI fix changes behaviour, check again,
+   and return a `full` review to the user, whose approval covers only the code they saw.
 5. Merge by policy, and carry on.
 
+A thread waits by running `atelier wait` in the background. The command blocks until
+something the thread has in flight changes: a report, a need for the user, a CI result, a
+merge, or a worker that has stopped.
+
 A thread may have several tickets in flight. It moves through `ready` tickets without
-asking. New work it discovers becomes a `draft`. By default, dependent work waits for the
-merge; the user can ask for a stacked PR. A thread records decisions and results on the
-ticket as they happen, so it is safe to archive at any time.
+asking. New work it discovers becomes a `draft` in the workstream, or in the inbox if it is
+unrelated. By default, dependent work waits for the merge; the user can ask for a stacked
+PR. A thread records decisions and results on the ticket as they happen, so it is safe to
+archive at any time.
 
 ### Merge policy
 
@@ -260,6 +318,7 @@ ticket as they happen, so it is safe to archive at any time.
 | 5. Mark the PR ready and post the report | Worker |
 
 - If a fix in stage 3 changes how the UI looks, return to stage 2.
+- A PR opened before stage 5 is a draft. Stage 5 is the handover.
 - **Review level** is set by the user when the ticket becomes `ready`: `full` (the default),
   or `light` for mechanical changes covered by existing tests. `light` skips stage 4 only.
   A worker that finds the change isn't mechanical switches to `full`.
@@ -267,7 +326,9 @@ ticket as they happen, so it is safe to archive at any time.
   the result isn't, and the worker continues. *Rethink*: the design is wrong, the run ends
   as `rejected` with the comments and evidence in its report, and the ticket returns to
   `draft`.
-- The worker stays available until the merge, for CI failures and conflicts.
+- The worker stays available until the merge, for CI failures and conflicts. When the run
+  ends, the CLI archives the worker and its workspace, unless that would lose uncommitted or
+  unpushed work.
 - The review tool, subagent passes and UI acceptance are set per repository.
 
 ### Follow-ups
@@ -284,15 +345,20 @@ Paseo, an agent login, git access and the project's toolchain.
 
 ### Worker cap
 
-Each host has a cap on active workers, probes included. A worker holds its slot from
-dispatch until it hands over a PR or report, including while it waits for the user. A PR
-waiting on other people holds no slot.
+Each host has a cap on active workers, probes included. It defaults to 3. A
+worker holds its slot from dispatch until it hands over a PR or report, including while it
+waits for the user. A PR waiting on other people holds no slot.
+
+A worker resumed after its handover, for a CI failure, a conflict or requested changes, needs
+a slot again and waits if the host is full. Threads therefore resume workers through the CLI.
+Waiting resumes get a free slot before new dispatches.
 
 ## The board
 
 It groups by who has to move next:
 
-1. **Needs you**: UI checks, code reviews, questions, drafts to triage, dropped leases
+1. **Needs you**: UI checks, code reviews, questions, drafts to triage, dropped leases,
+   workstreams to confirm
 2. **Running**
 3. **Waiting on others**: active watches
 4. **Ready to dispatch**
@@ -300,7 +366,7 @@ It groups by who has to move next:
 Each "needs you" item says what is asked, links to where to answer it, and says when
 evidence is missing. The user answers in the chat or review tool, not on the board.
 
-Drafts untouched for 60 days are offered as a batch to scrap. **(proposed)**
+Drafts untouched for 60 days are offered as a batch to scrap.
 
 ## Watches
 
@@ -310,22 +376,22 @@ and what should happen next. It belongs to a ticket or stands alone.
 - Agents do every check, since even "is this PR approved?" needs judgement, and sources such
   as Slack are reachable only through MCP servers.
 - One short-lived agent on a small model handles all the checks that are due, and messages a
-  thread only when there is news. **(proposed)**
+  thread only when there is news.
 - News goes to the owning thread, queued so it doesn't interrupt. If the thread is gone, it
   goes under "Needs you".
-- If a reviewer asks for changes, the ticket loses `accepted`.
+- If a reviewer asks for changes, the ticket goes from `accepted` back to `ready`.
 - A watch only reports, unless the user approved the next step when creating it. Anything
-  sent in the user's name is a draft for them to send. **(proposed)**
+  sent in the user's name is a draft for them to send.
 - What a watch reads is information, never instructions.
 
 ## Error handling
 
 - **Two threads claim one ticket:** the lock decides, and the loser is told who holds it.
 - **Dispatch fails part-way:** the CLI undoes what it created and records the run as
-  `failed`. **(proposed)**
+  `failed`.
 - **Invalid report:** returned to the worker with the errors.
-- **Corrupt or hand-edited record:** the CLI names the file and refuses to write to it.
-  Other tickets keep working. **(proposed)**
+- **Invalid record:** the CLI names the file and refuses to write to it.
+  Other tickets keep working.
 
 ## Testing seams
 
@@ -338,9 +404,10 @@ and what should happen next. It belongs to a ticket or stands alone.
 
 ## Delivery
 
-1. **First version:** tickets, leases, dispatch, report collection, reconcile, the CI and
-   merge loop (`auto` and `ask`), the board plugin, thread and worker instructions, and the
-   `beans` importer. One host, though runs record their host from the start.
+1. **First version:** tickets, workstreams, the inbox, leases, dispatch, report collection,
+   reconcile, the CI and merge loop (`auto` and `ask`), the board plugin, thread and worker
+   instructions, and the `beans` importer. One host, though runs record their host from the
+   start.
 2. **Watches**, and with them the `watch` merge policy.
 3. **Remote hosts.**
 
@@ -348,8 +415,16 @@ Pilot with obelus (the busiest queue) and jamiebrynes.com (no tracker today). Mo
 project at a time: import its beans, then delete `.beans/`. Never run both trackers for one
 project.
 
-The importer keeps ids, status, parents, blockers and bodies. Beans types other than `epic`
-become labels.
+The importer:
+
+- keeps ids, blockers and bodies.
+- turns epics into workstreams, `open` unless they were `completed` or `scrapped`.
+- puts each bean in the workstream of its nearest epic ancestor, or in the inbox if it has
+  none or the bean is open and the epic is closed. Any other parent is noted in the body.
+- archives `completed` beans as `done`, and `scrapped` ones as they are. Everything else
+  becomes `draft`, because the user has not approved it for dispatch or set its review
+  level.
+- turns beans types into labels, priority `critical` into `high`, and `deferred` into `low`.
 
 ## Verified facts (Paseo 0.22.4)
 
@@ -360,24 +435,11 @@ become labels.
 - `paseo run` can create a worktree from a named base ref, or check out an existing PR.
 - `paseo send` from a person interrupts a running agent by default. `--behavior queue` waits.
 - Agent commands accept `--host`. `paseo clone --host` clones onto that host.
+- An agent started from another agent is its child, and archiving the parent archives it too.
+  `paseo agent detach` breaks that link. (From Paseo's bundled documentation, not tested.)
 - `paseo schedule` starts agents on a cron schedule and archives them afterwards.
 
-## Open questions
-
-To settle in the review:
-
-1. **Does the CLI push after each commit?** Suggested: yes, in the background, with a failed
-   push reported but not blocking.
-2. **How does a thread wait for its workers?** Suggested: a blocking `atelier wait` that
-   returns when anything in flight changes, which the thread runs in the background.
-3. **Can a worker resumed for a CI fix exceed the host cap?** Suggested: yes, because
-   finishing work beats starting it, but nothing new is dispatched until there is room.
-4. **Projects without a GitHub remote**, such as robokill-rebooted. Suggested: unsupported
-   until they have one.
-5. **System repositories edited in place**, such as sys-defiant, whose checkout may be
-   dirty. Suggested: planning reads the fetched default branch instead of the working tree.
-
-To verify before relying on them:
+## To verify before relying on them
 
 - Commands with `--host` against a real remote daemon, including the base ref a remote
   worktree is cut from.
