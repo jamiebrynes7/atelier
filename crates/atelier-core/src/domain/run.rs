@@ -26,6 +26,8 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<Worker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<Acceptance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<End>,
 }
 
@@ -41,6 +43,14 @@ impl Run {
         };
         self.end = Some(end);
         ended
+    }
+
+    pub(crate) fn outcome(&self) -> Option<Outcome> {
+        self.end.as_ref().map(|end| end.outcome)
+    }
+
+    pub(crate) fn accepted_commit(&self) -> Option<&Commit> {
+        self.accepted.as_ref().map(|accepted| &accepted.commit)
     }
 }
 
@@ -226,6 +236,13 @@ text_type!(WorkspaceId, "a workspace id");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Acceptance {
+    pub at: Timestamp,
+    pub commit: Commit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct End {
     pub at: Timestamp,
     pub outcome: Outcome,
@@ -236,17 +253,21 @@ pub struct End {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
+    Landed,
     Answered,
     Rejected,
     Failed,
+    Abandoned,
 }
 
 impl Display for Outcome {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(match self {
+            Self::Landed => "landed",
             Self::Answered => "answered",
             Self::Rejected => "rejected",
             Self::Failed => "failed",
+            Self::Abandoned => "abandoned",
         })
     }
 }

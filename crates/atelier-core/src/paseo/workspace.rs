@@ -48,10 +48,13 @@ impl Workspace {
         Answer::to(&args, PATIENCE)?.read()
     }
 
+    pub(crate) fn all() -> Result<Vec<Self>, Error> {
+        let listed = Listed::all()?.into_iter();
+        Ok(listed.map(|listed| listed.workspace).collect())
+    }
+
     pub(crate) fn all_titled(title: &str) -> Result<Vec<Self>, Error> {
-        let args = ["workspace", "ls", "--background", "--json"];
-        let listed: Vec<Listed> = Answer::to(&args, PATIENCE)?.read()?;
-        Ok(listed
+        Ok(Listed::all()?
             .into_iter()
             .filter(|listed| listed.name == title)
             .map(|listed| listed.workspace)
@@ -85,8 +88,16 @@ impl Workspace {
     }
 
     pub(crate) fn archive_with_its_agents(&self) -> Result<Option<KeptDirectory>, Error> {
+        self.archive(&["--force"])
+    }
+
+    pub(crate) fn archive_unless_paseo_objects(&self) -> Result<Option<KeptDirectory>, Error> {
+        self.archive(&[])
+    }
+
+    fn archive(&self, options: &[&str]) -> Result<Option<KeptDirectory>, Error> {
         let id = self.id.to_string();
-        let args = ["workspace", "archive", &id, "--force", "--json"];
+        let args = [&["workspace", "archive", &id, "--json"], options].concat();
         let Archived { kept } = Answer::to(&args, PATIENCE)?.read()?;
         Ok(kept)
     }
@@ -119,6 +130,13 @@ struct Listed {
     name: String,
     #[serde(flatten)]
     workspace: Workspace,
+}
+
+impl Listed {
+    fn all() -> Result<Vec<Self>, Error> {
+        let args = ["workspace", "ls", "--background", "--json"];
+        Answer::to(&args, PATIENCE)?.read()
+    }
 }
 
 #[derive(Deserialize)]

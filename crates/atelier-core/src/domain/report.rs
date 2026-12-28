@@ -20,6 +20,13 @@ pub struct Report {
 }
 
 impl Report {
+    pub fn pull_request(&self) -> Option<&PullRequest> {
+        match &self.findings {
+            Findings::Change(change) => change.pr.as_ref(),
+            Findings::Probe(_) => None,
+        }
+    }
+
     pub(crate) fn parse(kind: Kind, content: &[u8]) -> Result<Self, serde_json::Error> {
         Ok(match kind {
             Kind::Change => serde_json::from_slice::<Record<Change>>(content)?.into(),
@@ -490,6 +497,7 @@ mod tests {
                 .collect(),
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
             worker: None,
+            accepted: None,
             end: None,
         }
     }

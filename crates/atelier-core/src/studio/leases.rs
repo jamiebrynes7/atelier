@@ -139,3 +139,14 @@ impl Studio {
         }
     }
 }
+
+pub(crate) fn check_holder(ticket: &Ticket, thread: &agent::Id) -> Result<(), StudioError> {
+    match &ticket.fields.lease {
+        Some(holder) if holder == thread => Ok(()),
+        Some(holder) => Err(StudioError::Leased {
+            id: ticket.id.clone(),
+            holder: holder.clone(),
+        }),
+        None => Err(StudioError::LeaseNeeded(ticket.id.clone())),
+    }
+}

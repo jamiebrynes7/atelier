@@ -91,6 +91,13 @@ impl Paseo {
         fs::write(path, inspected.to_string()).unwrap();
     }
 
+    pub fn end_turn(&self, agent: &str) {
+        let path = self.path("agents").join(agent);
+        let inspected = fs::read_to_string(&path).unwrap();
+        let ended = inspected.replace(r#""Status":"running""#, r#""Status":"idle""#);
+        fs::write(path, ended).unwrap();
+    }
+
     pub fn log(&self, agent: &str, item: &Value) {
         let path = self.path("chats").join(agent);
         let mut chat: Value = match fs::read(&path) {

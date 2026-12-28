@@ -10,12 +10,15 @@ use crate::paseo::{Answer, Error};
 
 const NO_MODEL: &str = "-";
 const MODE_IF_UNKNOWN: &str = "default";
+const BETWEEN_TURNS: [&str; 3] = ["idle", "closed", "error"];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct Inspected {
     id: String,
     pub(crate) archived: bool,
+    #[serde(default, deserialize_with = "if_understood")]
+    status: Option<String>,
     #[serde(default, deserialize_with = "if_understood")]
     provider: Option<Provider>,
     #[serde(default, deserialize_with = "if_understood")]
@@ -38,6 +41,11 @@ impl Inspected {
             true => Ok(inspected),
             false => Err(Error::OtherAgent(inspected.id)),
         }
+    }
+
+    pub(crate) fn is_between_turns(&self) -> bool {
+        let status = self.status.as_deref();
+        self.archived || status.is_some_and(|status| BETWEEN_TURNS.contains(&status))
     }
 
     pub(crate) fn settings(self) -> Settings {

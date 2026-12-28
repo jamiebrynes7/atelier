@@ -2,9 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::domain::agent::Id;
 use crate::paseo::inspect::Inspected;
-use crate::paseo::{Error, PATIENCE, ask_each};
-
-const AGENT_NOT_FOUND: &str = "AGENT_NOT_FOUND";
+use crate::paseo::{Error, PATIENCE};
+use crate::program::ask_each;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presence {
@@ -30,7 +29,7 @@ impl Presence {
             Ok(Inspected {
                 archived: false, ..
             }) => Ok(Self::Live),
-            Err(Error::Refused { code, .. }) if code == AGENT_NOT_FOUND => Ok(Self::Gone),
+            Err(error) if error.is_agent_not_found() => Ok(Self::Gone),
             Err(error) => Err(error),
         }
     }
@@ -42,7 +41,7 @@ mod tests {
     use std::process::ExitStatus;
 
     use super::*;
-    use crate::paseo::Answer;
+    use crate::paseo::{AGENT_NOT_FOUND, Answer};
 
     const AGENT: &str = "9a41f4ab-21ec-4eee-b0b1-63dd7261e336";
 

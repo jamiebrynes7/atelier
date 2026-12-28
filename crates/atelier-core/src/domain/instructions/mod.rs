@@ -259,6 +259,7 @@ mod tests {
             criteria: Vec::new(),
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
             worker: None,
+            accepted: None,
             end: None,
         };
         let values = Values {

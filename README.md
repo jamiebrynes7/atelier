@@ -110,8 +110,40 @@ atelier run requests
 history. It checks the report again and, if something is wrong, names every problem and saves nothing.
 A probe ends with its report, and so does a change that reports `rejected` or `failed`. A `completed`
 change stays open, and a newer report replaces the saved one until the run has ended. `show` prints a
-run with its report and open request. `requests` lists what the workers of all active runs are waiting
-for, with the link to answer it.
+run with its report, its open request and what GitHub says about its PR: the newest commit, the checks,
+and whether it is ready to merge or why not. `requests` lists what the workers of all active runs are
+waiting for, with the link to answer it.
+
+When the thread has checked a report against the criteria, it accepts the ticket and merges it:
+
+```bash
+atelier ticket accept <ticket> --checked <commit>
+atelier ticket merge <ticket>
+```
+
+`accept` needs a saved report from every run that wasn't rejected, failed or abandoned. `--checked` is
+the full hash of the commit that was checked, once for each PR. It must be the PR's newest commit, and
+GitHub must consider the PR ready to merge, into the repository's `base_branch`. A ticket without a PR
+to merge is `done` with that.
+
+`merge` merges only the accepted commits, then marks the runs as `landed`, and closes and archives the
+ticket once all its PRs have merged. After a new push, accept again. It can be run again at any time: a
+PR that was merged on GitHub is only recorded, whichever branch it was merged into. Two settings in a
+repository's `config.toml` say how it merges:
+
+- `merge_policy`: `ask` needs `--approved`, with which the thread says that you agreed. `auto` doesn't.
+- `merge_method`: `rebase` (the default), `squash` or `merge`. GitHub has to allow it for the repository.
+
+GitHub decides whether a PR is ready, so name the checks that a merge needs as required in a ruleset
+there. Without one, a check that GitHub creates late can be missed, and a repository without CI is
+ready at once. Both commands need [`gh`](https://cli.github.com), logged in.
+
+When a run ends, its worker and workspace are archived in Paseo. They are kept while the worker's turn
+hasn't ended, and if the worktree has uncommitted changes or a commit that no branch on GitHub has.
+`atelier run clean` tries again and lists what it had to keep, with the reasons.
+
+Once all tickets of a workstream are closed, `atelier workstream list` says that it waits for you to
+confirm it, which `atelier workstream done <workstream>` does.
 
 At most three workers run at a time. To change that, set `worker_cap` in `hosts/local/config.toml`.
 A run holds its slot until its report is saved, it ends, or Paseo says that its worker is archived

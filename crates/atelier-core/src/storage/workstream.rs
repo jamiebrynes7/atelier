@@ -96,6 +96,15 @@ impl Storage {
         Ok(open)
     }
 
+    pub(crate) fn has_tickets(&self, shelf: Shelf, id: &Id) -> Result<bool, Error> {
+        let tickets = shelf.tickets(&Home::Workstream(id.clone()));
+        let folders = self.folders_in::<ticket::Id, _>(&tickets)?;
+        Ok(folders.iter().any(|folder| {
+            let path = folder.path.join(storage::ticket::FILE);
+            self.root.join(path).is_file()
+        }))
+    }
+
     pub(crate) fn unused_workstream_id(&self) -> Result<Id, Error> {
         loop {
             let id = Id::random()?;

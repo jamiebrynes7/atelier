@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -87,7 +88,7 @@ impl Checkout {
             .get(base.as_str())
             .ok_or_else(|| Error::NoSuchBranch(base.clone()))?
             .parse()?;
-        self.git.fetch_without_updating_refs(base.as_str())?;
+        self.git.fetch_without_updating_refs([base.as_str()])?;
         self.git.commit_of(base_commit.as_str())?;
         self.try_to_move_tracking_branch(base, &base_commit);
         Ok(Origin {
@@ -115,6 +116,29 @@ impl Checkout {
         Ok(self.git.commit_of("HEAD")?.parse()?)
     }
 
+    pub(crate) fn is_dirty(&self) -> Result<bool, Error> {
+        Ok(self.git.is_dirty()?)
+    }
+
+    pub(crate) fn origin_has(&self, commit: &Commit) -> Result<bool, Error> {
+        let git = &self.git;
+        let branches = git.branches_on_origin(&["*"])?;
+        let is_known = || git.is_part_of_any(commit.as_str(), tips(&branches));
+        if branches.is_empty() {
+            return Ok(false);
+        }
+        if is_known()? {
+            return Ok(true);
+        }
+        git.fetch_without_updating_refs(branches.keys().map(String::as_str))?;
+        Ok(is_known()?)
+    }
+
+    pub(crate) fn is_part_of(&self, commit: &Commit, tip: &Commit) -> Result<bool, Error> {
+        let git = &self.git;
+        Ok(git.is_part_of_any(commit.as_str(), [tip.as_str()])?)
+    }
+
     pub(crate) fn tip_of(&self, branch: &Branch) -> Result<Commit, Error> {
         let tip = self.git.commit_of(&format!("refs/heads/{branch}"))?;
         Ok(tip.parse()?)
@@ -123,6 +147,10 @@ impl Checkout {
     pub(crate) fn delete_branch(&self, branch: &Branch) -> Result<(), Error> {
         Ok(self.git.delete_branch(branch.as_str())?)
     }
+}
+
+fn tips(branches: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
+    branches.values().map(String::as_str)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

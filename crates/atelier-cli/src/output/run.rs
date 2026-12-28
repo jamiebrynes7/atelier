@@ -4,14 +4,17 @@ use std::path::Path;
 use atelier_core::domain::agent;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::report::{Findings, FollowUp, Judged, Report, Verdict};
+use atelier_core::domain::repository::{self, Commit};
 use atelier_core::domain::request::{self, Need, Request};
 use atelier_core::domain::run::{self, End, Run};
+use atelier_core::github::pull_request::{Check, PullRequest, Readiness};
 use atelier_core::storage::run::Stored;
 use atelier_core::studio::reports::{Collected, OpenRequest, Requests, Shown};
 use atelier_core::studio::tickets::Edited;
 use jiff::Timestamp;
 use serde::Serialize;
 
+use crate::output::merging::{KeptJson, kept_text};
 use crate::output::{json, line};
 
 #[derive(Serialize)]
@@ -28,6 +31,7 @@ struct CollectedJson<'a> {
     run: RunJson<'a>,
     report: &'a Report,
     changed: bool,
+    kept: Option<KeptJson<'a>>,
 }
 
 #[derive(Serialize)]
@@ -38,6 +42,43 @@ struct ShownJson<'a> {
     request: Option<RequestJson<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_error: Option<String>,
+    pull_request: Option<PullRequestJson<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pull_request_error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PullRequestJson<'a> {
+    url: &'a repository::PullRequest,
+    state: String,
+    draft: bool,
+    head: &'a Commit,
+    merged_at: Option<Timestamp>,
+    checks: &'a [Check],
+    ready: bool,
+    reason: Option<String>,
+}
+
+impl<'a> From<&'a PullRequest> for PullRequestJson<'a> {
+    fn from(seen: &'a PullRequest) -> Self {
+        Self {
+            url: &seen.address,
+            state: seen.state().to_string(),
+            draft: seen.is_draft,
+            head: &seen.head,
+            merged_at: match seen.readiness {
+                Readiness::Merged { at } => Some(at),
+                Readiness::Ready | Readiness::Blocked(_) => None,
+            },
+            checks: &seen.checks,
+            ready: seen.readiness == Readiness::Ready,
+            reason: match &seen.readiness {
+                Readiness::Ready => None,
+                Readiness::Merged { .. } => Some("it has already been merged".to_owned()),
+                Readiness::Blocked(obstacle) => Some(obstacle.to_string()),
+            },
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -125,6 +166,7 @@ pub(crate) fn collected_json(collected: &Collected) -> io::Result<()> {
         run: RunJson::from(&collected.stored),
         report: &collected.report,
         changed: collected.edited == Edited::Changed,
+        kept: collected.kept.as_ref().map(KeptJson::from),
     })
 }
 
@@ -150,7 +192,11 @@ pub(crate) fn collected_text(collected: &Collected) -> io::Result<()> {
         (Edited::Unchanged, Some(_)) => {
             format!("nothing changed: {id} has ended, so its report stays as saved ({outcome})")
         }
-    })
+    })?;
+    match &collected.kept {
+        Some(kept) => kept_text(&mut io::stdout().lock(), kept),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn shown_json(shown: &Shown) -> io::Result<()> {
@@ -164,6 +210,13 @@ pub(crate) fn shown_json(shown: &Shown) -> io::Result<()> {
             .and_then(Option::as_ref)
             .map(RequestJson::from),
         request_error: shown.request.as_ref().err().map(ToString::to_string),
+        pull_request: shown
+            .pull_request
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map(PullRequestJson::from),
+        pull_request_error: shown.pull_request.as_ref().err().map(ToString::to_string),
     })
 }
 
@@ -193,9 +246,32 @@ pub(crate) fn shown_text(shown: &Shown) -> io::Result<()> {
         }
         Err(reason) => writeln!(out, "request:     not known: {reason}")?,
     }
+    match &shown.pull_request {
+        Ok(None) => {}
+        Ok(Some(seen)) => pull_request_text(&mut out, seen)?,
+        Err(reason) => writeln!(out, "pr state:    not known: {reason}")?,
+    }
     match &shown.report {
         None => writeln!(out, "report:      none"),
         Some(report) => report_text(&mut out, report),
+    }
+}
+
+fn pull_request_text(out: &mut impl Write, seen: &PullRequest) -> io::Result<()> {
+    match &seen.readiness {
+        Readiness::Ready => writeln!(out, "pr state:    ready to merge")?,
+        Readiness::Merged { at } => writeln!(out, "pr state:    merged at {at}")?,
+        Readiness::Blocked(obstacle) => {
+            writeln!(out, "pr state:    not ready to merge: {obstacle}")?;
+        }
+    }
+    writeln!(out, "pr commit:   {}", seen.head)?;
+    match &seen.checks[..] {
+        [] => writeln!(out, "pr checks:   none"),
+        checks => {
+            let checks: Vec<_> = checks.iter().map(ToString::to_string).collect();
+            writeln!(out, "pr checks:   {}", checks.join(", "))
+        }
     }
 }
 

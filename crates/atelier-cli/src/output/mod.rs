@@ -1,3 +1,4 @@
+pub(crate) mod merging;
 pub(crate) mod run;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,6 +62,8 @@ struct WorkstreamJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     open_tickets: Option<&'a [ticket::Id]>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    awaits_confirmation: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     tickets: Option<Vec<TicketJson<'a>>>,
 }
 
@@ -93,6 +96,7 @@ struct ResolvedRepositoryJson<'a> {
     path: Option<&'a Path>,
     base_branch: &'a repository::Branch,
     merge_policy: repository::MergePolicy,
+    merge_method: repository::MergeMethod,
     worker: &'a worker::Settings,
     folder: &'a Path,
 }
@@ -216,6 +220,7 @@ impl<'a> WorkstreamJson<'a> {
             path: &stored.path,
             body: Some(&stored.workstream.body),
             open_tickets: None,
+            awaits_confirmation: None,
             tickets: None,
         }
     }
@@ -307,6 +312,7 @@ pub(crate) fn workstreams_json(listing: &WorkstreamListing) -> io::Result<()> {
             .map(|listed| WorkstreamJson {
                 body: None,
                 open_tickets: Some(&listed.open_tickets),
+                awaits_confirmation: Some(listed.awaits_confirmation),
                 ..WorkstreamJson::full(&listed.stored)
             })
             .collect(),
@@ -345,9 +351,13 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
         .unwrap_or_default();
     for listed in &listing.workstreams {
         let fields = &listed.stored.workstream.fields;
+        let waiting = match listed.awaits_confirmation {
+            true => "  (waiting for the user to confirm it)",
+            false => "",
+        };
         writeln!(
             out,
-            "{:id_width$}  {:8}  {:3} open  {}",
+            "{:id_width$}  {:8}  {:3} open  {}{waiting}",
             listed.stored.workstream.id,
             fields.status,
             listed.open_tickets.len(),
@@ -509,6 +519,7 @@ pub(crate) fn repository_json(
         path: place,
         base_branch: &settings.base_branch,
         merge_policy: settings.merge_policy,
+        merge_method: settings.merge_method,
         worker,
         folder: &stored.folder,
     })
@@ -547,6 +558,7 @@ pub(crate) fn repository_text(
     }
     writeln!(out, "base branch:     {}", settings.base_branch)?;
     writeln!(out, "merge policy:    {}", settings.merge_policy)?;
+    writeln!(out, "merge method:    {}", settings.merge_method)?;
     writeln!(out, "provider:        {}", or_not_set(&worker.provider))?;
     writeln!(out, "model:           {}", or_not_set(&worker.model))?;
     let mode = or_not_set(&worker.permission_mode);

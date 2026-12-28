@@ -18,6 +18,7 @@ use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::instructions::Templates;
 use crate::studio::launch::Launch;
+use crate::studio::leases::check_holder;
 use crate::studio::slots::{Room, Slots};
 use crate::studio::tickets::now;
 use crate::studio::triage::refuse_closed;
@@ -166,6 +167,7 @@ impl Studio {
                 criteria: ticket.fields.criteria.items().to_vec(),
                 dispatched_at: now()?,
                 worker: None,
+                accepted: None,
                 end: None,
             };
             let values = Values {
@@ -253,17 +255,8 @@ impl Studio {
 
 fn check_dispatch(ticket: &Ticket, kind: run::Kind, thread: &agent::Id) -> Result<(), StudioError> {
     refuse_closed(ticket)?;
+    check_holder(ticket, thread)?;
     let id = ticket.id.clone();
-    match &ticket.fields.lease {
-        Some(holder) if holder == thread => {}
-        Some(holder) => {
-            return Err(StudioError::Leased {
-                id,
-                holder: holder.clone(),
-            });
-        }
-        None => return Err(StudioError::LeaseNeeded(id)),
-    }
     let status = ticket.fields.status;
     if !kind.accepts().contains(&status) {
         return Err(StudioError::NotDispatchable { id, status, kind });

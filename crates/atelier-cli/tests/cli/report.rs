@@ -1,135 +1,13 @@
-use std::fs;
 use std::process::Stdio;
 
 use serde_json::{Value, json};
 
 use crate::dispatcher::{ALICE, Dispatcher, sandbox, wait_until};
 use crate::paseo::{Agent, Fault};
-use crate::support::{Sandbox, stderr_of_refused};
+use crate::support::stderr_of_refused;
+use crate::worker::{PR, Worker, at, call, change, probe, time};
 
-const PR: &str = "https://github.com/me/site/pull/41";
 const LINK: &str = "obelus://session/ob-4k2m9x";
-
-struct Worker<'a> {
-    dispatcher: &'a Dispatcher<'a>,
-    number: String,
-    agent: String,
-}
-
-impl<'a> Worker<'a> {
-    fn start(dispatcher: &'a Dispatcher<'a>, kind: &str) -> Self {
-        let started = dispatcher.start(kind, &[]);
-        let id = started["id"].as_str().unwrap();
-        Self {
-            dispatcher,
-            number: id.rsplit_once('-').unwrap().1.to_owned(),
-            agent: started["worker"]["agent"].as_str().unwrap().to_owned(),
-        }
-    }
-
-    fn sandbox(&self) -> &Sandbox {
-        self.dispatcher.sandbox
-    }
-
-    fn id(&self) -> String {
-        self.dispatcher.run_id(&self.number)
-    }
-
-    fn calls(&self, minute: u8, tool: &str, input: &Value) {
-        let output = format!("Accepted at {}", time(minute));
-        self.sandbox()
-            .paseo
-            .log(&self.agent, &call(tool, input, &output, "completed"));
-    }
-
-    fn reports(&self, minute: u8, report: &Value) {
-        self.calls(minute, "atelier_report", report);
-    }
-
-    fn asks(&self, minute: u8, kind: &str, ask: &str, link: Option<&str>) {
-        let mut input = json!({"kind": kind, "ask": ask});
-        if let Some(link) = link {
-            input["link"] = json!(link);
-        }
-        self.calls(minute, "atelier_request", &input);
-    }
-
-    fn collect(&self) -> Value {
-        self.sandbox().json(&["run", "collect", &self.id()])
-    }
-
-    fn show(&self) -> Value {
-        self.sandbox().json(&["run", "show", &self.id()])
-    }
-
-    fn refused(&self) -> String {
-        let commits = self.sandbox().commits();
-        let error = self.sandbox().fail(&["run", "collect", &self.id()]);
-        assert_eq!(self.sandbox().commits(), commits);
-        error
-    }
-
-    fn path(&self, file: &str) -> String {
-        format!("{}/runs/{}/{file}", self.dispatcher.folder, self.number)
-    }
-
-    fn saved(&self) -> Option<Value> {
-        let path = self.sandbox().path(&self.path("report.json"));
-        let content = fs::read(path).ok()?;
-        Some(serde_json::from_slice(&content).unwrap())
-    }
-
-    fn events(&self) -> Vec<Value> {
-        let ticket = &self.dispatcher.ticket;
-        let history = self.sandbox().json(&["ticket", "history", ticket]);
-        let events = history["events"].as_array().unwrap().iter();
-        events
-            .filter(|event| event["run"] == *self.id() && event["kind"] != "run_started")
-            .cloned()
-            .collect()
-    }
-}
-
-fn time(minute: u8) -> String {
-    format!("2040-01-01T10:{minute:02}:00.898Z")
-}
-
-fn call(tool: &str, input: &Value, output: &str, status: &str) -> Value {
-    json!({
-        "type": "tool_call",
-        "callId": "toolu_1",
-        "name": format!("mcp__paseo__{tool}"),
-        "mcp": {"server": "paseo", "tool": tool},
-        "detail": {"type": "unknown", "input": input, "output": {"output": output}},
-        "status": status,
-        "error": null,
-    })
-}
-
-fn change(outcome: &str) -> Value {
-    json!({
-        "outcome": outcome,
-        "pr": PR,
-        "summary": "They are on the board",
-        "criteria": [{"id": "c1", "met": true, "evidence": "The test `stale`"}],
-        "decisions": ["Kept it small"],
-        "follow_ups": [{"title": "Icons", "why_not_now": "They need a designer"}],
-    })
-}
-
-fn probe(outcome: &str) -> Value {
-    json!({
-        "outcome": outcome,
-        "answer": "Yes",
-        "evidence": "I ran it",
-        "recommendation": "Build it",
-    })
-}
-
-fn at(minute: u8, mut report: Value) -> Value {
-    report["reported_at"] = json!(time(minute));
-    report
-}
 
 #[test]
 fn a_report_is_saved_whatever_became_of_the_worker_and_whatever_follows_it() {

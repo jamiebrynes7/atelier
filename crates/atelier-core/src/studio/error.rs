@@ -4,10 +4,12 @@ use thiserror::Error;
 
 use crate::checkout;
 use crate::domain::report::Problems;
-use crate::domain::repository::Branch;
+use crate::domain::repository::{Branch, Commit, MergeMethod, PullRequest};
 use crate::domain::run::{self, FailedDispatch};
 use crate::domain::worker::{Model, PermissionMode, Provider};
 use crate::domain::{agent, criteria, host, repository, ticket, workstream};
+use crate::github;
+use crate::github::pull_request::{LookUpFailed, Obstacle};
 use crate::paseo;
 use crate::paseo::{chat, plugin};
 use crate::storage;
@@ -85,7 +87,7 @@ pub enum StudioError {
     },
     #[error("that project is already registered, as {0}")]
     AlreadyRegistered(repository::Name),
-    #[error("a run needs the lease on {0}, and this thread does not hold it; claim it first")]
+    #[error("this needs the lease on {0}, and this thread does not hold it; claim it first")]
     LeaseNeeded(ticket::Id),
     #[error("a {kind} needs a ticket that is {}, and {id} is {status}", dispatchable(*.kind))]
     NotDispatchable {
@@ -146,6 +148,79 @@ pub enum StudioError {
     Chat { run: run::Id, reason: chat::Error },
     #[error("the latest report of {run} was not saved, because of:{problems}")]
     InvalidReport { run: run::Id, problems: Problems },
+    #[error("only a ready ticket can be accepted, and {id} is {status}")]
+    NotReady {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
+    #[error("only an accepted ticket can be merged, and {id} is {status}")]
+    NotAccepted {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
+    #[error("{0} has no saved report; collect it first")]
+    NoSavedReport(run::Id),
+    #[error(transparent)]
+    LookUp(#[from] LookUpFailed),
+    #[error(
+        "the newest commit of {pull_request} is {head}, which is not named as checked; check it first"
+    )]
+    Unchecked {
+        pull_request: PullRequest,
+        head: Commit,
+    },
+    #[error("{commit} was checked, but no PR of {ticket} has it as its newest commit")]
+    CheckedElsewhere { ticket: ticket::Id, commit: Commit },
+    #[error("{pull_request} is not ready to merge: {obstacle}")]
+    NotMergeable {
+        pull_request: PullRequest,
+        obstacle: Obstacle,
+    },
+    #[error(
+        "the runs that deliver {0} changed while its merge was prepared, so it was not merged; merge again"
+    )]
+    NoLongerAccepted(PullRequest),
+    #[error("no commit of {0} was accepted; accept the ticket again")]
+    NoAcceptedCommit(PullRequest),
+    #[error(
+        "the newest commit of {pull_request} is {head}, but {accepted} was accepted; check the newer one and accept the ticket again"
+    )]
+    NewerCommit {
+        pull_request: PullRequest,
+        head: Commit,
+        accepted: Commit,
+    },
+    #[error(
+        "{pull_request} was merged at {merged}, but {accepted} was accepted, so it is not recorded; check what was merged and accept the ticket again"
+    )]
+    OtherCommitMerged {
+        pull_request: PullRequest,
+        merged: Commit,
+        accepted: Commit,
+    },
+    #[error("the user has to approve the merge of {}", list(.0))]
+    ApprovalNeeded(Vec<PullRequest>),
+    #[error("could not ask GitHub how it merges into {repository}: {reason}")]
+    MethodsUnknown {
+        repository: repository::Name,
+        reason: github::Error,
+    },
+    #[error(
+        "{repository} is set to merge by {method}, but on GitHub it allows only: {}",
+        list(allowed)
+    )]
+    MethodNotAllowed {
+        repository: repository::Name,
+        method: MergeMethod,
+        allowed: Vec<MergeMethod>,
+    },
+    #[error("{pull_request} was not merged: {reason}")]
+    MergeFailed {
+        pull_request: PullRequest,
+        reason: github::Error,
+    },
+    #[error("GitHub took the request to merge {0}, but has not merged it yet; merge again later")]
+    MergePending(PullRequest),
     #[error(transparent)]
     Paseo(#[from] paseo::Error),
     #[error(transparent)]

@@ -20,6 +20,7 @@ fn adding_a_checkout_records_its_project() {
         "path": sandbox.place("site"),
         "base_branch": "main",
         "merge_policy": "ask",
+        "merge_method": "rebase",
         "worker": {"provider": null, "model": null, "permission_mode": null},
         "folder": "repositories/site",
     });
@@ -52,10 +53,13 @@ fn the_name_branch_and_policy_can_be_chosen() {
         "release/1",
         "--merge",
         "auto",
+        "--merge-method",
+        "squash",
     ]);
     assert_eq!(added["name"], "home");
     assert_eq!(added["base_branch"], "release/1");
     assert_eq!(added["merge_policy"], "auto");
+    assert_eq!(added["merge_method"], "squash");
 }
 
 #[test]
@@ -345,6 +349,7 @@ fn an_invalid_setting_is_refused_by_file_and_name() {
         ),
         (SITE, format!("colour = \"red\"\n{site}"), "colour"),
         (SITE, site.replace("\"ask\"", "\"watch\""), "merge_policy"),
+        (SITE, site.replace("\"rebase\"", "\"fast\""), "merge_method"),
     ] {
         sandbox.write(path, &content);
         for args in [&["commit", path][..], &["repository", "show", "site"]] {

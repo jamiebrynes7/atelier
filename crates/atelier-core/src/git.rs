@@ -115,11 +115,28 @@ impl Git {
             .collect())
     }
 
-    pub(crate) fn fetch_without_updating_refs(&self, branch: &str) -> Result<(), GitError> {
-        let reference = format!("refs/heads/{branch}");
-        let options = ["--quiet", "--no-write-fetch-head", "--refmap=", "origin"];
-        self.run("fetch", &[&options[..], &[&reference]].concat(), &[])
-            .map(drop)
+    pub(crate) fn fetch_without_updating_refs<'a>(
+        &self,
+        branches: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), GitError> {
+        let references: Vec<_> = branches
+            .into_iter()
+            .map(|branch| format!("refs/heads/{branch}"))
+            .collect();
+        let mut options = vec!["--quiet", "--no-write-fetch-head", "--refmap=", "origin"];
+        options.extend(references.iter().map(String::as_str));
+        self.run("fetch", &options, &[]).map(drop)
+    }
+
+    pub(crate) fn is_part_of_any<'a>(
+        &self,
+        commit: &'a str,
+        tips: impl IntoIterator<Item = &'a str>,
+    ) -> Result<bool, GitError> {
+        let mut options = vec!["--max-count=1", "--ignore-missing", commit, "--not"];
+        options.extend(tips);
+        self.line_if_any("rev-list", &options)
+            .map(|outside| outside.is_none())
     }
 
     pub(crate) fn move_tracking_branch(&self, branch: &str, commit: &str) -> Result<(), GitError> {

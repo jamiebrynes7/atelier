@@ -29,7 +29,10 @@ enum WorkstreamCommand {
         )]
         body: String,
     },
-    #[command(about = "List workstreams, oldest first")]
+    #[command(
+        about = "List workstreams, oldest first",
+        long_about = "List workstreams, oldest first. One whose tickets are all closed waits for the user to confirm it, or to add more work."
+    )]
     List {
         #[arg(long, help = "Include closed workstreams")]
         archived: bool,

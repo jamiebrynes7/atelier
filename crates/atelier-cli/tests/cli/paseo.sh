@@ -79,6 +79,11 @@ workspace-ls)
     ;;
 workspace-archive)
     [ -f "workspaces/$3" ] || refuse WORKSPACE_ARCHIVE_FAILED "Workspace not found: $3"
+    case " $* " in
+    *" --force "*) ;;
+    *) grep -l "\"$3\"" agents/* 2>/dev/null | xargs grep -q '"Status":"running"' &&
+        refuse WORKSPACE_ARCHIVE_BLOCKED "1 agent is still running and will be stopped." ;;
+    esac
     worktree=$(sed 's/.*"cwd":"\([^"]*\)".*/\1/' "workspaces/$3")
     kept=
     if [ -f keeping ]; then
