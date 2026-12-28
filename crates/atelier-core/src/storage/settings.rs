@@ -66,10 +66,9 @@ pub struct InvalidSetting {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::repository;
+    use crate::domain::{host, repository};
 
     const VALID: &str = r#"remote = "git@github.com:me/site.git"
-path = "/code/site"
 base_branch = "main"
 merge_policy = "ask"
 
@@ -90,20 +89,26 @@ model = "large"
             (
                 "\"ask\"",
                 "\"watch\"",
-                "line 4, `merge_policy",
+                "line 3, `merge_policy",
                 "not supported yet",
             ),
             (
                 "\"ask\"",
                 "\"later\"",
-                "line 4, `merge_policy",
+                "line 3, `merge_policy",
                 "`auto` or `ask`",
             ),
-            ("\"ask\"", "3", "line 4, `merge_policy", "expected a string"),
-            ("model", "modle", "line 7, `modle", "unknown field"),
+            ("\"ask\"", "3", "line 3, `merge_policy", "expected a string"),
+            ("model", "modle", "line 6, `modle", "unknown field"),
             ("github", "gitlab", "line 1, `remote", "not a GitHub"),
-            ("path = \"/code/site\"\n", "", "", "missing field `path`"),
-            ("\"main\"", "\"main", "line 3, `base_branch", ""),
+            (
+                "base_branch = \"main\"\n",
+                "",
+                "",
+                "missing field `base_branch`",
+            ),
+            ("base_branch", "path", "line 2, `path", "unknown field"),
+            ("\"main\"", "\"main", "line 2, `base_branch", ""),
         ] {
             let message = error(&VALID.replace(from, to));
             assert!(
@@ -111,6 +116,19 @@ model = "large"
                 "{message}"
             );
             assert_eq!(message.lines().count(), 1, "{message}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_checkout_root_is_named_with_its_line() {
+        for (root, reason) in [("\"code\"", "absolute path"), ("3", "expected a string")] {
+            let content = format!("worker_cap = 1\ncheckout_root = {root}\n");
+            let message = parse::<host::Settings>(&content).unwrap_err().to_string();
+            let line = "line 2, `checkout_root";
+            assert!(
+                message.contains(line) && message.contains(reason),
+                "{message}"
+            );
         }
     }
 

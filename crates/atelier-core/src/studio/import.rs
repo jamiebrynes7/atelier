@@ -110,7 +110,8 @@ impl Studio {
 
     fn plan_import(&self, repository: &Name) -> Result<Plan, StudioError> {
         let project = self.storage.repository(repository)?.repository;
-        let source = Source::new(Bean::all_in(&project.settings.path).map_err(Error::from)?)?;
+        let checkout = self.checkout_of(&project)?;
+        let source = Source::new(Bean::all_in(checkout.path()).map_err(Error::from)?)?;
         let present = self.already_imported(&source, repository)?;
         let mut closed_epics = BTreeSet::new();
         for (id, bean) in source.beans.iter().filter(|(_, bean)| bean.is_epic()) {

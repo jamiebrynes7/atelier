@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::thread;
 
-use crate::checkout::{self, Checkout, Refreshed};
+use crate::checkout::{Checkout, Refreshed, Root};
+use crate::domain::host;
 use crate::domain::repository::{Branch, MergePolicy, Name, Repository, Settings};
 use crate::domain::review::Reviews;
 use crate::domain::worker;
@@ -21,7 +22,7 @@ pub struct AddArgs {
 #[derive(Debug)]
 pub struct Refresh {
     pub name: Name,
-    pub outcome: Result<Refreshed, checkout::Error>,
+    pub outcome: Result<Refreshed, StudioError>,
 }
 
 #[derive(Debug, Default)]
@@ -42,8 +43,10 @@ impl Studio {
             directory: args.directory.clone(),
             source,
         };
+        let root = self.needed_checkout_root()?;
         let checkout = Checkout::containing(&args.directory).map_err(refused)?;
         let remote = checkout.remote().map_err(refused)?;
+        root.check_place(&checkout, &remote).map_err(refused)?;
         let base_branch = match args.base_branch {
             Some(branch) => branch,
             None => checkout.default_branch().map_err(refused)?,
@@ -67,7 +70,6 @@ impl Studio {
             name: name.clone(),
             settings: Settings {
                 remote,
-                path: checkout.path().to_path_buf(),
                 base_branch,
                 merge_policy: args.merge_policy,
                 worker: worker::Settings::default(),
@@ -86,6 +88,27 @@ impl Studio {
         Ok(self.storage.repository(name)?)
     }
 
+    pub fn checkout_root(&self) -> Result<Option<Root>, StudioError> {
+        let host = host::Name::Local;
+        let Some(root) = self.storage.host(host)?.checkout_root else {
+            return Ok(None);
+        };
+        match root.resolve(self.home.as_deref()) {
+            Ok(directory) => Ok(Some(Root::new(directory))),
+            Err(source) => Err(StudioError::UnknownHome { host, source }),
+        }
+    }
+
+    fn needed_checkout_root(&self) -> Result<Root, StudioError> {
+        self.checkout_root()?.ok_or(StudioError::NoCheckoutRoot {
+            host: host::Name::Local,
+        })
+    }
+
+    pub(crate) fn checkout_of(&self, repository: &Repository) -> Result<Checkout, StudioError> {
+        checkout_in(&self.needed_checkout_root()?, &repository.settings)
+    }
+
     pub fn worker_settings(
         &self,
         repository: &Repository,
@@ -102,6 +125,7 @@ impl Studio {
     }
 
     pub fn refresh_repositories(&self, names: &[Name]) -> Result<RefreshReport, StudioError> {
+        let root = self.needed_checkout_root()?;
         let Listing {
             repositories,
             unreadable,
@@ -118,7 +142,7 @@ impl Studio {
         let refreshes = thread::scope(|scope| {
             let running: Vec<_> = repositories
                 .iter()
-                .map(|stored| scope.spawn(|| Checkout::refresh(&stored.repository.settings)))
+                .map(|stored| scope.spawn(|| refresh(&root, &stored.repository.settings)))
                 .collect();
             running
                 .into_iter()
@@ -146,4 +170,22 @@ impl Studio {
         }
         Ok(())
     }
+}
+
+fn checkout_in(root: &Root, settings: &Settings) -> Result<Checkout, StudioError> {
+    root.checkout_of(&settings.remote)
+        .map_err(|source| StudioError::Checkout {
+            directory: root.place_of(&settings.remote),
+            source,
+        })
+}
+
+fn refresh(root: &Root, settings: &Settings) -> Result<Refreshed, StudioError> {
+    let checkout = checkout_in(root, settings)?;
+    checkout
+        .refresh(&settings.base_branch)
+        .map_err(|source| StudioError::Checkout {
+            directory: checkout.path().to_path_buf(),
+            source,
+        })
 }

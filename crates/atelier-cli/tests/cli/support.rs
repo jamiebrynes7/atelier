@@ -7,6 +7,9 @@ use tempfile::TempDir;
 
 use crate::paseo::Paseo;
 
+pub const HOST: &str = "hosts/local/config.toml";
+pub const CHECKOUT_ROOT: &str = "checkout_root = \"~/checkouts\"\n";
+
 pub struct Sandbox {
     directory: TempDir,
     outside: TempDir,
@@ -25,6 +28,8 @@ impl Sandbox {
     pub fn studio() -> Self {
         let sandbox = Self::empty();
         sandbox.succeed(&["studio", "init"]);
+        sandbox.write(HOST, CHECKOUT_ROOT);
+        sandbox.succeed(&["commit", HOST]);
         sandbox
     }
 
@@ -50,7 +55,7 @@ impl Sandbox {
             .env_remove("ATELIER_STUDIO")
             .env_remove("PASEO_AGENT_ID")
             .env("PATH", self.paseo.search_path())
-            .env("HOME", self.directory.path())
+            .env("HOME", self.outside.path())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
@@ -149,9 +154,14 @@ impl Sandbox {
         stdout_of(self.command("git").args(args).output().unwrap())
     }
 
+    pub fn place(&self, name: &str) -> PathBuf {
+        let root = self.outside.path().join("checkouts");
+        root.join("github.com/me").join(name)
+    }
+
     pub fn checkout(&self, name: &str) -> Checkout<'_> {
         let remote = self.outside.path().join(format!("remotes/me/{name}.git"));
-        let path = self.outside.path().join("checkouts").join(name);
+        let path = self.place(name);
         for (directory, options) in [(&remote, &["--bare"][..]), (&path, &[])] {
             let mut init = self.command("git");
             init.args(["init", "--quiet", "--initial-branch=main"])
@@ -206,6 +216,12 @@ pub struct Checkout<'a> {
 impl Checkout<'_> {
     pub fn path(&self) -> &str {
         self.path.to_str().unwrap()
+    }
+
+    pub fn move_to(&mut self, place: &Path) {
+        fs::create_dir_all(place.parent().unwrap()).unwrap();
+        fs::rename(&self.path, place).unwrap();
+        self.path = place.canonicalize().unwrap();
     }
 
     pub fn git(&self, args: &[&str]) -> String {

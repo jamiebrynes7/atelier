@@ -65,9 +65,10 @@ fn init_with_staged_work_and_no_commits_leaves_it_staged() {
 #[test]
 fn init_again_changes_nothing_and_says_so() {
     let sandbox = Sandbox::studio();
+    let commits = sandbox.commits();
     let output = sandbox.succeed(&["studio", "init"]);
     assert!(output.contains("already a studio"), "{output}");
-    assert_eq!(sandbox.commits(), 1);
+    assert_eq!(sandbox.commits(), commits);
 }
 
 #[test]

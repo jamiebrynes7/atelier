@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::support::{Checkout, Sandbox};
+use crate::support::{CHECKOUT_ROOT, Checkout, HOST, Sandbox, checkout_address};
 
 const PREVIEW: [&str; 4] = ["repository", "import", "site", "--preview"];
 const IMPORT: [&str; 3] = ["repository", "import", "site"];
@@ -180,6 +180,30 @@ fn criteria_of_open_beans_move_to_fields_and_lost_links_to_the_body() {
     let part = sandbox.show("site-part");
     assert_eq!(part["criteria"]["items"], json!([]));
     assert!(part["body"].as_str().unwrap().contains("- [x] Met."));
+}
+
+#[test]
+fn an_import_needs_the_checkout_at_its_place() {
+    let sandbox = Sandbox::studio();
+    let mut site = site(&sandbox);
+    let commits = sandbox.commits();
+    let place = sandbox.place("site");
+    let place = place.to_str().unwrap();
+    let refused = |parts: [&str; 2]| {
+        for args in [&PREVIEW[..], &IMPORT] {
+            let error = sandbox.fail(args);
+            assert!(parts.iter().all(|part| error.contains(part)), "{error}");
+        }
+    };
+
+    sandbox.write(HOST, "");
+    refused([HOST, "`checkout_root`"]);
+    sandbox.write(HOST, CHECKOUT_ROOT);
+    site.git(&["remote", "set-url", "origin", &checkout_address("other")]);
+    refused([place, "another project"]);
+    site.move_to(&sandbox.place("elsewhere"));
+    refused([place, "does not exist"]);
+    assert_eq!(sandbox.commits(), commits);
 }
 
 #[test]

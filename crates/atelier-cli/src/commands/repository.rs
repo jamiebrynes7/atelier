@@ -20,7 +20,7 @@ pub(crate) struct RepositoryArgs {
 enum RepositoryCommand {
     #[command(
         about = "Register the project of a local checkout",
-        long_about = "Register the project of a local checkout. To change its settings later, edit its config.toml and run `atelier commit` on it."
+        long_about = "Register the project of a local checkout, which must be at <checkout_root>/github.com/<owner>/<name>. The root is set in the studio's hosts/local/config.toml. To change its settings later, edit its config.toml and run `atelier commit` on it."
     )]
     Add(AddArgs),
     #[command(about = "List the registered repositories")]
@@ -78,8 +78,10 @@ impl RepositoryArgs {
                 })?;
                 let worker = studio.worker_settings(&stored.repository)?;
                 let reviews = studio.reviews(&stored.repository)?;
+                let root = studio.checkout_root()?;
+                let place = root.map(|root| root.place_of(&stored.repository.settings.remote));
                 match json {
-                    true => output::repository_json(&stored, &worker, &reviews)?,
+                    true => output::repository_json(&stored, place.as_deref(), &worker, &reviews)?,
                     false => output::line(&format!(
                         "added {} in {}",
                         stored.repository.name,
@@ -89,19 +91,22 @@ impl RepositoryArgs {
             }
             RepositoryCommand::List => {
                 let listing = studio.repositories()?;
+                let root = studio.checkout_root()?;
                 output::skipped(&listing.unreadable);
                 match json {
-                    true => output::repositories_json(&listing)?,
-                    false => output::repositories_text(&listing)?,
+                    true => output::repositories_json(&listing, root.as_ref())?,
+                    false => output::repositories_text(&listing, root.as_ref())?,
                 }
             }
             RepositoryCommand::Show { name } => {
                 let stored = studio.repository(&name)?;
                 let worker = studio.worker_settings(&stored.repository)?;
                 let reviews = studio.reviews(&stored.repository)?;
+                let root = studio.checkout_root()?;
+                let place = root.map(|root| root.place_of(&stored.repository.settings.remote));
                 match json {
-                    true => output::repository_json(&stored, &worker, &reviews)?,
-                    false => output::repository_text(&stored, &worker, &reviews)?,
+                    true => output::repository_json(&stored, place.as_deref(), &worker, &reviews)?,
+                    false => output::repository_text(&stored, place.as_deref(), &worker, &reviews)?,
                 }
             }
             RepositoryCommand::Import { name, preview } => {

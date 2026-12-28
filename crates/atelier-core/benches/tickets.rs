@@ -15,7 +15,7 @@ fn main() {
     let directory = tempfile::tempdir().unwrap();
     fs::write(directory.path().join("atelier.toml"), "").unwrap();
     generate(directory.path());
-    let studio = Studio::open(directory.path()).unwrap();
+    let studio = Studio::open(directory.path(), None).unwrap();
 
     let everything = TicketFilter {
         include_archived: true,

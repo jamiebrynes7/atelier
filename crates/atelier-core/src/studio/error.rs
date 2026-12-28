@@ -10,6 +10,7 @@ use crate::domain::{agent, criteria, host, repository, ticket, workstream};
 use crate::paseo;
 use crate::paseo::plugin;
 use crate::storage;
+use crate::storage::host::settings_file;
 use crate::studio::import;
 use crate::studio::slots::Occupant;
 
@@ -73,6 +74,13 @@ pub enum StudioError {
     Checkout {
         directory: PathBuf,
         source: checkout::Error,
+    },
+    #[error("the host {host} has no checkout root; set `checkout_root` in {}", settings_file(*host).display())]
+    NoCheckoutRoot { host: host::Name },
+    #[error("{}: {source}", settings_file(*host).display())]
+    UnknownHome {
+        host: host::Name,
+        source: host::UnknownHome,
     },
     #[error("that project is already registered, as {0}")]
     AlreadyRegistered(repository::Name),

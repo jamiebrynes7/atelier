@@ -1,6 +1,9 @@
+use std::fs;
+use std::os::unix::fs::symlink;
+
 use serde_json::json;
 
-use crate::support::{Sandbox, checkout_address};
+use crate::support::{HOST, Sandbox, checkout_address};
 
 const SITE: &str = "repositories/site/config.toml";
 const STUDIO: &str = "atelier.toml";
@@ -14,7 +17,7 @@ fn adding_a_checkout_records_its_project() {
     let expected = json!({
         "name": "site",
         "remote": checkout_address("site"),
-        "path": checkout.path(),
+        "path": sandbox.place("site"),
         "base_branch": "main",
         "merge_policy": "ask",
         "worker": {"provider": null, "model": null, "permission_mode": null},
@@ -66,9 +69,149 @@ fn a_checkout_without_a_github_remote_is_refused() {
     assert!(error.contains("not a GitHub repository"), "{error}");
     checkout.git(&["remote", "remove", "origin"]);
     let error = sandbox.fail(&["repository", "add", checkout.path()]);
-    assert!(error.contains("no remote named `origin`"), "{error}");
+    for part in ["no remote named `origin`", "create a private", "push"] {
+        assert!(error.contains(part), "{error}");
+    }
     assert_eq!(sandbox.commits(), commits);
     assert!(sandbox.is_clean());
+}
+
+#[test]
+fn the_settings_of_a_repository_hold_no_path() {
+    let sandbox = Sandbox::studio();
+    sandbox.add_repository("site");
+    let site = sandbox.read(SITE);
+    assert!(!site.contains("path"), "{site}");
+    sandbox.write(SITE, &format!("path = \"/code/site\"\n{site}"));
+    let error = sandbox.fail(&["repository", "show", "site"]);
+    assert!(
+        error.contains(SITE) && error.contains("unknown field `path`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_checkout_elsewhere_is_refused_with_the_right_place() {
+    let sandbox = Sandbox::studio();
+    let commits = sandbox.commits();
+    let mut checkout = sandbox.checkout("site");
+    let place = sandbox.place("site");
+    let place = place.to_str().unwrap();
+    checkout.move_to(&sandbox.place("elsewhere"));
+    let args = ["repository", "add", checkout.path(), "--name", "elsewhere"];
+    let error = sandbox.fail(&args);
+    assert!(
+        error.contains(checkout.path()) && error.contains(&format!("belongs at {place}\n")),
+        "{error}"
+    );
+    assert_eq!(sandbox.commits(), commits);
+
+    symlink(checkout.path(), place).unwrap();
+    let added = sandbox.json(&args);
+    assert_eq!(added["path"], place);
+    sandbox.succeed(&["repository", "refresh"]);
+}
+
+#[test]
+fn an_absolute_root_may_be_a_link() {
+    let sandbox = Sandbox::studio();
+    let checkout = sandbox.checkout("site");
+    let root = sandbox.place("site");
+    let root = root.ancestors().nth(3).unwrap();
+    let link = root.with_file_name("link");
+    symlink(root, &link).unwrap();
+    sandbox.write(HOST, &format!("checkout_root = {link:?}\n"));
+    let added = sandbox.json(&["repository", "add", checkout.path()]);
+    let place = link.join("github.com/me/site");
+    assert_eq!(added["path"], place.to_str().unwrap());
+}
+
+#[test]
+fn without_a_root_only_commands_that_need_one_refuse() {
+    let sandbox = Sandbox::studio();
+    let site = sandbox.add_repository("site");
+    let place = sandbox.place("site");
+    let place = place.to_str().unwrap();
+    let show = ["repository", "show", "site"];
+    let list = ["repository", "list"];
+    for args in [&show[..], &list] {
+        let text = sandbox.succeed(args);
+        assert!(text.contains(place), "{text}");
+    }
+    assert_eq!(sandbox.json(&list)["repositories"][0]["path"], place);
+
+    fs::remove_file(sandbox.path(HOST)).unwrap();
+    for args in [
+        &["repository", "add", site.path()][..],
+        &["repository", "refresh"],
+    ] {
+        let error = sandbox.fail(args);
+        assert!(
+            error.contains(HOST) && error.contains("`checkout_root`"),
+            "{error}"
+        );
+    }
+    for args in [&show[..], &list] {
+        let text = sandbox.succeed(args);
+        assert!(text.contains("site") && !text.contains(place), "{text}");
+    }
+    assert_eq!(sandbox.json(&show)["path"], json!(null));
+    assert_eq!(sandbox.json(&list)["repositories"][0]["path"], json!(null));
+}
+
+#[test]
+fn an_invalid_root_is_refused_by_file_and_line() {
+    let sandbox = Sandbox::studio();
+    sandbox.add_repository("site");
+    sandbox.write(HOST, "worker_cap = 1\ncheckout_root = \"code\"\n");
+    for args in [
+        &["commit", HOST][..],
+        &["repository", "show", "site"],
+        &["repository", "list"],
+        &["repository", "refresh"],
+    ] {
+        let error = sandbox.fail(args);
+        for part in [HOST, "line 2, `checkout_root", "absolute path"] {
+            assert!(error.contains(part), "{error}");
+        }
+    }
+}
+
+#[test]
+fn a_refresh_names_the_place_of_a_missing_checkout_and_goes_on() {
+    let sandbox = Sandbox::studio();
+    let mut gone = sandbox.add_repository("gone");
+    let mut nested = sandbox.add_repository("nested");
+    let site = sandbox.add_repository("site");
+    let pushed = site.push_from_elsewhere();
+    gone.move_to(&sandbox.place("gone-elsewhere"));
+    nested.move_to(&sandbox.place("nested-elsewhere"));
+    let around = sandbox.place("nested");
+    fs::create_dir_all(&around).unwrap();
+    let mut init = sandbox.command("git");
+    init.args(["init", "--quiet"]).arg(around.parent().unwrap());
+    assert!(init.status().unwrap().success());
+
+    let mut refresh = sandbox.atelier(&["repository", "refresh", "--json"]);
+    let output = refresh.output().unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    for (index, (name, reason)) in [
+        ("gone", "does not exist"),
+        ("nested", "not a checkout itself"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let found = report["repositories"][index]["reason"].as_str().unwrap();
+        let place = sandbox.place(name);
+        assert!(
+            found.contains(place.to_str().unwrap()) && found.contains(reason),
+            "{found}"
+        );
+    }
+    assert_eq!(site.head(), pushed);
 }
 
 #[test]
