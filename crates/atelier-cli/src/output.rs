@@ -120,10 +120,10 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
 
 pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
     json(&HistoryJson {
-        events: &stored.history.events,
+        events: stored.history.events(),
         unreadable: stored
             .history
-            .unreadable
+            .unreadable()
             .iter()
             .map(|unreadable| UnreadableLineJson {
                 line: unreadable.number,
@@ -135,7 +135,7 @@ pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
 
 pub(crate) fn history_text(stored: &StoredHistory) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    for event in &stored.history.events {
+    for event in stored.history.events() {
         writeln!(out, "{}  {}", event.time, event.kind)?;
     }
     Ok(())

@@ -24,10 +24,19 @@ pub enum EventKind {
     },
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct History {
-    pub events: Vec<Event>,
-    pub unreadable: Vec<UnreadableLine>,
+    content: Vec<u8>,
+    events: Vec<Event>,
+    unreadable: Vec<UnreadableLine>,
+}
+
+#[derive(Debug, Error)]
+pub enum AppendError {
+    #[error(transparent)]
+    Unreadable(#[from] UnreadableLine),
+    #[error("could not write the event: {0}")]
+    Event(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -53,31 +62,52 @@ struct Record {
     details: Map<String, Value>,
 }
 
-impl Event {
-    pub(crate) fn append_to(&self, content: &mut Vec<u8>) -> Result<(), serde_json::Error> {
-        if content.last().is_some_and(|&byte| byte != b'\n') {
-            content.push(b'\n');
-        }
-        serde_json::to_writer(&mut *content, self)?;
-        content.push(b'\n');
-        Ok(())
-    }
-}
-
 impl History {
-    pub(crate) fn parse(content: &[u8]) -> Self {
-        let mut history = Self::default();
+    pub(crate) fn parse(content: Vec<u8>) -> Self {
+        let mut events = Vec::new();
+        let mut unreadable = Vec::new();
         for (index, line) in content.split_inclusive(|&byte| byte == b'\n').enumerate() {
             match serde_json::from_slice(line) {
-                Ok(event) => history.events.push(event),
-                Err(error) => history.unreadable.push(UnreadableLine {
+                Ok(event) => events.push(event),
+                Err(error) => unreadable.push(UnreadableLine {
                     number: index + 1,
                     reason: error.into(),
                 }),
             }
         }
-        history.events.sort_by_key(|event| event.time);
-        history
+        events.sort_by_key(|event: &Event| event.time);
+        Self {
+            content,
+            events,
+            unreadable,
+        }
+    }
+
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    pub fn unreadable(&self) -> &[UnreadableLine] {
+        &self.unreadable
+    }
+
+    pub(crate) fn append(&mut self, event: Event) -> Result<(), AppendError> {
+        if let Some(&line) = self.unreadable.first() {
+            return Err(line.into());
+        }
+        let line = serde_json::to_vec(&event)?;
+        if self.content.last().is_some_and(|&byte| byte != b'\n') {
+            self.content.push(b'\n');
+        }
+        self.content.extend(line);
+        self.content.push(b'\n');
+        self.events.push(event);
+        self.events.sort_by_key(|event| event.time);
+        Ok(())
+    }
+
+    pub(crate) fn into_bytes(self) -> Vec<u8> {
+        self.content
     }
 }
 
@@ -141,8 +171,8 @@ mod tests {
             format!(r#"{{"time":"2026-12-28T10:0{minute}:00Z","kind":"{kind}"}}"#) + "\n"
         };
         let content = [line(2, "c"), line(1, "a"), line(1, "b"), line(0, "created")].concat();
-        let kinds: Vec<_> = History::parse(content.as_bytes())
-            .events
+        let kinds: Vec<_> = History::parse(content.into_bytes())
+            .events()
             .iter()
             .map(|event| event.kind.to_string())
             .collect();
@@ -152,9 +182,9 @@ mod tests {
     #[test]
     fn an_unknown_kind_keeps_its_details() {
         let line = r#"{"time":"2026-12-28T10:00:00Z","kind":"teleported","to":{"host":"moon"}}"#;
-        let history = History::parse(line.as_bytes());
-        assert_eq!(history.events[0].kind.to_string(), "teleported");
-        assert_eq!(serde_json::to_string(&history.events[0]).unwrap(), line);
+        let history = History::parse(line.into());
+        assert_eq!(history.events()[0].kind.to_string(), "teleported");
+        assert_eq!(serde_json::to_string(&history.events()[0]).unwrap(), line);
     }
 
     #[test]
@@ -162,10 +192,10 @@ mod tests {
         let mut content = CREATED_LINE.as_bytes().to_vec();
         content.extend(b"\n<<<<<<<\n{\"kind\":\"created\"}\n\n\xff\n");
         content.extend(CREATED_LINE.as_bytes());
-        let history = History::parse(&content);
-        assert_eq!(history.events.len(), 2);
+        let history = History::parse(content);
+        assert_eq!(history.events().len(), 2);
         let unreadable: Vec<_> = history
-            .unreadable
+            .unreadable()
             .iter()
             .map(|line| (line.number, line.reason))
             .collect();
@@ -182,12 +212,11 @@ mod tests {
 
     #[test]
     fn appending_starts_a_new_line_even_after_a_missing_line_break() {
-        let event = History::parse(CREATED_LINE.as_bytes()).events.remove(0);
-        let mut content = Vec::new();
-        event.append_to(&mut content).unwrap();
-        assert_eq!(content, format!("{CREATED_LINE}\n").as_bytes());
-        content.pop();
-        event.append_to(&mut content).unwrap();
-        assert_eq!(History::parse(&content).events, [event.clone(), event]);
+        let mut history = History::parse(CREATED_LINE.into());
+        let event = history.events()[0].clone();
+        history.append(event.clone()).unwrap();
+        assert_eq!(history.events(), [event.clone(), event]);
+        let expected = format!("{CREATED_LINE}\n{CREATED_LINE}\n");
+        assert_eq!(history.into_bytes(), expected.as_bytes());
     }
 }

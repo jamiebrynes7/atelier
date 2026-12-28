@@ -65,10 +65,10 @@ impl Fixture {
 
     fn kinds(&self) -> Vec<String> {
         let stored = self.studio.history(self.id()).unwrap();
-        assert!(stored.history.unreadable.is_empty());
+        assert!(stored.history.unreadable().is_empty());
         stored
             .history
-            .events
+            .events()
             .iter()
             .map(|event| event.kind.to_string())
             .collect()
