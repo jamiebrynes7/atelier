@@ -3,7 +3,7 @@ cd "$(dirname "$0")/.." || exit 70
 state=$PWD
 echo "$1 $2 $3" >> calls
 command="$1"
-case $1 in workspace | provider) command="$1-$2" ;; esac
+case $1 in workspace | provider | plugin) command="$1-$2" ;; esac
 refuse() {
     echo "{\"error\":{\"code\":\"$1\",\"message\":\"$2\"}}" >&2
     exit 1
@@ -29,6 +29,9 @@ while [ -f "paused-$command" ]; do sleep 0.02; done
 printf '%s\0' "$@" > "arguments-$command"
 id=$(printf '%08x' $$)
 case $command in
+plugin-ls)
+    answer "$(cat plugins)"
+    ;;
 provider-ls)
     answer '[{"provider":"claude","defaultMode":"auto"},{"provider":"codex","defaultMode":"auto-review"}]'
     ;;

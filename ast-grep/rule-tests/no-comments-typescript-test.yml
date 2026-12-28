@@ -1,0 +1,8 @@
+id: no-comments-typescript
+valid:
+  - 'const url = "https://example.com";'
+  - 'const pattern = /\/\*/;'
+invalid:
+  - '// a line comment'
+  - '/** a doc comment */'
+  - 'f(1 /* trailing */);'

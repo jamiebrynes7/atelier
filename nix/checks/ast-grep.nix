@@ -6,6 +6,7 @@ let
     file:
     lib.any file.hasExt [
       "rs"
+      "ts"
       "nix"
       "yml"
       "yaml"

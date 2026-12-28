@@ -6,6 +6,7 @@ use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
 use crate::domain::ticket::{self, Home, Status, Ticket};
 use crate::domain::worker::{self, Model, PermissionMode, Provider};
 use crate::domain::{agent, host};
+use crate::paseo::plugin::{Plugin, Unavailable, WorkerLabel};
 use crate::paseo::provider;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
@@ -50,6 +51,9 @@ impl Studio {
         )?;
         let repository = self.storage.repository(&args.repository)?.repository;
         let assignment = Assignment::of(args, self.worker_settings(&repository)?)?;
+        Plugin::find()?
+            .ok_or(Unavailable::NotInstalled)?
+            .availability()?;
         let refused = |source| StudioError::Checkout {
             directory: repository.settings.path.clone(),
             source,
@@ -79,6 +83,7 @@ impl Studio {
             branch: &run.branch,
             base: &run.base_commit,
             title: format!("{}: {}", ticket.id, ticket.fields.title),
+            label: WorkerLabel::of(run),
             brief,
             provider: &assignment.provider,
             model: assignment.model.as_ref(),

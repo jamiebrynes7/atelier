@@ -14,6 +14,8 @@ const CHANGE: &str = include_str!("change.md");
 const PROBE: &str = include_str!("probe.md");
 const REVIEWS: &str = include_str!("reviews.md");
 const REVIEWS_STEP: &str = "{{step}}. Once the checks pass, have subagents review the change and apply what they find, as described under \"Reviews by subagents\".\n";
+const REQUESTS: &str = include_str!("requests.md");
+const REPORT: &str = "End your work by calling the tool `atelier_report`. A report that is only in this chat doesn't count. The tool describes its fields and checks them. If it refuses the report, the answer names everything that is wrong: correct all of it and send the whole report again, until it is accepted.";
 const FULL_REVIEW: &str = "Ask the user to review the change and wait for their answer, with the review tool that this brief or the project names, or in this chat if neither names one. Address every comment, and ask again until the user approves.";
 const LIGHT_REVIEW: &str = "The user has decided that this change needs no review of theirs, because it is mechanical and existing tests cover it. Go on to the next step. If it turned out not to be, ask the user to review it first.";
 
@@ -50,24 +52,12 @@ impl Brief<'_> {
             .iter()
             .map(|review| format!("- `{}`", review.skill))
             .collect();
-        let criteria: Vec<_> = self
-            .run
-            .criteria
-            .iter()
-            .map(|Criterion { id, .. }| {
-                format!("\n    {{\"id\": \"{id}\", \"met\": true, \"evidence\": \"...\"}}")
-            })
-            .collect();
-        let criteria = match &criteria[..] {
-            [] => String::new(),
-            entries => entries.join(",") + "\n  ",
-        };
         numbered(&template.replace("{{reviews_step}}", reviews_step))
             .replace("{{reviews_section}}", reviews_section)
             .replace("{{user_review}}", user_review)
-            .replace("{{run}}", &self.id.to_string())
+            .replace("{{requests}}", REQUESTS.trim_end())
+            .replace("{{report}}", REPORT)
             .replace("{{base_commit}}", self.run.base_commit.as_str())
-            .replace("{{criteria}}", &criteria)
             .replace("{{base_branch}}", self.base_branch.as_str())
             .replace("{{skills}}", &skills.join("\n"))
     }
@@ -158,7 +148,7 @@ pub struct Blank;
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use serde::Deserialize;
 
     use super::*;
     use crate::domain::host;
@@ -202,39 +192,42 @@ mod tests {
             review_level,
             reviews: &serde_json::from_value(entries.into()).unwrap(),
             base_branch: &"release/1".parse().unwrap(),
-            context: &"Keep `{{run}}` as it is.".parse().unwrap(),
+            context: &"Keep `{{base_branch}}` as it is.".parse().unwrap(),
             previous: None,
             about_repository: None,
         }
         .to_string()
     }
 
-    fn example(brief: &str) -> Value {
-        let (_, report) = brief.split_once("```atelier-report\n").unwrap();
-        let (report, _) = report.split_once("```").unwrap();
-        serde_json::from_str(report).unwrap()
+    #[derive(Deserialize)]
+    struct Contract {
+        tools: Vec<String>,
     }
 
     #[test]
-    fn the_example_report_is_json_for_this_run() {
-        let criteria = [("c1", "Works \"well\""), ("c3", "Is fast")];
-        let report = example(&brief(Kind::Change, &criteria, ReviewLevel::Full));
-        assert_eq!(report["run"], "t-7k2m-02");
-        assert_eq!(report["criteria"][0]["id"], "c1");
-        assert_eq!(report["criteria"][1]["id"], "c3");
-
-        let report = example(&brief(Kind::Change, &[], ReviewLevel::Full));
-        assert_eq!(report["criteria"], serde_json::json!([]));
-        let report = example(&brief(Kind::Probe, &criteria, ReviewLevel::Full));
-        assert_eq!(report["run"], "t-7k2m-02");
-        assert!(report["answer"].is_string());
+    fn a_worker_is_told_of_every_tool_and_of_no_block() {
+        let contract = include_str!("../../../../../plugin/contract.json");
+        let Contract { tools } = serde_json::from_str(contract).unwrap();
+        assert!(!tools.is_empty());
+        for kind in [Kind::Change, Kind::Probe] {
+            let brief = brief(kind, &[("c1", "Works")], ReviewLevel::Full);
+            for tool in &tools {
+                assert!(brief.contains(&format!("`{tool}`")), "{tool}: {brief}");
+            }
+            for absent in ["```", "atelier-report"] {
+                assert!(!brief.contains(absent), "{absent}: {brief}");
+            }
+        }
     }
 
     #[test]
     fn only_the_template_is_filled_in() {
         for kind in [Kind::Change, Kind::Probe] {
             let brief = brief(kind, &[("c1", "Works")], ReviewLevel::Light);
-            assert!(brief.contains("Keep `{{run}}` as it is."), "{brief}");
+            assert!(
+                brief.contains("Keep `{{base_branch}}` as it is."),
+                "{brief}"
+            );
             assert_eq!(brief.matches("{{").count(), 1, "{brief}");
         }
     }
@@ -319,7 +312,7 @@ mod tests {
             "if its skill isn't available, if you can't start a subagent for it, or if its subagent ends without a review",
             "Never do it yourself",
             "finish those with the other reviews. Then stop before the next step",
-            "which review is missing and why, without the report, and wait for the answer",
+            "which review is missing and why, and wait for the answer. The agent that sent you this brief reads it, not the user, so call neither `atelier_report` nor `atelier_request` for it",
             "rounds of its own, starting with the whole change",
             "say that this is only what changed since the last round",
             "which one didn't run, and what you declined and why",

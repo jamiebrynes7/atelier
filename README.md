@@ -50,6 +50,19 @@ skill = "<name of the skill>"
 The reviews in a repository's settings replace the studio's. `reviews = []` there, above any
 `[table]`, means none.
 
+A worker asks and reports through three tools: `atelier_request`, `atelier_request_done` and
+`atelier_report`. They come from Atelier's Paseo plugin, which gives them only to the workers that
+`run start` created and refuses a report that is incomplete. Each call stays in the worker's chat.
+`run start` needs the plugin to be running in Paseo; every other command works without it. To install
+it, with plugins turned on in Paseo:
+
+```bash
+nix build .#plugin --out-link ~/.local/state/atelier/plugin
+paseo plugin install ~/.local/state/atelier/plugin
+```
+
+After an update of Atelier, build it again and run `paseo plugin reload atelier`.
+
 At most three workers run at a time. To change that, set `worker_cap` in
 `.atelier/hosts/local/config.toml`. A run holds its slot until it ends or Paseo says that its worker
 is archived or deleted. If atelier is killed during a dispatch, the run stays without a worker and

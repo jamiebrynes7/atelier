@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::support::make_executable;
@@ -52,6 +52,10 @@ impl Paseo {
         symlink(git, paseo.path("bin/git")).unwrap();
         fs::write(paseo.program(), SCRIPT).unwrap();
         make_executable(&paseo.program());
+        paseo.list_plugins(&json!([
+            {"id": "beans", "enabled": false, "status": "disabled"},
+            {"id": "atelier", "enabled": true, "status": "running"},
+        ]));
         paseo
     }
 
@@ -77,6 +81,10 @@ impl Paseo {
             "ArchivedAt": archived.then_some("2026-12-28T10:00:00.000Z"),
         });
         fs::write(path, inspected.to_string()).unwrap();
+    }
+
+    pub fn list_plugins(&self, plugins: &Value) {
+        fs::write(self.path("plugins"), plugins.to_string()).unwrap();
     }
 
     pub fn fail_with(&self, fault: Fault) {
