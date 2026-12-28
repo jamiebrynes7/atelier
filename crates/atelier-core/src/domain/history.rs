@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::domain::{repository, thread, ticket};
+use crate::domain::{agent, repository, ticket};
 
 const CREATED: &str = "created";
 const IMPORTED: &str = "imported";
@@ -94,7 +94,7 @@ pub struct StatusChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Holder {
-    pub thread: thread::Id,
+    pub thread: agent::Id,
 }
 
 #[derive(Serialize, Deserialize)]

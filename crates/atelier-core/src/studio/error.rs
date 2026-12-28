@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::checkout;
-use crate::domain::{criteria, repository, thread, ticket, workstream};
+use crate::domain::{agent, criteria, repository, ticket, workstream};
 use crate::paseo;
 use crate::storage;
 use crate::studio::import;
@@ -32,13 +32,13 @@ pub enum StudioError {
     )]
     DraftInInbox { id: ticket::Id },
     #[error("{id} is leased by thread {holder}")]
-    Leased { id: ticket::Id, holder: thread::Id },
+    Leased { id: ticket::Id, holder: agent::Id },
     #[error(
         "{id} is leased by thread {holder}, and Paseo could not say whether that thread is gone: {reason}"
     )]
     LeaseUnclear {
         id: ticket::Id,
-        holder: thread::Id,
+        holder: agent::Id,
         reason: paseo::Error,
     },
     #[error("{id} is not leased, so there is nothing to release")]

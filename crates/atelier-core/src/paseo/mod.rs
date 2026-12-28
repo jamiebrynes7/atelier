@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::domain::thread::Id;
+use crate::domain::agent::Id;
 
 const PROGRAM: &str = "paseo";
 const PATIENCE: Duration = Duration::from_secs(5);

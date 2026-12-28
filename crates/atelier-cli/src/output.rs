@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use atelier_core::beans;
 use atelier_core::checkout::Refreshed;
+use atelier_core::domain::agent;
 use atelier_core::domain::history::{Event, Holder, Kind};
-use atelier_core::domain::thread;
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
@@ -35,7 +35,7 @@ struct TicketJson<'a> {
 
 #[derive(Serialize)]
 struct LeaseJson<'a> {
-    thread: &'a thread::Id,
+    thread: &'a agent::Id,
     state: &'static str,
 }
 

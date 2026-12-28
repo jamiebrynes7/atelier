@@ -8,7 +8,7 @@ use std::env;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-use atelier_core::domain::thread;
+use atelier_core::domain::agent;
 use atelier_core::studio::Studio;
 use clap::Args;
 
@@ -39,7 +39,7 @@ impl Context {
     }
 }
 
-fn calling_thread() -> Result<Option<thread::Id>, Failure> {
+fn calling_thread() -> Result<Option<agent::Id>, Failure> {
     match env::var_os(AGENT_ID) {
         Some(id) if !id.is_empty() => Ok(Some(id.to_string_lossy().parse()?)),
         Some(_) | None => Ok(None),

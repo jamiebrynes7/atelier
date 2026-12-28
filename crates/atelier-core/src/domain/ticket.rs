@@ -6,9 +6,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::domain::agent;
 use crate::domain::criteria;
 use crate::domain::repository;
-use crate::domain::thread;
 use crate::domain::title::Title;
 use crate::domain::workstream;
 
@@ -83,7 +83,7 @@ pub struct Fields {
     #[serde(default)]
     pub blockers: BTreeSet<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lease: Option<thread::Id>,
+    pub lease: Option<agent::Id>,
     #[serde(default)]
     pub criteria: criteria::Criteria,
 }

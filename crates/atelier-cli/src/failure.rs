@@ -1,6 +1,6 @@
 use std::io;
 
-use atelier_core::domain::thread;
+use atelier_core::domain::agent;
 use atelier_core::storage::error::Error;
 use atelier_core::studio::error::StudioError;
 use thiserror::Error;
@@ -18,7 +18,7 @@ pub(crate) enum Failure {
     #[error("only a Paseo agent can hold a lease, and {AGENT_ID} is not set")]
     OutsidePaseo,
     #[error("{AGENT_ID}: {0}")]
-    AgentId(#[from] thread::InvalidId),
+    AgentId(#[from] agent::InvalidId),
     #[error("not every checkout is up to date")]
     NotRefreshed,
     #[error("could not write the output: {0}")]

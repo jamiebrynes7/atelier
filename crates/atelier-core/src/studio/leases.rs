@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic;
 
-use crate::domain::thread;
+use crate::domain::agent;
 use crate::domain::ticket::{self, Home, Ticket};
 use crate::paseo::{self, Presence};
 use crate::studio::Studio;
@@ -13,7 +13,7 @@ static NOT_ASKED: State = State::Unknown(paseo::Error::NotAsked);
 
 #[derive(Debug, Default)]
 pub struct Leases {
-    states: BTreeMap<thread::Id, State>,
+    states: BTreeMap<agent::Id, State>,
 }
 
 impl Leases {
@@ -40,7 +40,7 @@ impl Leases {
         Self { states }
     }
 
-    pub fn held_by(thread: thread::Id) -> Self {
+    pub fn held_by(thread: agent::Id) -> Self {
         Self {
             states: BTreeMap::from([(thread, State::Held)]),
         }
@@ -55,7 +55,7 @@ impl Leases {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Lease<'a> {
-    pub thread: &'a thread::Id,
+    pub thread: &'a agent::Id,
     pub state: &'a State,
 }
 
@@ -67,7 +67,7 @@ pub enum State {
 }
 
 impl State {
-    fn of(holder: &thread::Id) -> Self {
+    fn of(holder: &agent::Id) -> Self {
         match Presence::of(holder) {
             Ok(Presence::Live) => Self::Held,
             Ok(Presence::Gone) => Self::Dropped,
@@ -80,7 +80,7 @@ impl Studio {
     pub fn claim_ticket(
         &self,
         id: &ticket::Id,
-        thread: &thread::Id,
+        thread: &agent::Id,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let message = format!("ticket: lease {id} to {thread}");
         self.change_unless_held(id, Some(thread), &message, |ticket| {
@@ -96,7 +96,7 @@ impl Studio {
     pub fn release_ticket(
         &self,
         id: &ticket::Id,
-        thread: &thread::Id,
+        thread: &agent::Id,
     ) -> Result<StoredTicket, StudioError> {
         let (stored, _) =
             self.change_ticket(id, &format!("ticket: release {id}"), |ticket| match ticket
@@ -117,7 +117,7 @@ impl Studio {
     pub(crate) fn change_unless_held(
         &self,
         id: &ticket::Id,
-        thread: Option<&thread::Id>,
+        thread: Option<&agent::Id>,
         message: &str,
         edit: impl Fn(&mut Ticket) -> Result<(), StudioError>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
