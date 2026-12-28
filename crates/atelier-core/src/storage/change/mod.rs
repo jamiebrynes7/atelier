@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -22,6 +22,7 @@ pub struct Change<'a> {
     workstreams: Vec<Workstream>,
     repositories: Vec<Repository>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
+    replaced: Vec<PathBuf>,
     _lock: File,
 }
 
@@ -41,6 +42,7 @@ impl Storage {
             workstreams: Vec::new(),
             repositories: Vec::new(),
             events: BTreeMap::new(),
+            replaced: Vec::new(),
             _lock: lock,
         })
     }
@@ -94,6 +96,11 @@ impl Change<'_> {
             let folder = self.storage.ticket(&id)?.folder().to_path_buf();
             files.push(self.appended_history(&folder, &folder, &events)?);
         }
+        let replaced = std::mem::take(&mut self.replaced);
+        let replaced: Vec<&Path> = replaced.iter().map(PathBuf::as_path).collect();
+        if let Some(path) = self.storage.git.first_uncommitted_of(&replaced)? {
+            return Err(Error::UncommittedChanges(path));
+        }
         self.storage.commit_files(&files, message)
     }
 
@@ -118,7 +125,7 @@ impl Change<'_> {
         Ok(files)
     }
 
-    fn workstream_files(&self, workstream: &Workstream) -> Result<Vec<FileChange>, Error> {
+    fn workstream_files(&mut self, workstream: &Workstream) -> Result<Vec<FileChange>, Error> {
         let Workstream { id, fields, body } = workstream;
         let target = Shelf::for_closed(fields.status.is_closed()).workstream(id);
         let current = match self.storage.workstream(id) {
@@ -157,17 +164,14 @@ impl Change<'_> {
     }
 
     fn written(
-        &self,
+        &mut self,
         from: &Path,
         to: &Path,
         file: &str,
         fields: &impl Serialize,
         body: &str,
     ) -> Result<FileChange, Error> {
-        let current = from.join(file);
-        if self.storage.git.has_uncommitted_changes(&current)? {
-            return Err(Error::UncommittedChanges(current));
-        }
+        self.replaced.push(from.join(file));
         Ok(FileChange::Write {
             path: to.join(file),
             content: document::render(fields, body)?.into_bytes(),
@@ -175,15 +179,13 @@ impl Change<'_> {
     }
 
     fn appended_history(
-        &self,
+        &mut self,
         from: &Path,
         to: &Path,
         events: &[Event],
     ) -> Result<FileChange, Error> {
         let current = from.join(history::FILE);
-        if self.storage.git.has_uncommitted_changes(&current)? {
-            return Err(Error::UncommittedChanges(current));
-        }
+        self.replaced.push(current.clone());
         let mut content = self.storage.history_content(&current)?;
         if let Some(&line) = history::Lines::parse(&content).unreadable.first() {
             return Err(Error::UnreadableHistory {

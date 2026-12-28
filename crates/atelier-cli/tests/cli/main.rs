@@ -1,5 +1,6 @@
 mod commit;
 mod history;
+mod import;
 mod repository;
 mod studio;
 mod support;

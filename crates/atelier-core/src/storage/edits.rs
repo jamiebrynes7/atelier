@@ -67,7 +67,7 @@ impl Storage {
                 Some(Text::Prose) if absolute.is_file() => {}
                 Some(Text::Prose) | None => return Err(Error::NotEditable(file.clone())),
             }
-            if self.git.has_uncommitted_changes(path)? {
+            if self.git.first_uncommitted_of(&[path])?.is_some() {
                 edited.insert(path.to_path_buf());
             }
         }

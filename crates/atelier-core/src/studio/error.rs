@@ -5,6 +5,7 @@ use thiserror::Error;
 use crate::checkout;
 use crate::domain::{criteria, repository, ticket, workstream};
 use crate::storage;
+use crate::studio::import;
 
 #[derive(Debug, Error)]
 pub enum StudioError {
@@ -55,6 +56,8 @@ pub enum StudioError {
     AlreadyRegistered(repository::Name),
     #[error(transparent)]
     RepositoryName(#[from] repository::InvalidName),
+    #[error(transparent)]
+    Import(#[from] import::Error),
     #[error("could not read the clock: {0}")]
     Clock(#[from] jiff::Error),
 }

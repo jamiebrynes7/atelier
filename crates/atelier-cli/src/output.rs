@@ -1,7 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use atelier_core::beans;
 use atelier_core::checkout::Refreshed;
 use atelier_core::domain::history::{Event, Kind};
 use atelier_core::domain::ticket;
@@ -11,6 +12,7 @@ use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::history;
 use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
+use atelier_core::studio::import::Summary;
 use atelier_core::studio::repositories::{Refresh, RefreshReport};
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::WorkstreamListing;
@@ -90,6 +92,33 @@ struct RefreshJson<'a> {
     name: &'a repository::Name,
     outcome: &'static str,
     reason: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ImportJson<'a> {
+    already_imported: usize,
+    workstreams: Vec<MappedJson<beans::Status, workstream::Status>>,
+    tickets: Vec<MappedJson<beans::Status, ticket::Status>>,
+    priorities: Vec<MappedJson<beans::Priority, ticket::Priority>>,
+    labels: &'a BTreeMap<ticket::Label, usize>,
+    in_workstreams: usize,
+    in_inbox: usize,
+    criteria_moved: usize,
+    criteria_left: &'a [beans::Id],
+    notes: Vec<NoteJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct MappedJson<F, T> {
+    from: F,
+    to: T,
+    count: usize,
+}
+
+#[derive(Serialize)]
+struct NoteJson<'a> {
+    id: &'a beans::Id,
+    note: String,
 }
 
 #[derive(Serialize)]
@@ -337,6 +366,9 @@ pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
                 "{}  status changed from {} to {}",
                 event.time, change.from, change.to
             )?,
+            Kind::Imported(import) => {
+                writeln!(out, "{}  imported from {}", event.time, import.repository)?
+            }
             kind @ (Kind::Created | Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;
             }
@@ -439,6 +471,81 @@ pub(crate) fn refresh_text(report: &RefreshReport) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn import_json(summary: &Summary) -> io::Result<()> {
+    json(&ImportJson {
+        already_imported: summary.already_imported,
+        workstreams: mapped::<_, workstream::Status>(&summary.workstreams),
+        tickets: mapped::<_, ticket::Status>(&summary.tickets),
+        priorities: mapped::<_, ticket::Priority>(&summary.priorities),
+        labels: &summary.labels,
+        in_workstreams: summary.in_workstreams,
+        in_inbox: summary.in_inbox,
+        criteria_moved: summary.criteria_moved,
+        criteria_left: &summary.criteria_left,
+        notes: summary
+            .notes
+            .iter()
+            .map(|(id, note)| NoteJson {
+                id,
+                note: note.to_string(),
+            })
+            .collect(),
+    })
+}
+
+fn mapped<F: Copy, T: From<F>>(counts: &BTreeMap<F, usize>) -> Vec<MappedJson<F, T>> {
+    let mapped = |(&from, &count): (&F, &usize)| MappedJson {
+        from,
+        to: from.into(),
+        count,
+    };
+    counts.iter().map(mapped).collect()
+}
+
+pub(crate) fn import_text(summary: &Summary) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    writeln!(out, "epics to workstreams:")?;
+    for (&from, count) in &summary.workstreams {
+        writeln!(
+            out,
+            "  {from} to {}: {count}",
+            workstream::Status::from(from)
+        )?;
+    }
+    writeln!(out, "other beans to tickets:")?;
+    for (&from, count) in &summary.tickets {
+        writeln!(out, "  {from} to {}: {count}", ticket::Status::from(from))?;
+    }
+    writeln!(out, "  in workstreams: {}", summary.in_workstreams)?;
+    writeln!(out, "  in the inbox: {}", summary.in_inbox)?;
+    writeln!(out, "ticket priorities:")?;
+    for (&from, count) in &summary.priorities {
+        writeln!(out, "  {from} to {}: {count}", ticket::Priority::from(from))?;
+    }
+    writeln!(out, "ticket labels:")?;
+    for (label, count) in &summary.labels {
+        writeln!(out, "  {label}: {count}")?;
+    }
+    writeln!(
+        out,
+        "tickets whose criteria moved out of the body: {}",
+        summary.criteria_moved
+    )?;
+    if !summary.criteria_left.is_empty() {
+        writeln!(out, "criteria left in the body, not only open checkboxes:")?;
+    }
+    for id in &summary.criteria_left {
+        writeln!(out, "  {id}")?;
+    }
+    if !summary.notes.is_empty() {
+        writeln!(out, "noted in the body:")?;
+    }
+    for (id, note) in &summary.notes {
+        writeln!(out, "  {id}: {note}")?;
+    }
+    writeln!(out, "already imported: {}", summary.already_imported)
 }
 
 fn json(value: &impl Serialize) -> io::Result<()> {

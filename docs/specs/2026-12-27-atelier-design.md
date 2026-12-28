@@ -427,6 +427,10 @@ The importer:
   becomes `draft`, because the user has not approved it for dispatch or set its review
   level.
 - turns beans types into labels, priority `critical` into `high`, and `deferred` into `low`.
+- moves the open checkboxes under an open bean's "Acceptance criteria" heading into the ticket's
+  criteria. A section that holds anything else stays in the body and is reported.
+- notes in the body what fields can't hold: blockers that are epics or no longer exist, and an
+  epic's own blockers, priority and tags.
 
 ## Verified facts (Paseo 0.22.4)
 

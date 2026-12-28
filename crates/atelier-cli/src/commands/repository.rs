@@ -28,6 +28,15 @@ enum RepositoryCommand {
     #[command(about = "Show a repository's settings, with the worker's defaults filled in")]
     Show { name: Name },
     #[command(
+        about = "Import the beans of a repository's checkout",
+        long_about = "Import the beans of a repository's checkout as workstreams and tickets, which keep their ids. The checkout is only read. Importing again adds only new beans. Once it worked, delete .beans/ in the project, so that it has one tracker."
+    )]
+    Import {
+        name: Name,
+        #[arg(long, help = "Print the summary without importing anything")]
+        preview: bool,
+    },
+    #[command(
         about = "Fast-forward local checkouts to their base branches, all or those named",
         long_about = "Fast-forward local checkouts to their base branches, all or those named. A checkout that has uncommitted changes, is on another branch or has its own commits is left alone, and the command fails with the reason."
     )]
@@ -91,6 +100,16 @@ impl RepositoryArgs {
                 match json {
                     true => output::repository_json(&stored, &worker)?,
                     false => output::repository_text(&stored, &worker)?,
+                }
+            }
+            RepositoryCommand::Import { name, preview } => {
+                let summary = match preview {
+                    true => studio.preview_import(&name)?,
+                    false => studio.import_beans(&name)?,
+                };
+                match json {
+                    true => output::import_json(&summary)?,
+                    false => output::import_text(&summary)?,
                 }
             }
             RepositoryCommand::Refresh { names } => {

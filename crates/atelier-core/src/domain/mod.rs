@@ -1,7 +1,7 @@
 #[macro_use]
 pub mod id;
 #[macro_use]
-mod text;
+pub(crate) mod text;
 
 pub mod criteria;
 pub mod history;

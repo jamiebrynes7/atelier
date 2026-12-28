@@ -47,6 +47,7 @@ how or where they are stored.
   `domain`, and every write to a studio's files goes through a `Change`.
 - **`studio` owns rules:** what may be closed, moved or approved, and which event a change records.
   It names a ticket's home, never a path.
+- **`beans` reads another tracker's files.** What becomes of them is a rule, so it is in `studio`.
 - **`checkout` owns the projects' local checkouts:** reading their remotes and fast-forwarding them.
 - **Serde derives stay on domain types**, so that fields are listed once. The layout of the file
   around them belongs to `storage`.

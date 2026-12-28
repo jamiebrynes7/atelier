@@ -50,13 +50,23 @@ impl Git {
         .map(|output| PathBuf::from(output.trim_end_matches('\n')))
     }
 
-    pub(crate) fn has_uncommitted_changes(&self, path: &Path) -> Result<bool, GitError> {
-        self.run(
-            "status",
-            &["--porcelain", "--ignored", "--untracked-files=all"],
-            &[path],
-        )
-        .map(|output| !output.is_empty())
+    pub(crate) fn first_uncommitted_of(
+        &self,
+        paths: &[&Path],
+    ) -> Result<Option<PathBuf>, GitError> {
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        let options = [
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--ignored",
+            "--untracked-files=all",
+        ];
+        let output = self.run("status", &options, paths)?;
+        let first = output.split_terminator('\0').next();
+        Ok(first.and_then(|entry| entry.get(3..)).map(PathBuf::from))
     }
 
     pub(crate) fn origin_url(&self) -> Result<Option<String>, GitError> {
