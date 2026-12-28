@@ -1,0 +1,10 @@
+{
+  "plugin": "atelier",
+  "tools": ["atelier_request", "atelier_request_done", "atelier_report"],
+  "accepted": "Accepted at ",
+  "label": "atelier-worker",
+  "workers": [
+    { "value": "{\"criteria\":[\"c1\",\"c3\"],\"kind\":\"change\"}", "kind": "change", "criteria": ["c1", "c3"] },
+    { "value": "{\"criteria\":[\"c2\"],\"kind\":\"probe\"}", "kind": "probe", "criteria": ["c2"] }
+  ]
+}

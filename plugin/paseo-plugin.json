@@ -1,0 +1,6 @@
+{
+  "id": "atelier",
+  "name": "Atelier",
+  "description": "Gives the workers that Atelier starts tools to ask the user for something and to report",
+  "requirements": { "paseo": ">=0.22.4" }
+}

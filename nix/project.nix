@@ -21,6 +21,7 @@ let
         ../Cargo.toml
         ../Cargo.lock
         ../crates
+        ../plugin/contract.json
       ];
     };
     strictDeps = true;
@@ -44,9 +45,14 @@ let
     cargoArtifacts = craneLib.buildDepsOnly devProfileArgs;
     doInstallCargoArtifacts = false;
   };
+
+  plugin = import ./plugin.nix { inherit pkgs; };
 in
 {
-  packages.default = atelier;
+  packages = {
+    default = atelier;
+    inherit (plugin) plugin;
+  };
 
   checks = {
     build = atelier;
@@ -60,7 +66,8 @@ in
       touch $out
     '';
     ast-grep = import ./checks/ast-grep.nix { inherit pkgs; };
-  };
+  }
+  // plugin.checks;
 
   devShells.default = pkgs.mkShell {
     packages = [
@@ -69,6 +76,7 @@ in
       pkgs.cargo-nextest
       pkgs.nil
       pkgs.nixfmt
+      pkgs.nodejs
     ];
     RUST_SRC_PATH = "${devToolchain}/lib/rustlib/src/rust/library";
   };
