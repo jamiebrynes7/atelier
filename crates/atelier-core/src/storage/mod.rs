@@ -1,5 +1,5 @@
 pub mod change;
-mod document;
+pub(crate) mod document;
 pub mod edits;
 pub mod error;
 mod files;

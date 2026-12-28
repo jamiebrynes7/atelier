@@ -196,7 +196,9 @@ impl Checkout<'_> {
     }
 
     pub fn write(&self, file: &str, content: &str) {
-        fs::write(self.path.join(file), content).unwrap();
+        let path = self.path.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
     }
 
     pub fn commit(&self, file: &str, content: &str) {

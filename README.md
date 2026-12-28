@@ -27,5 +27,9 @@ same goes for settings: `.atelier/config.toml` holds the studio's, and each repo
 checkout alone, and says why, if it has uncommitted or untracked files, is on another branch, or has
 commits that origin lacks.
 
+`atelier repository import <name>` turns a registered project's beans into workstreams and tickets
+that keep their ids; add `--preview` to see the summary first. The project itself is only read. Once
+the import worked, delete its `.beans/`, so that it has one tracker.
+
 It commits every change but never pushes. The design is in
 [docs/specs/2026-12-27-atelier-design.md](docs/specs/2026-12-27-atelier-design.md).

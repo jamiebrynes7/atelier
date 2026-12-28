@@ -4,9 +4,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::domain::ticket;
+use crate::domain::{repository, ticket};
 
 const CREATED: &str = "created";
+const IMPORTED: &str = "imported";
 const STATUS_CHANGED: &str = "status_changed";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +38,7 @@ impl TryFrom<Record> for Event {
             time: record.time,
             kind: match record.kind.as_str() {
                 CREATED => Kind::Created,
+                IMPORTED => Kind::Imported(Import::deserialize(Value::Object(record.details))?),
                 STATUS_CHANGED => {
                     Kind::StatusChanged(StatusChange::deserialize(Value::Object(record.details))?)
                 }
@@ -52,6 +54,7 @@ impl TryFrom<Record> for Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     Created,
+    Imported(Import),
     StatusChanged(StatusChange),
     Unknown {
         name: String,
@@ -63,10 +66,16 @@ impl Display for Kind {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(match self {
             Self::Created => CREATED,
+            Self::Imported(_) => IMPORTED,
             Self::StatusChanged(_) => STATUS_CHANGED,
             Self::Unknown { name, .. } => name,
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Import {
+    pub repository: repository::Name,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -88,6 +97,9 @@ impl From<Event> for Record {
         let kind = event.kind.to_string();
         let details = match event.kind {
             Kind::Created => Map::new(),
+            Kind::Imported(Import { repository }) => {
+                Map::from_iter([("repository".to_owned(), repository.to_string().into())])
+            }
             Kind::StatusChanged(StatusChange { from, to }) => Map::from_iter([
                 ("from".to_owned(), from.to_string().into()),
                 ("to".to_owned(), to.to_string().into()),

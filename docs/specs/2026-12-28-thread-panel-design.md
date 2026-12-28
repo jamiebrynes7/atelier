@@ -42,7 +42,8 @@ however many commands see it.
 
 | Kind | Recorded by | Details |
 |---|---|---|
-| Created, imported | The command that does it | |
+| Created | The command that does it | |
+| Imported | The command that does it | Repository |
 | Status changed | The command that does it | From, to |
 | Leased, released, handed over | The command that does it | Thread; for a handover, both threads |
 | Run started | Dispatch | Kind of run, repository, host |

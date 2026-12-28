@@ -1,11 +1,11 @@
 ---
 # atelier-b7xe
 title: Import a project's beans
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-28T12:25:25Z
+updated_at: 2026-12-28T15:02:51Z
 parent: atelier-s98w
 blocked_by:
     - atelier-iofa
@@ -23,6 +23,7 @@ One command brings a project's beans into the orchestrator repository, so that t
 - [ ] Epics become workstreams with their old ids, `open` unless they were completed or scrapped.
 - [ ] Each other bean becomes a ticket with its old id, body, blockers and priority, its type and tags as labels, and the project as its repository.
 - [ ] A bean goes into the workstream of its nearest epic ancestor. With none, or if it is open and that epic is closed, it goes into the inbox. A parent that isn't an epic is noted in the body.
+- [ ] Open checkboxes under an open bean's "Acceptance criteria" heading become the ticket's criteria and leave the body. A section with anything else stays, and the summary names the ticket.
 - [ ] Completed beans are archived as `done` and scrapped ones as `scrapped`. All others become `draft`.
 - [ ] Priority `critical` becomes `high`, and `deferred` becomes `low`.
 - [ ] A preview prints the same summary and writes nothing.
