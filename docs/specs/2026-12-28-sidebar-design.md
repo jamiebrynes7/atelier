@@ -169,7 +169,7 @@ sidebar view (client) --- agents, status, questions, labels ------ Paseo
   stores the request it found in the agent's Paseo metadata. It clears unread state. It holds no
   other state.
 - **The client half** draws the sidebar from Paseo's live agent data, the metadata, and the query.
-- **Studios** are found by looking for `.atelier/config.toml` in the directories of Paseo's
+- **Studios** are found by looking for `atelier.toml` in the directories of Paseo's
   workspaces.
 
 ### Labels

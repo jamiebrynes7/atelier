@@ -2,8 +2,8 @@ use serde_json::json;
 
 use crate::support::{Sandbox, checkout_address};
 
-const SITE: &str = ".atelier/repositories/site/config.toml";
-const STUDIO: &str = ".atelier/config.toml";
+const SITE: &str = "repositories/site/config.toml";
+const STUDIO: &str = "atelier.toml";
 
 #[test]
 fn adding_a_checkout_records_its_project() {
@@ -19,13 +19,13 @@ fn adding_a_checkout_records_its_project() {
         "merge_policy": "ask",
         "worker": {"provider": null, "model": null, "permission_mode": null},
         "reviews": [],
-        "folder": ".atelier/repositories/site",
+        "folder": "repositories/site",
     });
     assert_eq!(added, expected);
     assert_eq!(sandbox.json(&["repository", "show", "site"]), expected);
     assert_eq!(
         sandbox.files_in_last_commit(),
-        [".atelier/repositories/site/brief.md", SITE]
+        ["repositories/site/brief.md", SITE]
     );
     assert!(sandbox.is_clean());
     let listing = sandbox.json(&["repository", "list"]);
@@ -242,7 +242,7 @@ fn unreadable_settings_make_a_refresh_incomplete() {
     let site = sandbox.add_repository("site");
     let pushed = site.push_from_elsewhere();
     sandbox.add_repository("broken");
-    let broken = ".atelier/repositories/broken/config.toml";
+    let broken = "repositories/broken/config.toml";
     sandbox.write(broken, "colour = \"red\"\n");
     let error = sandbox.fail(&["repository", "refresh"]);
     assert!(error.contains(broken), "{error}");
@@ -253,11 +253,11 @@ fn unreadable_settings_make_a_refresh_incomplete() {
 fn a_brief_is_edited_as_a_file() {
     let sandbox = Sandbox::studio();
     sandbox.add_repository("site");
-    let brief = ".atelier/repositories/site/brief.md";
+    let brief = "repositories/site/brief.md";
     sandbox.write(brief, "Run the tests.\n");
     sandbox.succeed(&["commit", brief]);
     assert_eq!(sandbox.files_in_last_commit(), [brief]);
-    let by_hand = ".atelier/repositories/hand/config.toml";
+    let by_hand = "repositories/hand/config.toml";
     sandbox.write(by_hand, &sandbox.read(SITE));
     let error = sandbox.fail(&["commit", by_hand]);
     assert!(error.contains("was not created by atelier"), "{error}");

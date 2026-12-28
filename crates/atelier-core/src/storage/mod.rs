@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use crate::git::Git;
 use crate::storage::error::Error;
 
-const CONFIG: &str = ".atelier/config.toml";
+const CONFIG: &str = "atelier.toml";
 
 #[derive(Debug)]
 pub struct Storage {

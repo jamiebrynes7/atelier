@@ -43,7 +43,7 @@ fn hint(error: &StudioError) -> &'static str {
             "; name one with --studio or ATELIER_STUDIO"
         }
         StudioError::NoProvider(_) => {
-            "; set `provider` under [worker] in the repository's config.toml or the studio's, and commit it"
+            "; set `provider` under [worker] in the repository's config.toml or the studio's atelier.toml, and commit it"
         }
         _ => "",
     }

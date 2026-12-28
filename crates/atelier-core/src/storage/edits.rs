@@ -8,18 +8,15 @@ use serde_json::Value;
 use crate::domain::settings::Settings;
 use crate::domain::{host, repository, ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
+use crate::storage::host::HOSTS;
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
-use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE};
+use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE, REPOSITORIES};
 use crate::storage::run::RUNS;
 use crate::storage::ticket::FILE as TICKET_FILE;
 use crate::storage::workstream::FILE as WORKSTREAM_FILE;
-use crate::storage::{Storage, document};
+use crate::storage::{CONFIG, Storage, document};
 
 const SPECS: &str = "specs";
-const ATELIER: &str = ".atelier";
-const STUDIO_CONFIG: &str = "config.toml";
-const REPOSITORIES: &str = "repositories";
-const HOSTS: &str = "hosts";
 
 #[derive(Debug, Clone, Copy)]
 enum Text {
@@ -34,22 +31,24 @@ enum Text {
 
 impl Text {
     fn at(path: &Path) -> Option<Self> {
-        let parts: Vec<_> = unarchived(path)
-            .iter()
-            .map(|part| part.to_str())
-            .collect::<Option<_>>()?;
         let local = host::Name::Local.as_str();
-        match parts[..] {
+        match names(path)?[..] {
+            [CONFIG] => Some(Self::StudioSettings),
+            [HOSTS, host, CONFIG_FILE] if host == local => Some(Self::HostSettings),
+            [REPOSITORIES, _, CONFIG_FILE] => Some(Self::RepositorySettings),
+            [REPOSITORIES, _, BRIEF_FILE] => Some(Self::Prose),
+            _ => Self::of_work(unarchived(path)),
+        }
+    }
+
+    fn of_work(path: &Path) -> Option<Self> {
+        match names(path)?[..] {
             [INBOX, _, RUNS, ..] => Some(Self::Run),
             [WORKSTREAMS, _, TICKETS, _, RUNS, ..] => Some(Self::Run),
             [INBOX, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, TICKETS, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, WORKSTREAM_FILE] => Some(Self::Workstream),
             [WORKSTREAMS, _, SPECS, _, ..] => Some(Self::Prose),
-            [ATELIER, STUDIO_CONFIG] => Some(Self::StudioSettings),
-            [ATELIER, HOSTS, host, CONFIG_FILE] if host == local => Some(Self::HostSettings),
-            [ATELIER, REPOSITORIES, _, CONFIG_FILE] => Some(Self::RepositorySettings),
-            [ATELIER, REPOSITORIES, _, BRIEF_FILE] => Some(Self::Prose),
             _ => None,
         }
     }
@@ -122,6 +121,10 @@ impl Storage {
             None => Ok(()),
         }
     }
+}
+
+fn names(path: &Path) -> Option<Vec<&str>> {
+    path.iter().map(|part| part.to_str()).collect()
 }
 
 fn changed_field(current: &Value, committed: &Value) -> Option<String> {

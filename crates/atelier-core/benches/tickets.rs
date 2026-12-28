@@ -13,8 +13,7 @@ const ROUNDS: usize = 9;
 
 fn main() {
     let directory = tempfile::tempdir().unwrap();
-    fs::create_dir_all(directory.path().join(".atelier")).unwrap();
-    fs::write(directory.path().join(".atelier/config.toml"), "").unwrap();
+    fs::write(directory.path().join("atelier.toml"), "").unwrap();
     generate(directory.path());
     let studio = Studio::open(directory.path()).unwrap();
 
