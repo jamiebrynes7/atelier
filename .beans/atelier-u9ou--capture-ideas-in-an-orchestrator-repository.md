@@ -1,11 +1,11 @@
 ---
 # atelier-u9ou
 title: Capture ideas in an orchestrator repository
-status: in-progress
+status: completed
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-28T09:52:36Z
+updated_at: 2026-12-28T10:38:17Z
 parent: atelier-s98w
 ---
 
@@ -17,15 +17,14 @@ The first usable `atelier` command. It sets up an orchestrator repository, takes
 
 ## Acceptance criteria
 
-- [ ] `atelier init` in an empty directory creates a git repository with Atelier's layout and an initial commit.
-- [ ] `atelier init` in an existing git repository adds the layout in a commit of its own, and leaves existing files, history and uncommitted changes untouched. Running it again changes nothing and says so.
-- [ ] Adding a ticket creates a `draft` in the inbox with a neutral id, priority `normal` unless given, and any labels and repositories given.
-- [ ] Listing sorts by priority, and both list and show have JSON output.
-- [ ] Each write makes one commit containing only the files it changed, even when other files are modified or staged.
-- [ ] Ten processes adding tickets at once all succeed, with ten distinct ids and ten commits.
-- [ ] With an unreachable remote, a write succeeds promptly and the failed push is reported. With a working remote, the commit arrives there without a separate command. With no remote, writes work without an error.
-- [ ] With one malformed ticket file present, commands that touch it name the file and refuse to write to it, while other tickets still list and update.
-- [ ] The flake builds the CLI and exposes it as an installable package, and CI runs the build and tests on every PR.
+- [x] `atelier studio init` in an empty directory creates a git repository with Atelier's layout and an initial commit.
+- [x] `atelier studio init` in an existing git repository adds the layout in a commit of its own, and leaves existing files, history and uncommitted changes untouched. Running it again changes nothing and says so.
+- [x] Adding a ticket creates a `draft` in the inbox with a neutral id, priority `normal` unless given, and any labels and repositories given.
+- [x] Listing sorts by priority, and both list and show have JSON output.
+- [x] Each write makes one commit containing only the files it changed, even when other files are modified or staged.
+- [x] Ten processes adding tickets at once all succeed, with ten distinct ids and ten commits.
+- [x] With one malformed ticket file present, commands that touch it name the file and refuse to write to it, while other tickets still list and update.
+- [x] The flake builds the CLI and exposes it as an installable package, and CI runs the build and tests on every PR.
 
 ## Notes
 
@@ -39,3 +38,16 @@ The first usable `atelier` command. It sets up an orchestrator repository, takes
 - Ticket fields are YAML front matter, through `serde-saphyr`. Config files are TOML.
 - Git is the `git` executable. The write lock is the standard library's `File::lock` on a file inside `.git/`. No async runtime.
 - Platforms are `aarch64-darwin` and `x86_64-linux`. CI checks Linux on PRs, and macOS as well on master. It uses the nimbus cache.
+- The orchestrator repository is called a *studio* in commands: `atelier studio init`, `--studio`, `ATELIER_STUDIO`. `repo` means a code repository, as in `ticket add --repo`.
+- Commands are noun then verb. The studio is found through `--studio`, then `ATELIER_STUDIO`, then the nearest parent directory that is one.
+- Pushing is out of scope. The user may run it from a Paseo schedule.
+- Repository names on tickets are not checked until repositories can be registered (atelier-vwfn).
+- `ticket edit` changes a ticket's title, priority, labels and repositories. It refuses while the ticket's file has uncommitted changes, so that hand edits are never committed under its name.
+
+## Summary of Changes
+
+- `atelier studio init` creates the layout in a new or existing repository.
+- `atelier ticket add`, `list`, `show` and `edit`, each with `--json`.
+- Every write takes a lock, commits only its own files, and is undone if the commit fails.
+- A list reports tickets it cannot read on stderr, and in `unreadable` with `--json`.
+- Tickets record `created_at`. Those of equal priority are listed oldest first.

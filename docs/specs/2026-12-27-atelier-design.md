@@ -41,7 +41,7 @@ Short-lived **workers** do it, each in its own Paseo worktree of the project con
 
 | Term | Meaning |
 |---|---|
-| Orchestrator repository | A private git repository holding tickets, specs and configuration. A person may have several, for example personal and work. |
+| Studio | The orchestrator repository: a private git repository holding tickets, specs and configuration. A person may have several, for example personal and work. |
 | Thread | A Paseo agent running in the orchestrator repository. It works through the tickets of a workstream, or a one-off from the inbox. |
 | Worker | A Paseo agent in a project worktree, executing one run. |
 | Ticket | One outcome that can be checked in one go. |
@@ -134,9 +134,9 @@ archive/                   # same layout inside
 
 ### Tickets
 
-`ticket.md` is markdown with a short block of fields: id, title, status, priority, review
-level, labels, repositories, blockers, lease, and criteria with stable ids. The body holds
-the goal, context and decisions, including the user's rulings.
+`ticket.md` is markdown with a short block of fields: id, title, status, priority, creation
+time, review level, labels, repositories, blockers, lease, and criteria with stable ids. The
+body holds the goal, context and decisions, including the user's rulings.
 
 - **One kind.** Bug, feature and chore are labels. In obelus, 44 of 48 beans of type
   `feature` had no children, and the other four each shipped as a single PR.
@@ -144,7 +144,8 @@ the goal, context and decisions, including the user's rulings.
   checked alone, it is a criterion. Merge small related changes at triage, because a run
   serves one ticket. A ticket may end in a report instead of a PR.
 - **A ticket may span repositories.** A run belongs to exactly one.
-- **Priority** is `high`, `normal` (the default) or `low`. Lists and the board sort by it.
+- **Priority** is `high`, `normal` (the default) or `low`. Lists and the board sort by it,
+  then oldest first.
 - **Ids are neutral**, for example `t-7k2m`. Imported tickets keep their old ids. Tickets
   and workstreams refer to each other by id, never by path.
 
@@ -241,8 +242,7 @@ Threads share one checkout and commit straight to the default branch.
 - **Ticket and workstream bodies, and specs,** are edited as ordinary files, by threads or
   the user. A CLI command then validates the named files and commits only those, under the
   same lock. It refuses if a field was changed by hand.
-- **Pushing** happens in the background after each commit. A failed push is reported and
-  blocks nothing.
+- **Pushing** is left to the user, for example from a Paseo schedule. The CLI only commits.
 
 ## Leases and reconcile
 

@@ -1,8 +1,125 @@
-use std::process::{Command, Output};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 
-pub fn atelier(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_atelier"))
-        .args(args)
-        .output()
-        .unwrap()
+use serde_json::Value;
+use tempfile::TempDir;
+
+pub struct Sandbox {
+    directory: TempDir,
+}
+
+impl Sandbox {
+    pub fn empty() -> Self {
+        Self {
+            directory: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    pub fn studio() -> Self {
+        let sandbox = Self::empty();
+        sandbox.succeed(&["studio", "init"]);
+        sandbox
+    }
+
+    pub fn path(&self, relative: &str) -> PathBuf {
+        self.directory.path().join(relative)
+    }
+
+    pub fn write(&self, relative: &str, content: &str) {
+        let path = self.path(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    pub fn read(&self, relative: &str) -> String {
+        fs::read_to_string(self.path(relative)).unwrap()
+    }
+
+    pub fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.directory.path())
+            .stdin(Stdio::null())
+            .env_remove("ATELIER_STUDIO")
+            .env("HOME", self.directory.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
+            .envs([
+                ("GIT_AUTHOR_NAME", "Test"),
+                ("GIT_AUTHOR_EMAIL", "test@example.com"),
+                ("GIT_COMMITTER_NAME", "Test"),
+                ("GIT_COMMITTER_EMAIL", "test@example.com"),
+            ]);
+        command
+    }
+
+    pub fn atelier(&self, args: &[&str]) -> Command {
+        let mut command = self.command(env!("CARGO_BIN_EXE_atelier"));
+        command.args(args);
+        command
+    }
+
+    pub fn succeed(&self, args: &[&str]) -> String {
+        stdout_of(self.atelier(args).output().unwrap())
+    }
+
+    pub fn fail(&self, args: &[&str]) -> String {
+        let output = self.atelier(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    }
+
+    pub fn json(&self, args: &[&str]) -> Value {
+        serde_json::from_str(&self.succeed(&[args, &["--json"]].concat())).unwrap()
+    }
+
+    pub fn add(&self, title: &str) -> AddedTicket {
+        let ticket = self.json(&["ticket", "add", title]);
+        AddedTicket {
+            id: ticket["id"].as_str().unwrap().to_owned(),
+            path: ticket["path"].as_str().unwrap().to_owned(),
+        }
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        stdout_of(self.command("git").args(args).output().unwrap())
+    }
+
+    pub fn commits(&self) -> usize {
+        self.git(&["rev-list", "--count", "HEAD"])
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    pub fn files_in_last_commit(&self) -> Vec<String> {
+        self.git(&["show", "--format=", "--name-only", "HEAD"])
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub fn refuse_commits(&self) {
+        let hook = self.path(".git/hooks/pre-commit");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\necho refused by the hook >&2\nexit 1\n").unwrap();
+        make_executable(&hook);
+    }
+}
+
+pub struct AddedTicket {
+    pub id: String,
+    pub path: String,
+}
+
+pub fn stdout_of(output: Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn make_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
