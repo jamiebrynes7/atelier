@@ -6,6 +6,7 @@ use atelier_core::beans;
 use atelier_core::checkout::Refreshed;
 use atelier_core::domain::agent;
 use atelier_core::domain::history::{Event, Holder, Kind, RunEnd, RunStart};
+use atelier_core::domain::review::Reviews;
 use atelier_core::domain::run::{self, Run, Worker};
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
@@ -91,6 +92,7 @@ struct ResolvedRepositoryJson<'a> {
     base_branch: &'a repository::Branch,
     merge_policy: repository::MergePolicy,
     worker: &'a worker::Settings,
+    reviews: &'a Reviews,
     folder: &'a Path,
 }
 
@@ -479,6 +481,7 @@ pub(crate) fn run_text(stored: &StoredRun) -> io::Result<()> {
 pub(crate) fn repository_json(
     stored: &repository_files::Stored,
     worker: &worker::Settings,
+    reviews: &Reviews,
 ) -> io::Result<()> {
     let settings = &stored.repository.settings;
     json(&ResolvedRepositoryJson {
@@ -488,6 +491,7 @@ pub(crate) fn repository_json(
         base_branch: &settings.base_branch,
         merge_policy: settings.merge_policy,
         worker,
+        reviews,
         folder: &stored.folder,
     })
 }
@@ -510,6 +514,7 @@ pub(crate) fn repositories_json(listing: &repository_files::Listing) -> io::Resu
 pub(crate) fn repository_text(
     stored: &repository_files::Stored,
     worker: &worker::Settings,
+    reviews: &Reviews,
 ) -> io::Result<()> {
     let settings = &stored.repository.settings;
     let mut out = io::stdout().lock();
@@ -522,6 +527,16 @@ pub(crate) fn repository_text(
     writeln!(out, "model:           {}", or_not_set(&worker.model))?;
     let mode = or_not_set(&worker.permission_mode);
     writeln!(out, "permission mode: {mode}")?;
+    let skills: Vec<_> = reviews
+        .items()
+        .iter()
+        .map(|review| review.skill.to_string())
+        .collect();
+    let skills = match &skills[..] {
+        [] => "none".to_owned(),
+        skills => skills.join(", "),
+    };
+    writeln!(out, "reviews:         {skills}")?;
     writeln!(out, "folder:          {}", stored.folder.display())
 }
 

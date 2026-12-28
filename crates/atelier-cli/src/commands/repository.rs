@@ -25,7 +25,7 @@ enum RepositoryCommand {
     Add(AddArgs),
     #[command(about = "List the registered repositories")]
     List,
-    #[command(about = "Show a repository's settings, with the worker's defaults filled in")]
+    #[command(about = "Show a repository's settings, with the studio's defaults filled in")]
     Show { name: Name },
     #[command(
         about = "Import the beans of a repository's checkout",
@@ -77,8 +77,9 @@ impl RepositoryArgs {
                     merge_policy: args.merge,
                 })?;
                 let worker = studio.worker_settings(&stored.repository)?;
+                let reviews = studio.reviews(&stored.repository)?;
                 match json {
-                    true => output::repository_json(&stored, &worker)?,
+                    true => output::repository_json(&stored, &worker, &reviews)?,
                     false => output::line(&format!(
                         "added {} in {}",
                         stored.repository.name,
@@ -97,9 +98,10 @@ impl RepositoryArgs {
             RepositoryCommand::Show { name } => {
                 let stored = studio.repository(&name)?;
                 let worker = studio.worker_settings(&stored.repository)?;
+                let reviews = studio.reviews(&stored.repository)?;
                 match json {
-                    true => output::repository_json(&stored, &worker)?,
-                    false => output::repository_text(&stored, &worker)?,
+                    true => output::repository_json(&stored, &worker, &reviews)?,
+                    false => output::repository_text(&stored, &worker, &reviews)?,
                 }
             }
             RepositoryCommand::Import { name, preview } => {

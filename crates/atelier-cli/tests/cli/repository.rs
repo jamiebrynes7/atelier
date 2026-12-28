@@ -18,6 +18,7 @@ fn adding_a_checkout_records_its_project() {
         "base_branch": "main",
         "merge_policy": "ask",
         "worker": {"provider": null, "model": null, "permission_mode": null},
+        "reviews": [],
         "folder": ".atelier/repositories/site",
     });
     assert_eq!(added, expected);
@@ -181,6 +182,31 @@ fn a_repository_overrides_the_studio_worker() {
 }
 
 #[test]
+fn the_reviews_of_a_repository_replace_those_of_the_studio() {
+    let sandbox = Sandbox::studio();
+    sandbox.add_repository("site");
+    let site = sandbox.read(SITE);
+    sandbox.write(STUDIO, "[[reviews]]\nskill = \"nitpick\"\n");
+    for (own, expected, text) in [
+        ("", json!([{"skill": "nitpick"}]), "nitpick"),
+        ("reviews = []\n", json!([]), "none"),
+        (
+            "reviews = [{ skill = \"a11y\" }, { skill = \"naming\" }]\n",
+            json!([{"skill": "a11y"}, {"skill": "naming"}]),
+            "a11y, naming",
+        ),
+    ] {
+        sandbox.write(SITE, &format!("{own}{site}"));
+        sandbox.succeed(&["commit", STUDIO, SITE]);
+        let shown = sandbox.json(&["repository", "show", "site"]);
+        assert_eq!(shown["reviews"], expected);
+        let shown = sandbox.succeed(&["repository", "show", "site"]);
+        let line = format!("reviews:         {text}\n");
+        assert!(shown.contains(&line), "{shown}");
+    }
+}
+
+#[test]
 fn an_invalid_setting_is_refused_by_file_and_name() {
     let sandbox = Sandbox::studio();
     sandbox.add_repository("site");
@@ -190,6 +216,12 @@ fn an_invalid_setting_is_refused_by_file_and_name() {
     for (path, content, setting) in [
         (STUDIO, "[worker]\nmodle = \"large\"\n".to_owned(), "modle"),
         (STUDIO, "[worker]\nmodel = 3\n".to_owned(), "model"),
+        (
+            STUDIO,
+            "[[reviews]]\nskill = \"\"\n".to_owned(),
+            "line 2, `skill",
+        ),
+        (SITE, format!("{site}\n[[reviews]]\ndepth = 3\n"), "`depth"),
         (SITE, format!("colour = \"red\"\n{site}"), "colour"),
         (SITE, site.replace("\"ask\"", "\"watch\""), "merge_policy"),
     ] {

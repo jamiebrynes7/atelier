@@ -38,6 +38,18 @@ the ticket's title and criteria, the repository's `brief.md` and how to report. 
 merged. The provider, model and permission mode come from `[worker]` in the settings. Each run is
 recorded in the ticket's folder, under `runs/`.
 
+Before the worker of a `change` asks for your review or opens the PR, it has the change reviewed by
+subagents and applies what they find. Each review is a skill on the worker's machine, named in the
+settings:
+
+```toml
+[[reviews]]
+skill = "<name of the skill>"
+```
+
+The reviews in a repository's settings replace the studio's. `reviews = []` there, above any
+`[table]`, means none.
+
 At most three workers run at a time. To change that, set `worker_cap` in
 `.atelier/hosts/local/config.toml`. A run holds its slot until it ends or Paseo says that its worker
 is archived or deleted. If atelier is killed during a dispatch, the run stays without a worker and
