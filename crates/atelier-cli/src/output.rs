@@ -1,8 +1,10 @@
 use std::io::{self, Write};
 use std::path::Path;
 
+use atelier_core::studio::history::StoredHistory;
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::ticket::fields::TicketFields;
+use atelier_core::ticket::history::Event;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -23,6 +25,18 @@ struct ListingJson<'a> {
 #[derive(Serialize)]
 struct UnreadableJson<'a> {
     path: &'a Path,
+    reason: String,
+}
+
+#[derive(Serialize)]
+struct HistoryJson<'a> {
+    events: &'a [Event],
+    unreadable: Vec<UnreadableLineJson>,
+}
+
+#[derive(Serialize)]
+struct UnreadableLineJson {
+    line: usize,
     reason: String,
 }
 
@@ -100,6 +114,29 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
             "{:id_width$}  {:6}  {:8}  {}",
             fields.id, fields.priority, fields.status, fields.title
         )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
+    json(&HistoryJson {
+        events: &stored.history.events,
+        unreadable: stored
+            .history
+            .unreadable
+            .iter()
+            .map(|unreadable| UnreadableLineJson {
+                line: unreadable.number,
+                reason: unreadable.reason.to_string(),
+            })
+            .collect(),
+    })
+}
+
+pub(crate) fn history_text(stored: &StoredHistory) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for event in &stored.history.events {
+        writeln!(out, "{}  {}", event.time, event.kind)?;
     }
     Ok(())
 }

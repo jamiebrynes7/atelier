@@ -1,4 +1,5 @@
 pub mod error;
+pub mod history;
 mod init;
 pub mod tickets;
 mod write;
@@ -10,6 +11,7 @@ use crate::studio::error::StudioError;
 
 const CONFIG: &str = ".atelier/config.toml";
 const INBOX: &str = "inbox";
+const ARCHIVED_INBOX: &str = "archive/inbox";
 
 #[derive(Debug)]
 pub struct Studio {

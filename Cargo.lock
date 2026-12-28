@@ -83,6 +83,8 @@ dependencies = [
  "jiff",
  "serde",
  "serde-saphyr",
+ "serde_json",
+ "tempfile",
  "thiserror",
 ]
 

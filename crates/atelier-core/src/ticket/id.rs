@@ -1,4 +1,5 @@
 use std::fmt::{self, Display, Formatter};
+use std::path::Path;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -48,9 +49,11 @@ impl TicketId {
         name
     }
 
-    pub(crate) fn may_name(&self, folder: &str) -> bool {
+    pub(crate) fn may_name(&self, folder: &Path) -> bool {
         folder
-            .strip_prefix(&self.0)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(&self.0))
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
     }
 }
@@ -132,8 +135,8 @@ mod tests {
     #[test]
     fn an_id_names_only_folders_it_starts_as_a_whole() {
         let id: TicketId = "t-7k2m".parse().unwrap();
-        assert!(id.may_name("t-7k2m"));
-        assert!(id.may_name("t-7k2m-title"));
-        assert!(!id.may_name("t-7k2mx-title"));
+        assert!(id.may_name(Path::new("t-7k2m")));
+        assert!(id.may_name(Path::new("inbox/t-7k2m-title")));
+        assert!(!id.may_name(Path::new("inbox/t-7k2mx-title")));
     }
 }

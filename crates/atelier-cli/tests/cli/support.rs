@@ -114,6 +114,12 @@ pub struct AddedTicket {
     pub path: String,
 }
 
+impl AddedTicket {
+    pub fn history_path(&self) -> String {
+        self.path.replace("ticket.md", "history.jsonl")
+    }
+}
+
 pub fn stdout_of(output: Output) -> String {
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()

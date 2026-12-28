@@ -27,7 +27,8 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
             "body": "",
         })
     );
-    assert_eq!(sandbox.files_in_last_commit(), [path]);
+    let history = format!("inbox/{id}-fix-the-board/history.jsonl");
+    assert_eq!(sandbox.files_in_last_commit(), [history, path]);
 }
 
 #[test]

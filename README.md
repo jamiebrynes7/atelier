@@ -12,6 +12,7 @@ atelier studio init ~/studio
 export ATELIER_STUDIO=~/studio
 atelier ticket add "Show stale PRs on the board" --repo atelier --label board
 atelier ticket list
+atelier ticket history <id>
 ```
 
 It commits every change but never pushes. The design is in

@@ -14,7 +14,7 @@ pub(crate) struct WriteLock {
 #[derive(Debug)]
 pub(crate) struct FileChange {
     pub(crate) path: PathBuf,
-    pub(crate) content: String,
+    pub(crate) content: Vec<u8>,
 }
 
 #[derive(Debug)]
