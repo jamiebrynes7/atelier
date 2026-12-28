@@ -113,4 +113,57 @@ model = "large"
             assert_eq!(message.lines().count(), 1, "{message}");
         }
     }
+
+    #[test]
+    fn an_invalid_review_is_named_with_its_line() {
+        for (reviews, line, reason) in [
+            (
+                "[[reviews]]\nskil = \"a\"",
+                "line 2, `skil",
+                "unknown field",
+            ),
+            (
+                "[[reviews]]\nskill = \" \"",
+                "line 2, `skill",
+                "a skill must be",
+            ),
+            (
+                "[[reviews]]",
+                "line 1, `[[reviews]]",
+                "missing field `skill`",
+            ),
+            (
+                "reviews = [\"a\"]",
+                "line 1, `reviews",
+                "a table with a `skill`",
+            ),
+            (
+                "[reviews]\nskill = \"a\"",
+                "line 1, `[reviews]",
+                "`[[reviews]]`",
+            ),
+            (
+                "[[reviews]]\nskill = \"a\"\n\n[[reviews]]\nskill = \" a\"",
+                "line 4, `[[reviews]]",
+                "`a` is already used",
+            ),
+        ] {
+            let studio = parse::<Settings>(reviews).unwrap_err().to_string();
+            assert!(studio.contains(line) && studio.contains(reason), "{studio}");
+            assert_eq!(studio.lines().count(), 1, "{studio}");
+        }
+    }
+
+    #[test]
+    fn a_repository_tells_no_reviews_from_reviews_not_set() {
+        for reviews in [None, Some("[]"), Some("[{ skill = \"a\" }]")] {
+            let line = reviews.map(|reviews| format!("reviews = {reviews}\n"));
+            let content = line.unwrap_or_default() + VALID;
+            let settings = parse::<repository::Settings>(&content).unwrap();
+            let count = settings.reviews.as_ref().map(|it| it.items().len());
+            assert_eq!(count, reviews.map(|it| it.matches("skill").count()));
+            let written = toml::to_string(&settings).unwrap();
+            assert_eq!(parse(&written), Ok(settings), "{written}");
+        }
+    }
 }

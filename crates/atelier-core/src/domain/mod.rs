@@ -9,6 +9,7 @@ pub mod criteria;
 pub mod history;
 pub mod host;
 pub mod repository;
+pub mod review;
 pub mod run;
 pub mod settings;
 pub mod ticket;
