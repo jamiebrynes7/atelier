@@ -113,11 +113,12 @@ impl Storage {
 }
 
 fn changed_field(current: &Value, committed: &Value) -> Option<String> {
+    let (current, committed) = (current.as_object()?, committed.as_object()?);
     current
-        .as_object()?
-        .iter()
-        .find(|(name, value)| committed.get(name) != Some(value))
-        .map(|(name, _)| name.clone())
+        .keys()
+        .chain(committed.keys())
+        .find(|&name| current.get(name) != committed.get(name))
+        .cloned()
 }
 
 fn message(edited: &[PathBuf]) -> String {

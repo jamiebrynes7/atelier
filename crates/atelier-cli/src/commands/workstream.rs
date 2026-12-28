@@ -1,5 +1,6 @@
 use atelier_core::domain::title::Title;
 use atelier_core::domain::workstream;
+use atelier_core::studio::leases::Leases;
 use atelier_core::studio::tickets::{Edited, TicketFilter};
 use clap::{Args, Subcommand};
 
@@ -79,9 +80,10 @@ impl WorkstreamArgs {
                     text: None,
                 })?;
                 output::skipped(&listing.unreadable);
+                let leases = Leases::of(&listing.tickets);
                 match json {
-                    true => output::workstream_with_tickets_json(&stored, &listing)?,
-                    false => output::workstream_with_tickets_text(&stored, &listing)?,
+                    true => output::workstream_with_tickets_json(&stored, &listing, &leases)?,
+                    false => output::workstream_with_tickets_text(&stored, &listing, &leases)?,
                 }
                 return Ok(());
             }

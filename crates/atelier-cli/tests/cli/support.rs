@@ -5,9 +5,12 @@ use std::process::{Command, Output, Stdio};
 use serde_json::Value;
 use tempfile::TempDir;
 
+use crate::paseo::Paseo;
+
 pub struct Sandbox {
     directory: TempDir,
     outside: TempDir,
+    pub paseo: Paseo,
 }
 
 impl Sandbox {
@@ -15,6 +18,7 @@ impl Sandbox {
         Self {
             directory: tempfile::tempdir().unwrap(),
             outside: tempfile::tempdir().unwrap(),
+            paseo: Paseo::install(),
         }
     }
 
@@ -44,6 +48,8 @@ impl Sandbox {
             .current_dir(self.directory.path())
             .stdin(Stdio::null())
             .env_remove("ATELIER_STUDIO")
+            .env_remove("PASEO_AGENT_ID")
+            .env("PATH", self.paseo.search_path())
             .env("HOME", self.directory.path())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -69,14 +75,26 @@ impl Sandbox {
         command
     }
 
+    pub fn atelier_as(&self, thread: &str, args: &[&str]) -> Command {
+        let mut command = self.atelier(args);
+        command.env("PASEO_AGENT_ID", thread);
+        command
+    }
+
+    pub fn succeed_as(&self, thread: &str, args: &[&str]) -> String {
+        stdout_of(self.atelier_as(thread, args).output().unwrap())
+    }
+
+    pub fn fail_as(&self, thread: &str, args: &[&str]) -> String {
+        stderr_of_refused(self.atelier_as(thread, args).output().unwrap())
+    }
+
     pub fn succeed(&self, args: &[&str]) -> String {
         stdout_of(self.atelier(args).output().unwrap())
     }
 
     pub fn fail(&self, args: &[&str]) -> String {
-        let output = self.atelier(args).output().unwrap();
-        assert_eq!(output.status.code(), Some(1), "{output:?}");
-        String::from_utf8(output.stderr).unwrap()
+        stderr_of_refused(self.atelier(args).output().unwrap())
     }
 
     pub fn json(&self, args: &[&str]) -> Value {
@@ -260,7 +278,12 @@ pub fn stdout_of(output: Output) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn make_executable(path: &Path) {
+pub fn stderr_of_refused(output: Output) -> String {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+pub fn make_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }

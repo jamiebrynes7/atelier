@@ -19,6 +19,12 @@ atelier ticket move <ticket> <workstream>
 atelier ticket ready <ticket>
 ```
 
+A thread, which is a Paseo agent, runs `atelier ticket claim <ticket>` before working on a ticket and
+`atelier ticket release <ticket>` to give it back. The lease is recorded under the agent's id, and
+other threads are refused while it stands. It lasts while the agent is idle or closed. Once the agent
+is archived or deleted, another thread can take the ticket over. If Paseo can't be reached, atelier
+says so and leaves the lease alone.
+
 Edit the text of tickets, workstreams and specs as files, then run `atelier commit <files>`. The
 same goes for settings: `.atelier/config.toml` holds the studio's, and each repository has a
 `config.toml` and a `brief.md` in `.atelier/repositories/<name>/`.

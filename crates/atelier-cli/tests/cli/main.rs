@@ -1,6 +1,8 @@
 mod commit;
 mod history;
 mod import;
+mod lease;
+mod paseo;
 mod repository;
 mod studio;
 mod support;

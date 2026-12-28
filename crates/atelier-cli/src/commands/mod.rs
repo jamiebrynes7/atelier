@@ -8,10 +8,13 @@ use std::env;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
+use atelier_core::domain::thread;
 use atelier_core::studio::Studio;
 use clap::Args;
 
 use crate::failure::Failure;
+
+pub(crate) const AGENT_ID: &str = "PASEO_AGENT_ID";
 
 #[derive(Args)]
 pub(crate) struct Context {
@@ -33,6 +36,13 @@ impl Context {
             Some(root) => Studio::open(root)?,
             None => Studio::containing(&env::current_dir().map_err(Failure::CurrentDirectory)?)?,
         })
+    }
+}
+
+fn calling_thread() -> Result<Option<thread::Id>, Failure> {
+    match env::var_os(AGENT_ID) {
+        Some(id) if !id.is_empty() => Ok(Some(id.to_string_lossy().parse()?)),
+        Some(_) | None => Ok(None),
     }
 }
 

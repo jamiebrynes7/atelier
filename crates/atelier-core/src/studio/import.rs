@@ -397,6 +397,7 @@ impl Plan {
                 repositories: BTreeSet::from([repository.clone()]),
                 review: None,
                 blockers,
+                lease: None,
                 criteria,
             },
             body: with_notes(body, &notes),

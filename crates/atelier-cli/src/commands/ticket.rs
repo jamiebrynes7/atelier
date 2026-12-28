@@ -5,10 +5,11 @@ use atelier_core::domain::repository;
 use atelier_core::domain::ticket;
 use atelier_core::domain::title::Title;
 use atelier_core::domain::workstream;
+use atelier_core::studio::leases::Leases;
 use atelier_core::studio::tickets::{Edited, StoredTicket, TicketFilter};
 use clap::{Args, Subcommand};
 
-use crate::commands::{Context, body_text};
+use crate::commands::{Context, body_text, calling_thread};
 use crate::failure::Failure;
 use crate::output;
 
@@ -64,6 +65,13 @@ enum TicketCommand {
         )]
         review: ticket::ReviewLevel,
     },
+    #[command(
+        about = "Lease a ticket to the calling thread, before working on it",
+        long_about = "Lease a ticket to the calling thread, the Paseo agent that runs this command. Refused while another thread holds the ticket; the lease of an archived or deleted thread is taken over."
+    )]
+    Claim { id: ticket::Id },
+    #[command(about = "End the calling thread's lease on a ticket")]
+    Release { id: ticket::Id },
     #[command(about = "Close a ticket that will not be done, and archive it")]
     Scrap { id: ticket::Id },
     #[command(about = "Return a closed ticket to draft, and reopen its workstream if needed")]
@@ -167,17 +175,19 @@ impl TicketArgs {
             TicketCommand::List(args) => {
                 let listing = studio.tickets(&args.into())?;
                 output::skipped(&listing.unreadable);
+                let leases = Leases::of(&listing.tickets);
                 match json {
-                    true => output::listing_json(&listing)?,
-                    false => output::listing_text(&listing)?,
+                    true => output::listing_json(&listing, &leases)?,
+                    false => output::listing_text(&listing, &leases)?,
                 }
                 Ok(())
             }
             TicketCommand::Show { id } => {
                 let stored = studio.ticket(&id)?;
+                let leases = Leases::of([&stored]);
                 match json {
-                    true => output::ticket_json(&stored)?,
-                    false => output::ticket_text(&stored)?,
+                    true => output::ticket_json(&stored, &leases)?,
+                    false => output::ticket_text(&stored, &leases)?,
                 }
                 Ok(())
             }
@@ -234,8 +244,27 @@ impl TicketArgs {
                 };
                 report(json, &stored, &text)
             }
+            TicketCommand::Claim { id } => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let (stored, edited) = studio.claim_ticket(&id, &thread)?;
+                let text = match edited {
+                    Edited::Changed => format!("leased {id} to thread {thread}"),
+                    Edited::Unchanged => format!("{id} is already leased to thread {thread}"),
+                };
+                match json {
+                    true => output::ticket_json(&stored, &Leases::held_by(thread))?,
+                    false => output::line(&text)?,
+                }
+                Ok(())
+            }
+            TicketCommand::Release { id } => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let stored = studio.release_ticket(&id, &thread)?;
+                report(json, &stored, &format!("released {id}"))
+            }
             TicketCommand::Scrap { id } => {
-                report(json, &studio.scrap_ticket(&id)?, &format!("scrapped {id}"))
+                let stored = studio.scrap_ticket(&id, calling_thread()?.as_ref())?;
+                report(json, &stored, &format!("scrapped {id}"))
             }
             TicketCommand::Reopen { id } => report(
                 json,
@@ -248,7 +277,7 @@ impl TicketArgs {
 
 fn report(json: bool, stored: &StoredTicket, text: &str) -> Result<(), Failure> {
     match json {
-        true => output::ticket_json(stored)?,
+        true => output::ticket_json(stored, &Leases::of([stored]))?,
         false => output::line(text)?,
     }
     Ok(())
