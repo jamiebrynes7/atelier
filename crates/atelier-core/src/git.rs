@@ -59,8 +59,37 @@ impl Git {
         .map(|output| !output.is_empty())
     }
 
+    pub(crate) fn has_unfinished_work_in(&self, folder: &Path) -> Result<bool, GitError> {
+        self.run(
+            "status",
+            &["--porcelain", "--untracked-files=all"],
+            &[folder],
+        )
+        .map(|output| !output.is_empty())
+    }
+
+    pub(crate) fn tracked_files(&self, folder: &Path) -> Result<Vec<PathBuf>, GitError> {
+        self.run("ls-files", &["-z"], &[folder])
+            .map(|output| output.split_terminator('\0').map(PathBuf::from).collect())
+    }
+
+    pub(crate) fn is_tracked(&self, path: &Path) -> Result<bool, GitError> {
+        self.tracked_files(path).map(|files| !files.is_empty())
+    }
+
+    pub(crate) fn committed_content(&self, path: &Path) -> Result<String, GitError> {
+        self.run("show", &[&format!("HEAD:{}", path.display())], &[])
+    }
+
     pub(crate) fn commit_only(&self, paths: &[&Path], message: &str) -> Result<(), GitError> {
-        self.run("add", &["--intent-to-add"], paths)?;
+        let present: Vec<&Path> = paths
+            .iter()
+            .copied()
+            .filter(|path| self.directory.join(path).exists())
+            .collect();
+        if !present.is_empty() {
+            self.run("add", &["--intent-to-add"], &present)?;
+        }
         self.run(
             "commit",
             &["--quiet", "--only", "--message", message],

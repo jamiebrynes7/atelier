@@ -1,11 +1,14 @@
 use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
+use std::path::Path;
 use std::str::FromStr;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::document::Fields;
+use crate::ticket::criteria::Criteria;
 use crate::ticket::id::TicketId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +23,26 @@ pub struct TicketFields {
     pub labels: BTreeSet<Label>,
     #[serde(default)]
     pub repositories: BTreeSet<RepositoryName>,
+    #[serde(default)]
+    pub review: Option<ReviewLevel>,
+    #[serde(default)]
+    pub blockers: BTreeSet<TicketId>,
+    #[serde(default)]
+    pub criteria: Criteria,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewLevel {
+    #[default]
+    Full,
+    Light,
+}
+
+impl Fields for TicketFields {
+    fn belong_in(&self, folder: &Path) -> bool {
+        self.id.may_name(folder)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +76,10 @@ pub struct Label(String);
 #[serde(try_from = "String", into = "String")]
 pub struct RepositoryName(String);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CriterionText(String);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum InvalidField {
     #[error("a title must be one line of text")]
@@ -63,8 +90,21 @@ pub enum InvalidField {
         "a repository name may contain letters, digits, `.`, `_` and `-`, and starts with a letter or digit"
     )]
     RepositoryName,
+    #[error("a criterion must be one line of text")]
+    CriterionText,
+    #[error("a review level is `full` or `light`")]
+    ReviewLevel,
     #[error("a priority is `high`, `normal` or `low`")]
     Priority,
+}
+
+impl Status {
+    pub fn is_closed(self) -> bool {
+        match self {
+            Self::Draft | Self::Ready | Self::Accepted => false,
+            Self::Done | Self::Scrapped => true,
+        }
+    }
 }
 
 impl FromStr for Title {
@@ -80,6 +120,35 @@ impl FromStr for Label {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         one_line(text).map(Self).ok_or(InvalidField::Label)
+    }
+}
+
+impl FromStr for CriterionText {
+    type Err = InvalidField;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        one_line(text).map(Self).ok_or(InvalidField::CriterionText)
+    }
+}
+
+impl FromStr for ReviewLevel {
+    type Err = InvalidField;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "full" => Ok(Self::Full),
+            "light" => Ok(Self::Light),
+            _ => Err(InvalidField::ReviewLevel),
+        }
+    }
+}
+
+impl Display for ReviewLevel {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Full => "full",
+            Self::Light => "light",
+        })
     }
 }
 
@@ -154,7 +223,7 @@ macro_rules! text_field {
     )*};
 }
 
-text_field!(Title, Label, RepositoryName);
+text_field!(Title, Label, RepositoryName, CriterionText);
 
 fn one_line(text: &str) -> Option<String> {
     let text = text.trim();

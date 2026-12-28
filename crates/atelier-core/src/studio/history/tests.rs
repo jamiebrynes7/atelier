@@ -8,6 +8,7 @@ use serde_json::Map;
 use tempfile::TempDir;
 
 use super::*;
+use crate::studio::tickets::StoredTicket;
 use crate::ticket::CreateArgs;
 use crate::ticket::fields::Priority;
 use crate::ticket::history::EventKind;

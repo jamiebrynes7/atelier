@@ -83,6 +83,42 @@ impl Sandbox {
         }
     }
 
+    pub fn add_workstream(&self, title: &str) -> AddedWorkstream {
+        let workstream = self.json(&["workstream", "add", title]);
+        AddedWorkstream {
+            id: workstream["id"].as_str().unwrap().to_owned(),
+            path: workstream["path"].as_str().unwrap().to_owned(),
+        }
+    }
+
+    pub fn show(&self, id: &str) -> Value {
+        self.json(&["ticket", "show", id])
+    }
+
+    pub fn listed(&self, options: &[&str]) -> Vec<String> {
+        let listing = self.json(&[&["ticket", "list"], options].concat());
+        let tickets = listing["tickets"].as_array().unwrap();
+        tickets
+            .iter()
+            .map(|ticket| ticket["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    pub fn status_changes(&self, id: &str) -> Vec<(String, String)> {
+        let history = self.json(&["ticket", "history", id]);
+        let events = history["events"].as_array().unwrap();
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        events
+            .iter()
+            .filter(|event| event["kind"] == "status_changed")
+            .map(|event| (text(&event["from"]), text(&event["to"])))
+            .collect()
+    }
+
+    pub fn is_clean(&self) -> bool {
+        self.git(&["status", "--porcelain"]).is_empty()
+    }
+
     pub fn git(&self, args: &[&str]) -> String {
         stdout_of(self.command("git").args(args).output().unwrap())
     }
@@ -112,6 +148,17 @@ impl Sandbox {
 pub struct AddedTicket {
     pub id: String,
     pub path: String,
+}
+
+pub struct AddedWorkstream {
+    pub id: String,
+    pub path: String,
+}
+
+impl AddedWorkstream {
+    pub fn folder(&self) -> &str {
+        self.path.strip_suffix("/workstream.md").unwrap()
+    }
 }
 
 impl AddedTicket {

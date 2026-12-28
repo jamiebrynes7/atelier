@@ -14,5 +14,9 @@ thiserror.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[[bench]]
+name = "tickets"
+harness = false
+
 [lints]
 workspace = true

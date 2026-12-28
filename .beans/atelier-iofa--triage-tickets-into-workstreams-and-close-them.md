@@ -1,11 +1,11 @@
 ---
 # atelier-iofa
 title: Triage tickets into workstreams and close them
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-28T12:25:27Z
+updated_at: 2026-12-28T13:57:26Z
 parent: atelier-s98w
 blocked_by:
     - atelier-u9ou
