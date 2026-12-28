@@ -1,0 +1,138 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use crate::domain::id;
+use crate::domain::ticket::{self, Home};
+use crate::domain::workstream;
+use crate::storage::Storage;
+use crate::storage::error::{AtPath, Error};
+
+pub(crate) const INBOX: &str = "inbox";
+pub(crate) const WORKSTREAMS: &str = "workstreams";
+pub(crate) const TICKETS: &str = "tickets";
+const ARCHIVE: &str = "archive";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
+    Open,
+    Archive,
+}
+
+impl Shelf {
+    pub(crate) const ALL: [Self; 2] = [Self::Open, Self::Archive];
+
+    pub(crate) fn for_closed(closed: bool) -> Self {
+        match closed {
+            true => Self::Archive,
+            false => Self::Open,
+        }
+    }
+
+    pub(crate) fn inbox(self) -> PathBuf {
+        self.root().join(INBOX)
+    }
+
+    pub(crate) fn workstreams(self) -> PathBuf {
+        self.root().join(WORKSTREAMS)
+    }
+
+    pub(crate) fn workstream(self, id: &workstream::Id) -> PathBuf {
+        self.workstreams().join(id.as_str())
+    }
+
+    pub(crate) fn tickets(self, home: &Home) -> PathBuf {
+        match home {
+            Home::Inbox => self.inbox(),
+            Home::Workstream(id) => self.workstream(id).join(TICKETS),
+        }
+    }
+
+    pub(crate) fn ticket(self, home: &Home, id: &ticket::Id) -> PathBuf {
+        self.tickets(home).join(id.as_str())
+    }
+
+    fn root(self) -> &'static Path {
+        Path::new(match self {
+            Self::Open => "",
+            Self::Archive => ARCHIVE,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Open,
+    Everywhere,
+}
+
+impl Scope {
+    pub(crate) fn shelves(self) -> &'static [Shelf] {
+        match self {
+            Self::Open => &[Shelf::Open],
+            Self::Everywhere => &Shelf::ALL,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Folder<I> {
+    pub(crate) path: PathBuf,
+    pub(crate) id: Result<I, id::Invalid>,
+}
+
+impl Storage {
+    pub(crate) fn folders_in<I: FromStr<Err = id::Invalid>>(
+        &self,
+        parent: &Path,
+    ) -> Result<Vec<Folder<I>>, Error> {
+        let entries = match fs::read_dir(self.root.join(parent)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries.at_path(parent)?,
+        };
+        let mut folders = Vec::new();
+        for entry in entries {
+            let entry = entry.at_path(parent)?;
+            if !entry.file_type().at_path(parent)?.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            folders.push(Folder {
+                id: name.to_string_lossy().parse(),
+                path: parent.join(name),
+            });
+        }
+        folders.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(folders)
+    }
+}
+
+pub(crate) fn unarchived(path: &Path) -> &Path {
+    path.strip_prefix(ARCHIVE).unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_are_named_by_exactly_the_id() {
+        let ticket = "t-7k2m".parse().unwrap();
+        let home = Home::Workstream("w-3hq8".parse().unwrap());
+        for (shelf, home, path) in [
+            (Shelf::Open, &Home::Inbox, "inbox/t-7k2m"),
+            (Shelf::Archive, &Home::Inbox, "archive/inbox/t-7k2m"),
+            (Shelf::Open, &home, "workstreams/w-3hq8/tickets/t-7k2m"),
+            (
+                Shelf::Archive,
+                &home,
+                "archive/workstreams/w-3hq8/tickets/t-7k2m",
+            ),
+        ] {
+            let folder = shelf.ticket(home, &ticket);
+            assert_eq!(folder, Path::new(path));
+            assert!(unarchived(&folder).starts_with(unarchived(&shelf.tickets(home))));
+        }
+    }
+}

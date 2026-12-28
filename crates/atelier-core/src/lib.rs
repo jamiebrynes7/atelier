@@ -1,8 +1,4 @@
-#[macro_use]
-mod id;
-
-pub mod document;
+pub mod domain;
 pub mod git;
+pub mod storage;
 pub mod studio;
-pub mod ticket;
-pub mod workstream;

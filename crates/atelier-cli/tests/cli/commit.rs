@@ -54,10 +54,7 @@ fn files_that_are_not_text_of_the_studio_are_refused() {
     let sandbox = Sandbox::studio();
     let ticket = sandbox.add("Real");
     let by_hand = "inbox/t-hand-made/ticket.md";
-    sandbox.write(
-        by_hand,
-        &sandbox.read(&ticket.path).replace(&ticket.id, "t-hand"),
-    );
+    sandbox.write(by_hand, &sandbox.read(&ticket.path));
     sandbox.write("README.md", "notes\n");
     for (path, reason) in [
         (by_hand, "was not created by atelier"),

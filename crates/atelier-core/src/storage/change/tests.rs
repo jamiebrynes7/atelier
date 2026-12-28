@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::env;
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::process::Command;
 
 use jiff::Timestamp;
@@ -8,10 +10,7 @@ use serde_json::Map;
 use tempfile::TempDir;
 
 use super::*;
-use crate::studio::tickets::StoredTicket;
-use crate::ticket::CreateArgs;
-use crate::ticket::fields::Priority;
-use crate::ticket::history::EventKind;
+use crate::domain::history::Kind;
 
 const WRITERS: usize = 8;
 const EVENTS_EACH: usize = 5;
@@ -20,8 +19,8 @@ const TICKET: &str = "ATELIER_TEST_TICKET";
 const WRITER: &str = "ATELIER_TEST_WRITER";
 
 struct Fixture {
-    studio: Studio,
-    ticket: StoredTicket,
+    storage: Storage,
+    id: ticket::Id,
     _directory: TempDir,
 }
 
@@ -38,37 +37,36 @@ impl Fixture {
             let status = git.current_dir(&directory).args(args).status().unwrap();
             assert!(status.success());
         }
-        let (studio, _) = Studio::init(directory.path()).unwrap();
-        let ticket = studio
-            .add_ticket(CreateArgs {
-                title: "Contended".parse().unwrap(),
-                priority: Priority::Normal,
-                labels: BTreeSet::new(),
-                repositories: BTreeSet::new(),
-                body: String::new(),
-            })
-            .unwrap();
+        let (storage, _) = Storage::init(directory.path()).unwrap();
+        let id: ticket::Id = "t-test".parse().unwrap();
+        let args = ticket::CreateArgs {
+            title: "Contended".parse().unwrap(),
+            priority: ticket::Priority::Normal,
+            labels: BTreeSet::new(),
+            repositories: BTreeSet::new(),
+            body: String::new(),
+        };
+        let mut change = storage.begin().unwrap();
+        change.save_ticket(Ticket::draft(id.clone(), Timestamp::now(), args));
+        change.record(id.clone(), event(Kind::Created));
+        change.commit("add").unwrap();
+        drop(change);
         Self {
-            studio,
-            ticket,
+            storage,
+            id,
             _directory: directory,
         }
     }
 
-    fn id(&self) -> &TicketId {
-        &self.ticket.ticket.fields.id
-    }
-
     fn history_file(&self) -> PathBuf {
-        let path = self.studio.history(self.id()).unwrap().path;
-        self.studio.root.join(path)
+        let path = self.storage.history(&self.id).unwrap().path;
+        self.storage.root.join(path)
     }
 
     fn kinds(&self) -> Vec<String> {
-        let stored = self.studio.history(self.id()).unwrap();
-        assert!(stored.history.unreadable.is_empty());
+        let stored = self.storage.history(&self.id).unwrap();
+        assert!(stored.unreadable.is_empty());
         stored
-            .history
             .events
             .iter()
             .map(|event| event.kind.to_string())
@@ -77,23 +75,27 @@ impl Fixture {
 
     fn commit_all(&self) {
         let mut git = Command::new("git");
-        git.current_dir(&self.studio.root)
+        git.current_dir(&self.storage.root)
             .args(["commit", "--quiet", "--all", "-m", "by hand"]);
         assert!(git.status().unwrap().success());
     }
 }
 
-fn record(studio: &Studio, id: &TicketId, kind: &str) -> Result<(), StudioError> {
-    let lock = studio.lock()?;
-    let stored = studio.ticket(id)?;
-    let event = Event {
+fn event(kind: Kind) -> Event {
+    Event {
         time: Timestamp::now(),
-        kind: EventKind::Unknown {
-            name: kind.to_owned(),
-            details: Map::new(),
-        },
+        kind,
+    }
+}
+
+fn record(storage: &Storage, id: &ticket::Id, kind: &str) -> Result<(), Error> {
+    let kind = Kind::Unknown {
+        name: kind.to_owned(),
+        details: Map::new(),
     };
-    studio.commit_ticket(&lock, &stored, Some(event), kind)
+    let mut change = storage.begin()?;
+    change.record(id.clone(), event(kind));
+    change.commit("record")
 }
 
 #[test]
@@ -105,7 +107,7 @@ fn appending_keeps_earlier_lines_byte_for_byte() {
     fs::write(&file, &before).unwrap();
     fixture.commit_all();
 
-    record(&fixture.studio, fixture.id(), "later").unwrap();
+    record(&fixture.storage, &fixture.id, "later").unwrap();
 
     assert!(fs::read_to_string(&file).unwrap().starts_with(&before));
     assert_eq!(fixture.kinds(), ["teleported", "created", "later"]);
@@ -119,7 +121,7 @@ fn appending_starts_a_new_line_even_after_a_missing_line_break() {
     fs::write(&file, content.trim_end()).unwrap();
     fixture.commit_all();
 
-    record(&fixture.studio, fixture.id(), "later").unwrap();
+    record(&fixture.storage, &fixture.id, "later").unwrap();
 
     assert_eq!(fixture.kinds(), ["created", "later"]);
 }
@@ -132,7 +134,7 @@ fn an_unreadable_history_is_named_and_not_appended_to() {
     fs::write(&file, &broken).unwrap();
     fixture.commit_all();
 
-    let error = record(&fixture.studio, fixture.id(), "later").unwrap_err();
+    let error = record(&fixture.storage, &fixture.id, "later").unwrap_err();
 
     let message = error.to_string();
     assert!(message.contains("history.jsonl: line 2"), "{message}");
@@ -148,35 +150,66 @@ fn uncommitted_changes_to_the_history_are_not_swept_in() {
         .replace("created", "made");
     fs::write(&file, &edited).unwrap();
 
-    let error = record(&fixture.studio, fixture.id(), "later").unwrap_err();
+    let error = record(&fixture.storage, &fixture.id, "later").unwrap_err();
 
-    assert!(matches!(error, StudioError::UncommittedChanges(_)));
+    assert!(matches!(error, Error::UncommittedChanges(_)));
     assert_eq!(fs::read_to_string(&file).unwrap(), edited);
 }
 
 #[test]
 fn a_refused_commit_leaves_neither_the_change_nor_its_event() {
     let fixture = Fixture::new();
-    let Fixture { studio, ticket, .. } = &fixture;
-    let ticket_file = studio.root.join(&ticket.path);
-    let before = fs::read(&ticket_file).unwrap();
-    let hook = studio.root.join(".git/hooks/pre-commit");
+    let Fixture { storage, id, .. } = &fixture;
+    let hook = storage.root.join(".git/hooks/pre-commit");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let mut changed = studio.ticket(fixture.id()).unwrap();
-    changed.ticket.fields.priority = Priority::High;
-    let event = Event {
-        time: Timestamp::now(),
-        kind: EventKind::Created,
-    };
-    let lock = studio.lock().unwrap();
-    let refused = studio.commit_ticket(&lock, &changed, Some(event), "refused");
+    let mut change = storage.begin().unwrap();
+    let mut stored = change.ticket(id).unwrap();
+    let ticket_file = storage.root.join(&stored.path);
+    let before = fs::read(&ticket_file).unwrap();
+    stored.ticket.fields.priority = ticket::Priority::High;
+    change.save_ticket(stored.ticket);
+    change.record(id.clone(), event(Kind::Created));
+    let refused = change.commit("refused");
 
-    assert!(matches!(refused, Err(StudioError::Git(_))), "{refused:?}");
+    assert!(matches!(refused, Err(Error::Git(_))), "{refused:?}");
     assert_eq!(fs::read(&ticket_file).unwrap(), before);
     assert_eq!(fixture.kinds(), ["created"]);
+}
+
+#[test]
+fn a_change_that_is_not_committed_writes_nothing() {
+    let fixture = Fixture::new();
+    let mut change = fixture.storage.begin().unwrap();
+    let mut stored = change.ticket(&fixture.id).unwrap();
+    stored.ticket.fields.status = ticket::Status::Scrapped;
+    change.save_ticket(stored.ticket);
+    change.record(fixture.id.clone(), event(Kind::Created));
+    drop(change);
+
+    let stored = fixture.storage.ticket(&fixture.id).unwrap();
+    assert_eq!(stored.ticket.fields.status, ticket::Status::Draft);
+    assert_eq!(fixture.kinds(), ["created"]);
+}
+
+#[test]
+fn a_ticket_is_filed_by_its_status() {
+    let fixture = Fixture::new();
+    for (status, folder) in [
+        (ticket::Status::Scrapped, "archive/inbox"),
+        (ticket::Status::Draft, "inbox"),
+    ] {
+        let mut change = fixture.storage.begin().unwrap();
+        let mut stored = change.ticket(&fixture.id).unwrap();
+        stored.ticket.fields.status = status;
+        change.save_ticket(stored.ticket);
+        change.commit("file it").unwrap();
+        drop(change);
+        let stored = fixture.storage.ticket(&fixture.id).unwrap();
+        assert!(stored.path.starts_with(folder), "{:?}", stored.path);
+    }
 }
 
 #[test]
@@ -186,9 +219,9 @@ fn processes_changing_one_ticket_at_once_lose_and_duplicate_no_events() {
         .map(|writer| {
             Command::new(env::current_exe().unwrap())
                 .args(["--ignored", "--exact"])
-                .arg("studio::history::tests::write_events_as_a_child_process")
-                .env(STUDIO, &fixture.studio.root)
-                .env(TICKET, fixture.id().to_string())
+                .arg("storage::change::tests::write_events_as_a_child_process")
+                .env(STUDIO, &fixture.storage.root)
+                .env(TICKET, fixture.id.to_string())
                 .env(WRITER, writer.to_string())
                 .spawn()
                 .unwrap()
@@ -211,10 +244,10 @@ fn processes_changing_one_ticket_at_once_lose_and_duplicate_no_events() {
 #[test]
 #[ignore = "started by the test of concurrent processes"]
 fn write_events_as_a_child_process() {
-    let studio = Studio::open(Path::new(&env::var(STUDIO).unwrap())).unwrap();
+    let storage = Storage::open(Path::new(&env::var(STUDIO).unwrap())).unwrap();
     let id = env::var(TICKET).unwrap().parse().unwrap();
     let writer = env::var(WRITER).unwrap();
     for event in 0..EVENTS_EACH {
-        record(&studio, &id, &format!("{writer}-{event}")).unwrap();
+        record(&storage, &id, &format!("{writer}-{event}")).unwrap();
     }
 }

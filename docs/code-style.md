@@ -35,7 +35,25 @@ and code review holds new code to it.
 - **Use the type that exists.** Give an id or key its own type. Prefer an enum to a `bool` parameter
   or return value whose meaning needs explaining.
 - **Inline one-call wrappers** that only rename or forward a call.
-- **Keep an `impl` block next to its type**, in the same file.
+- **Put a type's `impl` blocks directly under it**, before the next type. The file's main type comes
+  first, and its supporting types follow.
+
+## The domain layer
+
+`atelier-core/src/domain` says what tickets, workstreams and their parts are. It knows nothing of
+how or where they are stored.
+
+- **`storage` owns files:** formats, folder names, the archive, locking and commits. It depends on
+  `domain`, and every write to a studio's files goes through a `Change`.
+- **`studio` owns rules:** what may be closed, moved or approved, and which event a change records.
+  It names a ticket's home, never a path.
+- **Serde derives stay on domain types**, so that fields are listed once. The layout of the file
+  around them belongs to `storage`.
+
+- **One file per concept, side by side:** `criteria.rs` is next to `ticket.rs`, not inside it.
+- **Names don't repeat their module:** `ticket::Id`, not `TicketId`. Outside the module, import the
+  module and write `ticket::Id`, so that the context shows where the type is used. A type whose name
+  says enough by itself, such as `Title` or `Ticket`, may be imported directly.
 
 ## Modules and visibility
 

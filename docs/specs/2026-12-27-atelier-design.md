@@ -101,14 +101,14 @@ and when to come to the user.
   hosts/<name>/
     config.toml            # Paseo endpoint, active worker cap
 inbox/
-  <id>-<slug>/             # same contents as a ticket in a workstream
+  <id>/                    # same contents as a ticket in a workstream
 workstreams/
-  <id>-<slug>/
+  <id>/
     workstream.md
     specs/
       YYYY-MM-DD-<topic>.md
     tickets/
-      <id>-<slug>/
+      <id>/
         ticket.md
         runs/<nn>/
           run.json
@@ -134,7 +134,7 @@ archive/                   # same layout inside
 
 ### Tickets
 
-`ticket.md` is markdown with a short block of fields: id, title, status, priority, creation
+`ticket.md` is markdown with a short block of fields: title, status, priority, creation
 time, review level, labels, repositories, blockers, lease, and criteria with stable ids. The
 body holds the goal, context and decisions, including the user's rulings.
 
@@ -146,6 +146,8 @@ body holds the goal, context and decisions, including the user's rulings.
 - **A ticket may span repositories.** A run belongs to exactly one.
 - **Priority** is `high`, `normal` (the default) or `low`. Lists and the board sort by it,
   then oldest first.
+- **The folder is named by exactly the id**, for tickets and workstreams, and the id is stored
+  nowhere else.
 - **Ids are neutral**, for example `t-7k2m`. Imported tickets keep their old ids. Tickets
   and workstreams refer to each other by id, never by path.
 
@@ -165,7 +167,7 @@ up and never stored.
 
 ### Workstreams
 
-A workstream replaces the epic. `workstream.md` holds id, title and status, and a body with
+A workstream replaces the epic. `workstream.md` holds title and status, and a body with
 the goal and the decisions that apply to all its tickets. Every ticket outside the inbox
 belongs to exactly one workstream: the one whose folder it is in. A CLI command moves a ticket
 to another. Workstreams don't nest: none of the 67 epics in the existing `beans` repositories

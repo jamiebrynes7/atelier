@@ -1,76 +1,41 @@
-use std::collections::{BTreeSet, HashMap};
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use jiff::Timestamp;
 
-use crate::studio::error::{StudioError, UnreadableDocument};
-use crate::studio::history::HISTORY_FILE;
-use crate::studio::places::{Scope, is_archived, workstream_folder_name};
-use crate::studio::write::{FileChange, WriteLock};
-use crate::studio::{INBOX, Studio};
-use crate::ticket::fields::TicketFields;
-use crate::ticket::history::{Event, EventKind};
-use crate::ticket::id::TicketId;
-use crate::ticket::{self, Ticket};
-use crate::workstream::id::WorkstreamId;
-
-pub(crate) const TICKET_FILE: &str = "ticket.md";
+use crate::domain::history::{Event, Kind};
+use crate::domain::ticket::{self, Ticket};
+use crate::domain::workstream;
+use crate::storage;
+use crate::storage::error::Unreadable;
+use crate::storage::place::Scope;
+use crate::studio::Studio;
+use crate::studio::error::StudioError;
 
 #[derive(Debug)]
 pub struct StoredTicket {
     pub ticket: Ticket,
     pub path: PathBuf,
-    pub workstream: Option<WorkstreamId>,
-    pub open_blockers: BTreeSet<TicketId>,
+    pub open_blockers: BTreeSet<ticket::Id>,
 }
 
 #[derive(Debug, Default)]
 pub struct TicketListing {
     pub tickets: Vec<StoredTicket>,
-    pub unreadable: Vec<UnreadableDocument>,
+    pub unreadable: Vec<Unreadable>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct TicketFilter {
     pub include_archived: bool,
-    pub workstream: Option<WorkstreamId>,
+    pub workstream: Option<workstream::Id>,
     pub text: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Edited {
-    Changed,
-    Unchanged,
-}
-
-#[derive(Debug, Default)]
-struct OpenTickets {
-    ids: BTreeSet<TicketId>,
-    unreadable: Vec<PathBuf>,
-}
-
-impl OpenTickets {
-    fn blocking(&self, fields: &TicketFields) -> BTreeSet<TicketId> {
-        if fields.status.is_closed() {
-            return BTreeSet::new();
-        }
-        fields
-            .blockers
-            .iter()
-            .filter(|&id| self.contains(id))
-            .cloned()
-            .collect()
-    }
-
-    fn contains(&self, id: &TicketId) -> bool {
-        self.ids.contains(id) || self.unreadable.iter().any(|folder| id.may_name(folder))
-    }
 }
 
 impl TicketFilter {
     fn matches(&self, stored: &StoredTicket) -> bool {
-        let in_workstream = self.workstream.is_none() || self.workstream == stored.workstream;
+        let in_workstream = self.workstream.is_none()
+            || self.workstream.as_ref() == stored.ticket.home.workstream();
         in_workstream
             && self
                 .text
@@ -79,188 +44,79 @@ impl TicketFilter {
     }
 }
 
-impl StoredTicket {
-    pub(crate) fn folder(&self) -> &Path {
-        self.path.parent().unwrap_or(&self.path)
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edited {
+    Changed,
+    Unchanged,
 }
 
 impl Studio {
     pub fn add_ticket(&self, args: ticket::CreateArgs) -> Result<StoredTicket, StudioError> {
-        let lock = self.lock()?;
-        let folders = self.ticket_folders(Scope::Everywhere)?;
-        let id = loop {
-            let id = TicketId::random()?;
-            if !folders.iter().any(|folder| id.may_name(folder)) {
-                break id;
-            }
-        };
-        let folder = Path::new(INBOX).join(id.folder_name(&args.title));
+        let mut change = self.storage.begin()?;
+        let id = change.unused_ticket_id()?;
         let created_at = now()?;
-        let stored = StoredTicket {
-            ticket: Ticket::draft(id, created_at, args),
-            path: folder.join(TICKET_FILE),
-            workstream: None,
-            open_blockers: BTreeSet::new(),
-        };
+        let message = format!("ticket: add {id} {}", args.title);
         let created = Event {
             time: created_at,
-            kind: EventKind::Created,
+            kind: Kind::Created,
         };
-        let fields = &stored.ticket.fields;
-        let message = format!("ticket: add {} {}", fields.id, fields.title);
-        self.commit_ticket(&lock, &stored, Some(created), &message)?;
-        Ok(stored)
+        change.record(id.clone(), created);
+        change.save_ticket(Ticket::draft(id.clone(), created_at, args));
+        change.commit(&message)?;
+        self.ticket(&id)
     }
 
     pub fn edit_ticket(
         &self,
-        id: &TicketId,
+        id: &ticket::Id,
         args: ticket::EditArgs,
     ) -> Result<(StoredTicket, Edited), StudioError> {
-        self.change_ticket(id, &format!("ticket: edit {id}"), |stored| {
-            stored.ticket.edit(args);
+        self.change_ticket(id, &format!("ticket: edit {id}"), |ticket| {
+            ticket.edit(args);
             Ok(())
         })
     }
 
     pub(crate) fn change_ticket(
         &self,
-        id: &TicketId,
+        id: &ticket::Id,
         message: &str,
-        change: impl FnOnce(&mut StoredTicket) -> Result<(), StudioError>,
+        edit: impl FnOnce(&mut Ticket) -> Result<(), StudioError>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
-        let lock = self.lock()?;
-        let mut stored = self.ticket(id)?;
-        let before = stored.ticket.fields.clone();
-        change(&mut stored)?;
-        if stored.ticket.fields == before {
-            return Ok((stored, Edited::Unchanged));
+        let mut change = self.storage.begin()?;
+        let mut ticket = change.ticket(id)?.ticket;
+        let before = ticket.clone();
+        edit(&mut ticket)?;
+        if ticket == before {
+            return Ok((self.ticket(id)?, Edited::Unchanged));
         }
-        let event = match before.status == stored.ticket.fields.status {
-            true => None,
-            false => Some(Event::status_changed(
-                now()?,
-                before.status,
-                stored.ticket.fields.status,
-            )),
-        };
-        self.commit_ticket(&lock, &stored, event, message)?;
+        let status = ticket.fields.status;
+        if status != before.fields.status {
+            let event = Event::status_changed(now()?, before.fields.status, status);
+            change.record(id.clone(), event);
+        }
+        change.save_ticket(ticket);
+        change.commit(message)?;
         Ok((self.ticket(id)?, Edited::Changed))
     }
 
-    pub(crate) fn commit_ticket(
-        &self,
-        lock: &WriteLock,
-        stored: &StoredTicket,
-        event: Option<Event>,
-        message: &str,
-    ) -> Result<(), StudioError> {
-        let changes = self.ticket_changes(stored, stored.folder(), event)?;
-        self.commit(lock, &changes, message)
+    pub fn history(&self, id: &ticket::Id) -> Result<storage::history::Stored, StudioError> {
+        Ok(self.storage.history(id)?)
     }
 
-    pub(crate) fn ticket_changes(
-        &self,
-        stored: &StoredTicket,
-        folder: &Path,
-        event: Option<Event>,
-    ) -> Result<Vec<FileChange>, StudioError> {
-        if self.git.has_uncommitted_changes(&stored.path)? {
-            return Err(StudioError::UncommittedChanges(stored.path.clone()));
-        }
-        let history = event
-            .map(|event| self.appended_history(&event, stored.folder()))
-            .transpose()?;
-        let mut changes = match folder == stored.folder() {
-            true => Vec::new(),
-            false => self.moves(stored.folder(), folder)?,
-        };
-        changes.push(FileChange::Write {
-            path: folder.join(TICKET_FILE),
-            content: stored.ticket.render()?.into_bytes(),
-        });
-        if let Some(content) = history {
-            changes.push(FileChange::Write {
-                path: folder.join(HISTORY_FILE),
-                content,
-            });
-        }
-        Ok(changes)
-    }
-
-    pub(crate) fn moves(&self, from: &Path, to: &Path) -> Result<Vec<FileChange>, StudioError> {
-        if self.git.has_unfinished_work_in(from)? {
-            return Err(StudioError::UncommittedChanges(from.to_path_buf()));
-        }
-        let files = self.git.tracked_files(from)?;
-        Ok(files
-            .into_iter()
-            .filter_map(|file| {
-                let to = to.join(file.strip_prefix(from).ok()?);
-                Some(FileChange::Move { from: file, to })
-            })
-            .collect())
-    }
-
-    pub fn ticket(&self, id: &TicketId) -> Result<StoredTicket, StudioError> {
-        let folders = self.ticket_folders(Scope::Everywhere)?;
-        let mut matching = Vec::new();
-        let mut unreadable = None;
-        for folder in folders.iter().filter(|folder| id.may_name(folder)) {
-            match self.read_document::<TicketFields>(folder, TICKET_FILE)? {
-                Some(Ok(ticket)) if ticket.fields.id == *id => matching.push((folder, ticket)),
-                Some(Err(error)) => unreadable = Some(error),
-                Some(Ok(_)) | None => {}
+    pub fn ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
+        let stored = self.storage.ticket(id)?;
+        let mut open_blockers = BTreeSet::new();
+        for blocker in relevant_blockers(&stored.ticket) {
+            if self.storage.is_open(blocker)? {
+                open_blockers.insert(blocker.clone());
             }
         }
-        if matching.len() > 1 {
-            return Err(StudioError::DuplicateTicket {
-                id: id.clone(),
-                paths: matching
-                    .into_iter()
-                    .map(|(folder, _)| folder.join(TICKET_FILE))
-                    .collect(),
-            });
-        }
-        let Some((folder, ticket)) = matching.pop() else {
-            return Err(match unreadable {
-                Some(error) => error.into(),
-                None => StudioError::UnknownTicket(id.clone()),
-            });
-        };
-        let workstream = match workstream_folder_name(folder) {
-            Some(name) => Some(self.workstream_in(name)?.fields.id),
-            None => None,
-        };
-        let blockers = &ticket.fields.blockers;
-        let candidates = folders.iter().filter(|folder| {
-            !is_archived(folder) && blockers.iter().any(|blocker| blocker.may_name(folder))
-        });
-        let open_blockers = self.open_tickets(candidates)?.blocking(&ticket.fields);
         Ok(StoredTicket {
-            path: folder.join(TICKET_FILE),
-            ticket,
-            workstream,
+            ticket: stored.ticket,
+            path: stored.path,
             open_blockers,
         })
-    }
-
-    fn open_tickets<'a>(
-        &self,
-        folders: impl Iterator<Item = &'a PathBuf>,
-    ) -> Result<OpenTickets, StudioError> {
-        let mut open = OpenTickets::default();
-        for folder in folders {
-            match self.read_document::<TicketFields>(folder, TICKET_FILE)? {
-                Some(Ok(ticket)) => {
-                    open.ids.insert(ticket.fields.id);
-                }
-                Some(Err(_)) => open.unreadable.push(folder.clone()),
-                None => {}
-            }
-        }
-        Ok(open)
     }
 
     pub fn tickets(&self, filter: &TicketFilter) -> Result<TicketListing, StudioError> {
@@ -268,53 +124,45 @@ impl Studio {
             true => Scope::Everywhere,
             false => Scope::Open,
         };
-        let mut listing = TicketListing::default();
-        let mut open = OpenTickets::default();
-        let mut workstreams = HashMap::<OsString, WorkstreamId>::new();
-        for folder in self.workstream_folders(scope)? {
-            match self.read_workstream(&folder)? {
-                Some(Ok(workstream)) => {
-                    if let Some(name) = folder.file_name() {
-                        workstreams.insert(name.to_owned(), workstream.fields.id);
-                    }
-                }
-                Some(Err(error)) => listing.unreadable.push(error),
-                None => {}
-            }
-        }
-        for folder in self.ticket_folders(scope)? {
-            match self.read_document::<TicketFields>(&folder, TICKET_FILE)? {
-                Some(Ok(ticket)) => {
-                    if !is_archived(&folder) {
-                        open.ids.insert(ticket.fields.id.clone());
-                    }
-                    listing.tickets.push(StoredTicket {
-                        ticket,
-                        path: folder.join(TICKET_FILE),
-                        workstream: workstream_folder_name(&folder)
-                            .and_then(|name| workstreams.get(name).cloned()),
-                        open_blockers: BTreeSet::new(),
-                    });
-                }
-                Some(Err(error)) => {
-                    if !is_archived(&folder) {
-                        open.unreadable.push(folder);
-                    }
-                    listing.unreadable.push(error);
-                }
-                None => {}
-            }
-        }
-        listing.tickets.retain(|stored| filter.matches(stored));
-        for stored in &mut listing.tickets {
-            stored.open_blockers = open.blocking(&stored.ticket.fields);
-        }
-        listing.tickets.sort_by(|a, b| {
-            let (a, b) = (&a.ticket.fields, &b.ticket.fields);
-            (a.priority, a.created_at, &a.id).cmp(&(b.priority, b.created_at, &b.id))
+        let listing = self.storage.tickets(scope)?;
+        let blockers: Vec<BTreeSet<_>> = listing
+            .tickets
+            .iter()
+            .map(|stored| {
+                relevant_blockers(&stored.ticket)
+                    .filter(|blocker| listing.open.contains(*blocker))
+                    .cloned()
+                    .collect()
+            })
+            .collect();
+        let mut tickets: Vec<_> = listing
+            .tickets
+            .into_iter()
+            .zip(blockers)
+            .map(|(stored, open_blockers)| StoredTicket {
+                ticket: stored.ticket,
+                path: stored.path,
+                open_blockers,
+            })
+            .filter(|stored| filter.matches(stored))
+            .collect();
+        tickets.sort_by(|a, b| {
+            let order = |stored: &StoredTicket| {
+                let fields = &stored.ticket.fields;
+                (fields.priority, fields.created_at)
+            };
+            (order(a), &a.ticket.id).cmp(&(order(b), &b.ticket.id))
         });
-        Ok(listing)
+        Ok(TicketListing {
+            tickets,
+            unreadable: listing.unreadable,
+        })
     }
+}
+
+fn relevant_blockers(ticket: &Ticket) -> impl Iterator<Item = &ticket::Id> {
+    let is_open = !ticket.fields.status.is_closed();
+    ticket.fields.blockers.iter().filter(move |_| is_open)
 }
 
 pub(crate) fn now() -> Result<Timestamp, jiff::Error> {

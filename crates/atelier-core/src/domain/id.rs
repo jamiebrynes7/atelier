@@ -1,14 +1,11 @@
-use std::path::Path;
-
 use thiserror::Error;
 
 const ALPHABET: &[u8; 31] = b"23456789abcdefghjkmnpqrstuvwxyz";
 const RANDOM_LENGTH: usize = 4;
-pub(crate) const SLUG_LENGTH: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("`{text}` is not a {kind} id, which looks like `{prefix}7k2m`")]
-pub struct InvalidId {
+pub struct Invalid {
     pub(crate) text: String,
     pub(crate) kind: &'static str,
     pub(crate) prefix: &'static str,
@@ -37,30 +34,6 @@ pub(crate) fn is_valid(text: &str) -> bool {
     text.contains('-') && text.split('-').all(is_word)
 }
 
-pub(crate) fn folder_name(id: &str, title: &str) -> String {
-    let mut name = id.to_owned();
-    for word in title
-        .to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-    {
-        if name.len() + 1 + word.len() > id.len() + 1 + SLUG_LENGTH {
-            break;
-        }
-        name.push('-');
-        name.push_str(word);
-    }
-    name
-}
-
-pub(crate) fn may_name(id: &str, folder: &Path) -> bool {
-    folder
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix(id))
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
-}
-
 macro_rules! id_type {
     ($name:ident, $kind:literal, $prefix:literal) => {
         #[derive(
@@ -71,26 +44,22 @@ macro_rules! id_type {
 
         impl $name {
             pub(crate) fn random() -> Result<Self, getrandom::Error> {
-                crate::id::random($prefix).map(Self)
+                crate::domain::id::random($prefix).map(Self)
             }
 
-            pub(crate) fn folder_name(&self, title: &crate::ticket::fields::Title) -> String {
-                crate::id::folder_name(&self.0, &title.to_string())
-            }
-
-            pub(crate) fn may_name(&self, folder: &std::path::Path) -> bool {
-                crate::id::may_name(&self.0, folder)
+            pub fn as_str(&self) -> &str {
+                &self.0
             }
         }
 
         impl std::str::FromStr for $name {
-            type Err = crate::id::InvalidId;
+            type Err = crate::domain::id::Invalid;
 
             fn from_str(text: &str) -> Result<Self, Self::Err> {
-                if crate::id::is_valid(text) {
+                if crate::domain::id::is_valid(text) {
                     return Ok(Self(text.to_owned()));
                 }
-                Err(crate::id::InvalidId {
+                Err(crate::domain::id::Invalid {
                     text: text.to_owned(),
                     kind: $kind,
                     prefix: $prefix,
@@ -99,7 +68,7 @@ macro_rules! id_type {
         }
 
         impl TryFrom<String> for $name {
-            type Error = crate::id::InvalidId;
+            type Error = crate::domain::id::Invalid;
 
             fn try_from(text: String) -> Result<Self, Self::Error> {
                 text.parse()
@@ -118,4 +87,26 @@ macro_rules! id_type {
             }
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::domain::ticket::Id;
+
+    #[test]
+    fn random_ids_parse() {
+        for _ in 0..200 {
+            let id = Id::random().unwrap();
+            assert_eq!(id.to_string().parse(), Ok(id));
+        }
+    }
+
+    #[test]
+    fn ids_that_could_escape_a_folder_are_refused() {
+        for text in [
+            "", "t", "t-", "-t", "t--a", "../t-a", "t-a/b", "T-7K2M", "t-a b",
+        ] {
+            assert!(text.parse::<Id>().is_err(), "{text:?}");
+        }
+    }
 }

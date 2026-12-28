@@ -8,7 +8,7 @@ fn a_new_workstream_is_open_with_its_goal() {
     let added = sandbox.json(&["workstream", "add", "Epics and ids", "--body", "The goal."]);
     let id = added["id"].as_str().unwrap();
     assert!(id.starts_with("w-"), "{id}");
-    let path = format!("workstreams/{id}-epics-and-ids/workstream.md");
+    let path = format!("workstreams/{id}/workstream.md");
     assert_eq!(
         added,
         json!({
@@ -108,13 +108,22 @@ fn a_closed_workstream_can_be_reopened_and_an_open_one_cannot() {
 }
 
 #[test]
-fn an_unreadable_workstream_does_not_hide_other_tickets() {
+fn an_unreadable_workstream_is_named_without_hiding_any_ticket() {
     let sandbox = Sandbox::studio();
-    let ticket = sandbox.add("Fine").id;
+    let [waiting, inside] = ["Waiting", "Inside"].map(|title| sandbox.add(title).id);
     let workstream = sandbox.add_workstream("Broken");
+    sandbox.succeed(&["ticket", "move", &inside, &workstream.id]);
+    sandbox.succeed(&["ticket", "block", &waiting, "--on", &inside]);
     sandbox.write(&workstream.path, "no fields\n");
-    let output = sandbox.atelier(&["ticket", "list"]).output().unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains(&ticket));
-    assert!(String::from_utf8_lossy(&output.stderr).contains(&workstream.path));
+
+    let mut listed = sandbox.listed(&[]);
+    listed.sort();
+    let mut expected = [waiting.clone(), inside.clone()];
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(sandbox.show(&inside)["workstream"], workstream.id);
+    assert_eq!(sandbox.show(&waiting)["open_blockers"], json!([inside]));
+
+    let listing = sandbox.json(&["workstream", "list"]);
+    assert_eq!(listing["unreadable"][0]["path"], workstream.path);
 }

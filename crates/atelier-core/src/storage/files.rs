@@ -1,34 +1,13 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::studio::Studio;
-use crate::studio::error::{AtPath, StudioError};
-
-const LOCK: &str = "atelier.lock";
-
-#[derive(Debug)]
-pub(crate) struct WriteLock {
-    _file: File,
-}
+use crate::storage::Storage;
+use crate::storage::error::{AtPath, Error};
 
 #[derive(Debug)]
 pub(crate) enum FileChange {
     Write { path: PathBuf, content: Vec<u8> },
     Move { from: PathBuf, to: PathBuf },
-}
-
-#[derive(Debug)]
-struct Undo {
-    path: PathBuf,
-    previous: Previous,
-    created_directories: Vec<PathBuf>,
-}
-
-#[derive(Debug)]
-enum Previous {
-    Nothing,
-    Content(Vec<u8>),
-    ElsewhereAt(PathBuf),
 }
 
 impl FileChange {
@@ -47,25 +26,22 @@ impl FileChange {
     }
 }
 
-impl Studio {
-    pub(crate) fn lock(&self) -> Result<WriteLock, StudioError> {
-        let path = self.git.common_directory()?.join(LOCK);
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .at_path(&path)?;
-        file.lock().at_path(&path)?;
-        Ok(WriteLock { _file: file })
-    }
+#[derive(Debug)]
+struct Undo {
+    path: PathBuf,
+    previous: Previous,
+    created_directories: Vec<PathBuf>,
+}
 
-    pub(crate) fn commit(
-        &self,
-        _lock: &WriteLock,
-        changes: &[FileChange],
-        message: &str,
-    ) -> Result<(), StudioError> {
+#[derive(Debug)]
+enum Previous {
+    Nothing,
+    Content(Vec<u8>),
+    ElsewhereAt(PathBuf),
+}
+
+impl Storage {
+    pub(crate) fn commit_files(&self, changes: &[FileChange], message: &str) -> Result<(), Error> {
         let mut undos = Vec::new();
         let written = changes.iter().try_for_each(|change| {
             undos.push(self.prepare(change)?);
@@ -80,7 +56,7 @@ impl Studio {
         let committed = written.and_then(|()| Ok(self.git.commit_only(&paths, message)?));
         committed.map_err(|cause| match self.undo(&undos) {
             Ok(()) => cause,
-            Err(undo) => StudioError::UndoFailed {
+            Err(undo) => Error::UndoFailed {
                 cause: Box::new(cause),
                 undo: Box::new(undo),
             },
@@ -91,12 +67,7 @@ impl Studio {
         Ok(())
     }
 
-    pub(crate) fn commit_as_written(
-        &self,
-        _lock: &WriteLock,
-        paths: &[PathBuf],
-        message: &str,
-    ) -> Result<(), StudioError> {
+    pub(crate) fn commit_as_written(&self, paths: &[PathBuf], message: &str) -> Result<(), Error> {
         let mut new = Vec::new();
         for path in paths {
             if !self.git.is_tracked(path)? {
@@ -122,13 +93,13 @@ impl Studio {
         }
     }
 
-    fn prepare(&self, change: &FileChange) -> Result<Undo, StudioError> {
+    fn prepare(&self, change: &FileChange) -> Result<Undo, Error> {
         let path = change.path();
         let absolute = self.root.join(path);
         let exists = absolute.try_exists().at_path(path)?;
         let previous = match change {
             FileChange::Move { to, .. } if exists => {
-                return Err(StudioError::AlreadyExists(to.clone()));
+                return Err(Error::AlreadyExists(to.clone()));
             }
             FileChange::Move { from, .. } => Previous::ElsewhereAt(from.clone()),
             FileChange::Write { .. } if exists => {
@@ -149,7 +120,7 @@ impl Studio {
         })
     }
 
-    fn apply(&self, change: &FileChange) -> Result<(), StudioError> {
+    fn apply(&self, change: &FileChange) -> Result<(), Error> {
         let target = self.root.join(change.path());
         if let Some(directory) = target.parent() {
             fs::create_dir_all(directory).at_path(directory)?;
@@ -169,7 +140,7 @@ impl Studio {
             .at_path(change.path())
     }
 
-    fn undo(&self, undos: &[Undo]) -> Result<(), StudioError> {
+    fn undo(&self, undos: &[Undo]) -> Result<(), Error> {
         let mut created = Vec::new();
         for undo in undos.iter().rev() {
             let target = self.root.join(&undo.path);

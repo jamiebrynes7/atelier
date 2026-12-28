@@ -1,0 +1,168 @@
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use thiserror::Error;
+
+use crate::domain::id;
+use crate::storage::Storage;
+use crate::storage::error::{AtPath, Error, Unreadable};
+
+const FENCE: &str = "---\n";
+
+#[derive(Debug)]
+pub(crate) struct Document<F> {
+    pub(crate) fields: F,
+    pub(crate) body: String,
+}
+
+impl Storage {
+    pub(crate) fn read_document<F: DeserializeOwned>(
+        &self,
+        path: &Path,
+    ) -> Result<Option<Result<Document<F>, Unreadable>>, Error> {
+        let content = match fs::read(self.root.join(path)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            content => content.at_path(path)?,
+        };
+        Ok(Some(parse(content).map_err(|reason| Unreadable {
+            path: path.to_path_buf(),
+            reason,
+        })))
+    }
+}
+
+pub(crate) fn parse<F: DeserializeOwned>(content: Vec<u8>) -> Result<Document<F>, Malformed> {
+    let content = String::from_utf8(content).map_err(|_| Malformed::NotUtf8)?;
+    let rest = content.strip_prefix(FENCE).ok_or(Malformed::NoFields)?;
+    let end = rest
+        .match_indices(FENCE)
+        .map(|(index, _)| index)
+        .find(|&index| index == 0 || rest[..index].ends_with('\n'))
+        .ok_or(Malformed::NoFields)?;
+    Ok(Document {
+        fields: serde_saphyr::from_str(&content[..FENCE.len() + end])
+            .map_err(|error| Malformed::Fields(Box::new(error)))?,
+        body: rest[end + FENCE.len()..].to_owned(),
+    })
+}
+
+pub(crate) fn render(
+    fields: &impl Serialize,
+    body: &str,
+) -> Result<String, serde_saphyr::ser::Error> {
+    let fields = serde_saphyr::to_string(fields)?;
+    let separator = if fields.ends_with('\n') { "" } else { "\n" };
+    Ok(format!("{FENCE}{fields}{separator}{FENCE}{body}"))
+}
+
+#[derive(Debug, Error)]
+pub enum Malformed {
+    #[error("the file is not UTF-8 text")]
+    NotUtf8,
+    #[error("the file does not start with a block of fields between `---` lines")]
+    NoFields,
+    #[error("the fields are invalid: {}", .0.without_snippet())]
+    Fields(Box<serde_saphyr::Error>),
+    #[error("its folder is not named by an id: {0}")]
+    NotNamedById(id::Invalid),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::domain::ticket::{CreateArgs, Home, Priority, Ticket};
+
+    fn ticket(title: &str, label: &str, body: &str) -> Ticket {
+        let mut ticket = Ticket::draft(
+            "t-7k2m".parse().unwrap(),
+            "2026-12-28T10:00:00Z".parse().unwrap(),
+            CreateArgs {
+                title: title.parse().unwrap(),
+                priority: Priority::Normal,
+                labels: BTreeSet::from([label.parse().unwrap()]),
+                repositories: BTreeSet::from(["1.0".parse().unwrap()]),
+                body: body.to_owned(),
+            },
+        );
+        ticket.fields.criteria.add(title.parse().unwrap());
+        ticket
+    }
+
+    fn parsed(content: &str) -> Result<Ticket, Malformed> {
+        let Document { fields, body } = parse(content.to_owned().into_bytes())?;
+        Ok(Ticket {
+            id: "t-7k2m".parse().unwrap(),
+            home: Home::Inbox,
+            fields,
+            body,
+        })
+    }
+
+    #[test]
+    fn text_that_yaml_could_misread_survives_a_round_trip() {
+        let texts = [
+            "no",
+            "null",
+            "~",
+            "1e3",
+            "0x10",
+            "2026-12-28",
+            "a: b",
+            "a #b",
+            "# a",
+            "- a",
+            "---",
+            "...",
+            "'",
+            "\"",
+            "\\n",
+            "{a}",
+            "[a]",
+            "&a",
+            "*a",
+            "!a",
+            "%a",
+            "@a",
+            "`a`",
+            "a:",
+            "?",
+            "|",
+            ">",
+            "日本語 🎨",
+            "=",
+            "<<",
+        ];
+        for text in texts.into_iter().chain([&*"long words ".repeat(60)]) {
+            let ticket = ticket(text, text, "");
+            let content = render(&ticket.fields, &ticket.body).unwrap();
+            assert_eq!(parsed(&content).unwrap(), ticket, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_body_is_kept_byte_for_byte() {
+        for body in [
+            "",
+            "\n",
+            "no newline",
+            "\n---\n\n---\nid: x\n",
+            "a\r\nb  \n\n",
+        ] {
+            let ticket = ticket("a", "b", body);
+            let content = render(&ticket.fields, &ticket.body).unwrap();
+            assert_eq!(parsed(&content).unwrap(), ticket, "{content}");
+        }
+    }
+
+    #[test]
+    fn unknown_fields_are_refused_rather_than_lost() {
+        let content = render(&ticket("a", "b", "").fields, "").unwrap();
+        let content = content.replace("status:", "colour: red\nstatus:");
+        assert!(matches!(parsed(&content), Err(Malformed::Fields(_))));
+    }
+}

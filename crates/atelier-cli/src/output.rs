@@ -2,23 +2,23 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use atelier_core::studio::error::UnreadableDocument;
-use atelier_core::studio::history::StoredHistory;
+use atelier_core::domain::history::{Event, Kind};
+use atelier_core::domain::ticket;
+use atelier_core::domain::workstream;
+use atelier_core::storage::error::Unreadable;
+use atelier_core::storage::history;
+use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
-use atelier_core::studio::workstreams::{StoredWorkstream, WorkstreamListing};
-use atelier_core::ticket::fields::TicketFields;
-use atelier_core::ticket::history::{Event, EventKind};
-use atelier_core::ticket::id::TicketId;
-use atelier_core::workstream::WorkstreamFields;
-use atelier_core::workstream::id::WorkstreamId;
+use atelier_core::studio::workstreams::WorkstreamListing;
 use serde::Serialize;
 
 #[derive(Serialize)]
 struct TicketJson<'a> {
+    id: &'a ticket::Id,
     #[serde(flatten)]
-    fields: &'a TicketFields,
-    workstream: Option<&'a WorkstreamId>,
-    open_blockers: &'a BTreeSet<TicketId>,
+    fields: &'a ticket::Fields,
+    workstream: Option<&'a workstream::Id>,
+    open_blockers: &'a BTreeSet<ticket::Id>,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
@@ -32,13 +32,14 @@ struct ListingJson<'a> {
 
 #[derive(Serialize)]
 struct WorkstreamJson<'a> {
+    id: &'a workstream::Id,
     #[serde(flatten)]
-    fields: &'a WorkstreamFields,
+    fields: &'a workstream::Fields,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    open_tickets: Option<&'a [TicketId]>,
+    open_tickets: Option<&'a [ticket::Id]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tickets: Option<Vec<TicketJson<'a>>>,
 }
@@ -75,8 +76,9 @@ struct UnreadableLineJson {
 impl<'a> TicketJson<'a> {
     fn summary(stored: &'a StoredTicket) -> Self {
         Self {
+            id: &stored.ticket.id,
             fields: &stored.ticket.fields,
-            workstream: stored.workstream.as_ref(),
+            workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
             path: &stored.path,
             body: None,
@@ -94,6 +96,7 @@ impl<'a> TicketJson<'a> {
 impl<'a> WorkstreamJson<'a> {
     fn full(stored: &'a StoredWorkstream) -> Self {
         Self {
+            id: &stored.workstream.id,
             fields: &stored.workstream.fields,
             path: &stored.path,
             body: Some(&stored.workstream.body),
@@ -104,7 +107,7 @@ impl<'a> WorkstreamJson<'a> {
 }
 
 impl<'a> UnreadableJson<'a> {
-    fn list(unreadable: &'a [UnreadableDocument]) -> Vec<Self> {
+    fn list(unreadable: &'a [Unreadable]) -> Vec<Self> {
         unreadable
             .iter()
             .map(|unreadable| Self {
@@ -115,7 +118,7 @@ impl<'a> UnreadableJson<'a> {
     }
 }
 
-pub(crate) fn skipped(unreadable: &[UnreadableDocument]) {
+pub(crate) fn skipped(unreadable: &[Unreadable]) {
     for unreadable in unreadable {
         eprintln!("atelier: skipped {unreadable}");
     }
@@ -174,7 +177,7 @@ pub(crate) fn workstream_with_tickets_text(
     listing: &TicketListing,
 ) -> io::Result<()> {
     let fields = &stored.workstream.fields;
-    line(&format!("{}  {}", fields.id, fields.title))?;
+    line(&format!("{}  {}", stored.workstream.id, fields.title))?;
     line(&format!("status:  {}", fields.status))?;
     line(&format!("created: {}", fields.created_at))?;
     line(&format!("file:    {}", stored.path.display()))?;
@@ -194,7 +197,7 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
     let id_width = listing
         .workstreams
         .iter()
-        .map(|listed| listed.stored.workstream.fields.id.to_string().len())
+        .map(|listed| listed.stored.workstream.id.to_string().len())
         .max()
         .unwrap_or_default();
     for listed in &listing.workstreams {
@@ -202,7 +205,7 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
         writeln!(
             out,
             "{:id_width$}  {:8}  {:3} open  {}",
-            fields.id,
+            listed.stored.workstream.id,
             fields.status,
             listed.open_tickets.len(),
             fields.title
@@ -214,7 +217,7 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
 pub(crate) fn ticket_text(stored: &StoredTicket) -> io::Result<()> {
     let fields = &stored.ticket.fields;
     let mut out = io::stdout().lock();
-    writeln!(out, "{}  {}", fields.id, fields.title)?;
+    writeln!(out, "{}  {}", stored.ticket.id, fields.title)?;
     writeln!(out, "status:       {}", fields.status)?;
     writeln!(out, "priority:     {}", fields.priority)?;
     if !fields.labels.is_empty() {
@@ -226,7 +229,7 @@ pub(crate) fn ticket_text(stored: &StoredTicket) -> io::Result<()> {
     if let Some(review) = fields.review {
         writeln!(out, "review:       {review}")?;
     }
-    if let Some(workstream) = &stored.workstream {
+    if let Some(workstream) = stored.ticket.home.workstream() {
         writeln!(out, "workstream:   {workstream}")?;
     }
     if !stored.open_blockers.is_empty() {
@@ -251,7 +254,7 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
     let id_width = listing
         .tickets
         .iter()
-        .map(|stored| stored.ticket.fields.id.to_string().len())
+        .map(|stored| stored.ticket.id.to_string().len())
         .max()
         .unwrap_or_default();
     for stored in &listing.tickets {
@@ -263,17 +266,16 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
         writeln!(
             out,
             "{:id_width$}  {:6}  {:8}  {}{blocked}",
-            fields.id, fields.priority, fields.status, fields.title
+            stored.ticket.id, fields.priority, fields.status, fields.title
         )?;
     }
     Ok(())
 }
 
-pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
+pub(crate) fn history_json(stored: &history::Stored) -> io::Result<()> {
     json(&HistoryJson {
-        events: &stored.history.events,
+        events: &stored.events,
         unreadable: stored
-            .history
             .unreadable
             .iter()
             .map(|unreadable| UnreadableLineJson {
@@ -284,16 +286,16 @@ pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
     })
 }
 
-pub(crate) fn history_text(stored: &StoredHistory) -> io::Result<()> {
+pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    for event in &stored.history.events {
+    for event in &stored.events {
         match &event.kind {
-            EventKind::StatusChanged(change) => writeln!(
+            Kind::StatusChanged(change) => writeln!(
                 out,
                 "{}  status changed from {} to {}",
                 event.time, change.from, change.to
             )?,
-            kind @ (EventKind::Created | EventKind::Unknown { .. }) => {
+            kind @ (Kind::Created | Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;
             }
         }
