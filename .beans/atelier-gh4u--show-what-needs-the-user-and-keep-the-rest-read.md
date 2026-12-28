@@ -5,11 +5,12 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-28T11:58:13Z
-updated_at: 2026-12-28T11:58:14Z
+updated_at: 2026-12-28T12:31:20Z
 parent: atelier-s98w
 blocked_by:
     - atelier-7qfa
     - atelier-lz1j
+    - atelier-lo6a
 ---
 
 **Spec:** `docs/specs/2026-12-28-sidebar-design.md` — Who needs the user; Unread agents; Dots
@@ -30,5 +31,4 @@ Needs you, at the top of the sidebar, lists everything an agent is blocked on. A
 
 ## Notes
 
-- Also needs `needs_user` in the user's agent-status plugin, tracked as `dotfiles-ijhy` in the dotfiles repository. Beans can't record a blocker in another repository.
 - Verify that `AskUserQuestion` arrives as a pending question with its text, and that clearing the unread state right after a turn isn't overwritten by Paseo.
