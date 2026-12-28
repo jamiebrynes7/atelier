@@ -8,7 +8,7 @@ fn a_new_workstream_is_open_with_its_goal() {
     let added = sandbox.json(&["workstream", "add", "Epics and ids", "--body", "The goal."]);
     let id = added["id"].as_str().unwrap();
     assert!(id.starts_with("w-"), "{id}");
-    let path = format!("workstreams/{id}-epics-and-ids/workstream.md");
+    let path = format!("workstreams/{id}/workstream.md");
     assert_eq!(
         added,
         json!({
@@ -108,33 +108,22 @@ fn a_closed_workstream_can_be_reopened_and_an_open_one_cannot() {
 }
 
 #[test]
-fn tickets_of_an_unreadable_workstream_are_named_and_still_block() {
+fn an_unreadable_workstream_is_named_without_hiding_any_ticket() {
     let sandbox = Sandbox::studio();
     let [waiting, inside] = ["Waiting", "Inside"].map(|title| sandbox.add(title).id);
     let workstream = sandbox.add_workstream("Broken");
     sandbox.succeed(&["ticket", "move", &inside, &workstream.id]);
     sandbox.succeed(&["ticket", "block", &waiting, "--on", &inside]);
-    let path = sandbox.show(&inside)["path"].clone();
     sandbox.write(&workstream.path, "no fields\n");
 
-    let listing = sandbox.json(&["ticket", "list"]);
-    assert_eq!(listing["tickets"].as_array().unwrap().len(), 1);
-    assert_eq!(listing["tickets"][0]["id"], waiting);
-    assert_eq!(listing["tickets"][0]["open_blockers"], json!([inside]));
-    let unreadable = listing["unreadable"].as_array().unwrap();
-    let ticket = unreadable.iter().find(|entry| entry["path"] == path);
-    let reason = ticket.unwrap()["reason"].as_str().unwrap();
-    assert!(reason.contains(&workstream.path), "{reason}");
-}
+    let mut listed = sandbox.listed(&[]);
+    listed.sort();
+    let mut expected = [waiting.clone(), inside.clone()];
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(sandbox.show(&inside)["workstream"], workstream.id);
+    assert_eq!(sandbox.show(&waiting)["open_blockers"], json!([inside]));
 
-#[test]
-fn an_unreadable_workstream_does_not_hide_other_tickets() {
-    let sandbox = Sandbox::studio();
-    let ticket = sandbox.add("Fine").id;
-    let workstream = sandbox.add_workstream("Broken");
-    sandbox.write(&workstream.path, "no fields\n");
-    let output = sandbox.atelier(&["ticket", "list"]).output().unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains(&ticket));
-    assert!(String::from_utf8_lossy(&output.stderr).contains(&workstream.path));
+    let listing = sandbox.json(&["workstream", "list"]);
+    assert_eq!(listing["unreadable"][0]["path"], workstream.path);
 }

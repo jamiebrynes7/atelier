@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 
 use crate::domain::history::Event;
-use crate::domain::ticket::{self, Home, Ticket};
+use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream::{self, Workstream};
 use crate::storage::error::{AtPath, Error};
 use crate::storage::files::FileChange;
-use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, filed, folder_name, is_archived};
+use crate::storage::place::{Shelf, TICKETS};
 use crate::storage::{self, Storage, document, history};
 
 const LOCK: &str = "atelier.lock";
@@ -88,46 +88,38 @@ impl Change<'_> {
     }
 
     fn ticket_files(&mut self, ticket: &Ticket) -> Result<Vec<FileChange>, Error> {
-        let fields = &ticket.fields;
-        let current = match self.storage.ticket(&fields.id) {
-            Ok(stored) => Some(stored.folder().to_path_buf()),
-            Err(Error::UnknownTicket(_)) => None,
+        let Ticket {
+            id,
+            home,
+            fields,
+            body,
+        } = ticket;
+        let target = Shelf::for_closed(fields.status.is_closed()).ticket(home, id);
+        let current = match self.storage.ticket(id) {
+            Ok(stored) => stored.folder().to_path_buf(),
+            Err(Error::UnknownTicket(_)) => target.clone(),
             Err(error) => return Err(error),
         };
-        let name = match current.as_deref().and_then(Path::file_name) {
-            Some(name) => name.to_owned(),
-            None => folder_name(fields.id.as_str(), &fields.title).into(),
-        };
-        let parent = match &ticket.home {
-            Home::Inbox => PathBuf::from(INBOX),
-            Home::Workstream(id) => self.storage.workstream(id)?.folder().join(TICKETS),
-        };
-        let target = filed(&parent.join(name), fields.status.is_closed());
-        let from = current.as_deref().unwrap_or(&target);
-        let mut files = self.moves(from, &target, |_| true)?;
-        files.push(self.written(from, &target, storage::ticket::FILE, fields, &ticket.body)?);
-        if let Some(events) = self.events.remove(&fields.id) {
-            files.push(self.appended_history(from, &target, &events)?);
+        let mut files = self.moves(&current, &target, |_| true)?;
+        files.push(self.written(&current, &target, storage::ticket::FILE, fields, body)?);
+        if let Some(events) = self.events.remove(id) {
+            files.push(self.appended_history(&current, &target, &events)?);
         }
         Ok(files)
     }
 
     fn workstream_files(&self, workstream: &Workstream) -> Result<Vec<FileChange>, Error> {
-        let fields = &workstream.fields;
-        let current = match self.storage.workstream(&fields.id) {
+        let Workstream { id, fields, body } = workstream;
+        let target = Shelf::for_closed(fields.status.is_closed()).workstream(id);
+        let current = match self.storage.workstream(id) {
             Ok(stored) => stored.folder().to_path_buf(),
-            Err(Error::UnknownWorkstream(_)) => {
-                Path::new(WORKSTREAMS).join(folder_name(fields.id.as_str(), &fields.title))
-            }
+            Err(Error::UnknownWorkstream(_)) => target.clone(),
             Err(error) => return Err(error),
         };
-        let target = filed(&current, fields.status.is_closed());
-        let archived_tickets = current.join(TICKETS);
-        let mut files = self.moves(&current, &target, |file| {
-            !(is_archived(file) && file.starts_with(&archived_tickets))
-        })?;
+        let closed_tickets = Shelf::Archive.workstream(id).join(TICKETS);
+        let mut files = self.moves(&current, &target, |file| !file.starts_with(&closed_tickets))?;
         let file = storage::workstream::FILE;
-        files.push(self.written(&current, &target, file, fields, &workstream.body)?);
+        files.push(self.written(&current, &target, file, fields, body)?);
         Ok(files)
     }
 

@@ -30,8 +30,6 @@ pub enum Error {
         id: workstream::Id,
         paths: Vec<PathBuf>,
     },
-    #[error("{} is missing, so the workstream is unknown", .0.display())]
-    NoWorkstreamFile(PathBuf),
     #[error(transparent)]
     Unreadable(#[from] Unreadable),
     #[error("{}: {line}", path.display())]

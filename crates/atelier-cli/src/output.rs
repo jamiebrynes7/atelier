@@ -14,6 +14,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 struct TicketJson<'a> {
+    id: &'a ticket::Id,
     #[serde(flatten)]
     fields: &'a ticket::Fields,
     workstream: Option<&'a workstream::Id>,
@@ -31,6 +32,7 @@ struct ListingJson<'a> {
 
 #[derive(Serialize)]
 struct WorkstreamJson<'a> {
+    id: &'a workstream::Id,
     #[serde(flatten)]
     fields: &'a workstream::Fields,
     path: &'a Path,
@@ -74,6 +76,7 @@ struct UnreadableLineJson {
 impl<'a> TicketJson<'a> {
     fn summary(stored: &'a StoredTicket) -> Self {
         Self {
+            id: &stored.ticket.id,
             fields: &stored.ticket.fields,
             workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
@@ -93,6 +96,7 @@ impl<'a> TicketJson<'a> {
 impl<'a> WorkstreamJson<'a> {
     fn full(stored: &'a StoredWorkstream) -> Self {
         Self {
+            id: &stored.workstream.id,
             fields: &stored.workstream.fields,
             path: &stored.path,
             body: Some(&stored.workstream.body),
@@ -173,7 +177,7 @@ pub(crate) fn workstream_with_tickets_text(
     listing: &TicketListing,
 ) -> io::Result<()> {
     let fields = &stored.workstream.fields;
-    line(&format!("{}  {}", fields.id, fields.title))?;
+    line(&format!("{}  {}", stored.workstream.id, fields.title))?;
     line(&format!("status:  {}", fields.status))?;
     line(&format!("created: {}", fields.created_at))?;
     line(&format!("file:    {}", stored.path.display()))?;
@@ -193,7 +197,7 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
     let id_width = listing
         .workstreams
         .iter()
-        .map(|listed| listed.stored.workstream.fields.id.to_string().len())
+        .map(|listed| listed.stored.workstream.id.to_string().len())
         .max()
         .unwrap_or_default();
     for listed in &listing.workstreams {
@@ -201,7 +205,7 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
         writeln!(
             out,
             "{:id_width$}  {:8}  {:3} open  {}",
-            fields.id,
+            listed.stored.workstream.id,
             fields.status,
             listed.open_tickets.len(),
             fields.title
@@ -213,7 +217,7 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
 pub(crate) fn ticket_text(stored: &StoredTicket) -> io::Result<()> {
     let fields = &stored.ticket.fields;
     let mut out = io::stdout().lock();
-    writeln!(out, "{}  {}", fields.id, fields.title)?;
+    writeln!(out, "{}  {}", stored.ticket.id, fields.title)?;
     writeln!(out, "status:       {}", fields.status)?;
     writeln!(out, "priority:     {}", fields.priority)?;
     if !fields.labels.is_empty() {
@@ -250,7 +254,7 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
     let id_width = listing
         .tickets
         .iter()
-        .map(|stored| stored.ticket.fields.id.to_string().len())
+        .map(|stored| stored.ticket.id.to_string().len())
         .max()
         .unwrap_or_default();
     for stored in &listing.tickets {
@@ -262,7 +266,7 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
         writeln!(
             out,
             "{:id_width$}  {:6}  {:8}  {}{blocked}",
-            fields.id, fields.priority, fields.status, fields.title
+            stored.ticket.id, fields.priority, fields.status, fields.title
         )?;
     }
     Ok(())

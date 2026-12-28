@@ -11,7 +11,7 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
     let ticket = sandbox.json(&["ticket", "add", "Fix the board"]);
 
     let id = ticket["id"].as_str().unwrap();
-    let path = format!("inbox/{id}-fix-the-board/ticket.md");
+    let path = format!("inbox/{id}/ticket.md");
     assert!(id.starts_with("t-"), "{id}");
     assert_eq!(
         ticket,
@@ -32,7 +32,7 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
             "body": "",
         })
     );
-    let history = format!("inbox/{id}-fix-the-board/history.jsonl");
+    let history = format!("inbox/{id}/history.jsonl");
     assert_eq!(sandbox.files_in_last_commit(), [history, path]);
 }
 
@@ -226,7 +226,7 @@ fn a_malformed_ticket_is_named_and_left_alone_while_others_keep_working() {
     ] {
         let error = sandbox.fail(args);
         assert!(error.contains(&broken.path), "{error}");
-        assert!(error.contains("line 5"), "{error}");
+        assert!(error.contains("line 4"), "{error}");
         assert_eq!(error.lines().count(), 1, "{error}");
     }
     assert_eq!(sandbox.read(&broken.path), content);
@@ -245,20 +245,35 @@ fn a_malformed_ticket_is_named_and_left_alone_while_others_keep_working() {
 }
 
 #[test]
-fn a_ticket_whose_id_was_changed_or_copied_is_reported() {
+fn a_ticket_is_known_by_the_name_of_its_folder() {
     let sandbox = Sandbox::studio();
-    let changed = sandbox.add("Changed");
-    let content = sandbox.read(&changed.path);
-    sandbox.write(&changed.path, &content.replace(&changed.id, "t-else"));
-    let error = sandbox.fail(&["ticket", "show", &changed.id]);
-    assert!(error.contains("does not match its folder"), "{error}");
+    let ticket = sandbox.add("Original");
+    let content = sandbox.read(&ticket.path);
+    assert!(!content.contains(&ticket.id), "{content}");
 
-    let copied = sandbox.add("Copied");
-    let copy = format!("inbox/{}-copy/ticket.md", copied.id);
-    sandbox.write(&copy, &sandbox.read(&copied.path));
-    let error = sandbox.fail(&["ticket", "edit", &copied.id, "--priority", "low"]);
+    sandbox.write("inbox/t-copy/ticket.md", &content);
+    assert_eq!(sandbox.show("t-copy")["title"], "Original");
+
+    let second = format!("archive/inbox/{}/ticket.md", ticket.id);
+    sandbox.write(&second, &content);
+    let error = sandbox.fail(&["ticket", "edit", &ticket.id, "--priority", "low"]);
     assert!(
-        error.contains(&copy) && error.contains(&copied.path),
+        error.contains(&second) && error.contains(&ticket.path),
         "{error}"
     );
+}
+
+#[test]
+fn a_ticket_in_a_folder_not_named_by_an_id_is_reported() {
+    let sandbox = Sandbox::studio();
+    let ticket = sandbox.add("Good");
+    sandbox.write("inbox/My notes/ticket.md", &sandbox.read(&ticket.path));
+    sandbox.write("inbox/Other notes/notes.md", "ignored\n");
+    let listing = sandbox.json(&["ticket", "list"]);
+    assert_eq!(listing["tickets"].as_array().unwrap().len(), 1);
+    let unreadable = listing["unreadable"].as_array().unwrap();
+    assert_eq!(unreadable.len(), 1, "{unreadable:?}");
+    assert_eq!(unreadable[0]["path"], "inbox/My notes/ticket.md");
+    let reason = unreadable[0]["reason"].as_str().unwrap();
+    assert!(reason.contains("not named by an id"), "{reason}");
 }

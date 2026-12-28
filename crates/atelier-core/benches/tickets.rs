@@ -57,11 +57,9 @@ fn measure<T>(name: &str, mut run: impl FnMut() -> T) {
 
 fn generate(root: &Path) {
     for workstream in 0..WORKSTREAMS {
-        let folder = root.join(format!("workstreams/w-{workstream}-goal"));
+        let folder = root.join(format!("workstreams/w-{workstream}"));
         fs::create_dir_all(&folder).unwrap();
-        let fields = format!(
-            "---\nid: w-{workstream}\ntitle: Goal\nstatus: open\ncreated_at: 2026-12-28T10:00:00Z\n---\n"
-        );
+        let fields = "---\ntitle: Goal\nstatus: open\ncreated_at: 2026-12-28T10:00:00Z\n---\n";
         fs::write(folder.join("workstream.md"), fields).unwrap();
     }
     let paragraph = "What to build, and why it matters to the user.\n".repeat(40);
@@ -72,7 +70,7 @@ fn generate(root: &Path) {
         };
         let workstream = ticket % WORKSTREAMS;
         let folder = root.join(format!(
-            "{place}workstreams/w-{workstream}-goal/tickets/t-{ticket}-title"
+            "{place}workstreams/w-{workstream}/tickets/t-{ticket}"
         ));
         fs::create_dir_all(&folder).unwrap();
         let needle = if ticket == TICKETS / 2 {
@@ -82,7 +80,7 @@ fn generate(root: &Path) {
         };
         let blocker = ticket / 2;
         let content = format!(
-            "---\nid: t-{ticket}\ntitle: Title {ticket}\nstatus: {status}\npriority: normal\ncreated_at: 2026-12-28T10:00:00Z\nblockers: [t-{blocker}]\n---\n{paragraph}{needle}"
+            "---\ntitle: Title {ticket}\nstatus: {status}\npriority: normal\ncreated_at: 2026-12-28T10:00:00Z\nblockers: [t-{blocker}]\n---\n{paragraph}{needle}"
         );
         fs::write(folder.join("ticket.md"), content).unwrap();
     }

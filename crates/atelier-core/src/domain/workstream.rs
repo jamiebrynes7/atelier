@@ -9,6 +9,7 @@ id_type!(Id, "workstream", "w-");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workstream {
+    pub id: Id,
     pub fields: Fields,
     pub body: String,
 }
@@ -16,7 +17,6 @@ pub struct Workstream {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fields {
-    pub id: Id,
     pub title: Title,
     pub status: Status,
     pub created_at: Timestamp,

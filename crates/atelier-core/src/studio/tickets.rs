@@ -108,7 +108,7 @@ impl Studio {
         let stored = self.storage.ticket(id)?;
         let mut open_blockers = BTreeSet::new();
         for blocker in relevant_blockers(&stored.ticket) {
-            if self.storage.may_be_open(blocker)? {
+            if self.storage.is_open(blocker)? {
                 open_blockers.insert(blocker.clone());
             }
         }
@@ -125,13 +125,12 @@ impl Studio {
             false => Scope::Open,
         };
         let listing = self.storage.tickets(scope)?;
-        let open = listing.open();
         let blockers: Vec<BTreeSet<_>> = listing
             .tickets
             .iter()
             .map(|stored| {
                 relevant_blockers(&stored.ticket)
-                    .filter(|blocker| open.may_contain(blocker))
+                    .filter(|blocker| listing.open.contains(*blocker))
                     .cloned()
                     .collect()
             })
@@ -148,8 +147,11 @@ impl Studio {
             .filter(|stored| filter.matches(stored))
             .collect();
         tickets.sort_by(|a, b| {
-            let (a, b) = (&a.ticket.fields, &b.ticket.fields);
-            (a.priority, a.created_at, &a.id).cmp(&(b.priority, b.created_at, &b.id))
+            let order = |stored: &StoredTicket| {
+                let fields = &stored.ticket.fields;
+                (fields.priority, fields.created_at)
+            };
+            (order(a), &a.ticket.id).cmp(&(order(b), &b.ticket.id))
         });
         Ok(TicketListing {
             tickets,

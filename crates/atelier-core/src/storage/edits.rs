@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::domain::{ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
 use crate::storage::ticket::FILE as TICKET_FILE;
@@ -46,16 +47,9 @@ impl Storage {
             let path = absolute
                 .strip_prefix(&root)
                 .map_err(|_| Error::NotEditable(file.clone()))?;
-            let folder = path.parent().unwrap_or(path);
             match Text::at(path) {
-                Some(Text::Ticket) => {
-                    let ticket = self.read_ticket(folder)?.transpose()?;
-                    self.check_fields(path, ticket.map(|ticket| ticket.fields))?;
-                }
-                Some(Text::Workstream) => {
-                    let workstream = self.read_workstream(folder)?.transpose()?;
-                    self.check_fields(path, workstream.map(|workstream| workstream.fields))?;
-                }
+                Some(Text::Ticket) => self.check_fields::<ticket::Fields>(path)?,
+                Some(Text::Workstream) => self.check_fields::<workstream::Fields>(path)?,
                 Some(Text::Spec) if absolute.is_file() => {}
                 Some(Text::Spec) | None => return Err(Error::NotEditable(file.clone())),
             }
@@ -70,12 +64,8 @@ impl Storage {
         Ok(edited)
     }
 
-    fn check_fields<F: Serialize + DeserializeOwned>(
-        &self,
-        path: &Path,
-        current: Option<F>,
-    ) -> Result<(), Error> {
-        let Some(current) = current else {
+    fn check_fields<F: Serialize + DeserializeOwned>(&self, path: &Path) -> Result<(), Error> {
+        let Some(current) = self.read_document::<F>(path)?.transpose()? else {
             return Err(Error::NotEditable(path.to_path_buf()));
         };
         if !self.git.is_tracked(path)? {
@@ -87,7 +77,7 @@ impl Storage {
             reason,
         })?;
         let (current, committed) = (
-            serde_json::to_value(&current)?,
+            serde_json::to_value(&current.fields)?,
             serde_json::to_value(&committed.fields)?,
         );
         match changed_field(&current, &committed) {

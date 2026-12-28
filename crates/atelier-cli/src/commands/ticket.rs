@@ -157,7 +157,7 @@ impl TicketArgs {
         match self.command {
             TicketCommand::Add(args) => {
                 let stored = studio.add_ticket(args.into_create_args()?)?;
-                let id = &stored.ticket.fields.id;
+                let id = &stored.ticket.id;
                 report(
                     json,
                     &stored,
@@ -255,7 +255,7 @@ fn report(json: bool, stored: &StoredTicket, text: &str) -> Result<(), Failure> 
 }
 
 fn report_edit(json: bool, (stored, edited): (StoredTicket, Edited)) -> Result<(), Failure> {
-    let id = &stored.ticket.fields.id;
+    let id = &stored.ticket.id;
     let text = match edited {
         Edited::Changed => format!("changed {id}"),
         Edited::Unchanged => format!("{id} already has those values; nothing changed"),

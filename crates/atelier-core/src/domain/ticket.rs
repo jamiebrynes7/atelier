@@ -15,16 +15,18 @@ id_type!(Id, "ticket", "t-");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ticket {
-    pub fields: Fields,
+    pub id: Id,
     pub home: Home,
+    pub fields: Fields,
     pub body: String,
 }
 
 impl Ticket {
     pub(crate) fn draft(id: Id, created_at: Timestamp, args: CreateArgs) -> Self {
         Self {
+            id,
+            home: Home::Inbox,
             fields: Fields {
-                id,
                 title: args.title,
                 status: Status::Draft,
                 priority: args.priority,
@@ -35,7 +37,6 @@ impl Ticket {
                 blockers: BTreeSet::new(),
                 criteria: criteria::Criteria::default(),
             },
-            home: Home::Inbox,
             body: args.body,
         }
     }
@@ -44,7 +45,7 @@ impl Ticket {
         let text = text.to_lowercase();
         let fields = &self.fields;
         let criteria = fields.criteria.items().iter();
-        [fields.id.to_string(), fields.title.to_string()]
+        [self.id.to_string(), fields.title.to_string()]
             .into_iter()
             .chain(fields.labels.iter().map(ToString::to_string))
             .chain(criteria.map(|criterion| criterion.text.to_string()))
@@ -67,7 +68,6 @@ impl Ticket {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fields {
-    pub id: Id,
     pub title: Title,
     pub status: Status,
     pub priority: Priority,

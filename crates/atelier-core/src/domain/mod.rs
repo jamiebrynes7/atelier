@@ -1,5 +1,5 @@
 #[macro_use]
-mod id;
+pub mod id;
 #[macro_use]
 mod text;
 

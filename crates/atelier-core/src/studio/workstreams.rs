@@ -26,8 +26,8 @@ impl Studio {
         let id = change.unused_workstream_id()?;
         let message = format!("workstream: add {id} {title}");
         change.save_workstream(Workstream {
+            id: id.clone(),
             fields: workstream::Fields {
-                id: id.clone(),
                 title,
                 status: workstream::Status::Open,
                 created_at: now()?,
@@ -112,17 +112,15 @@ impl Studio {
             .map(|stored| ListedWorkstream {
                 open_tickets: tickets
                     .iter()
-                    .filter(|ticket| {
-                        ticket.ticket.home.workstream() == Some(&stored.workstream.fields.id)
-                    })
-                    .map(|ticket| ticket.ticket.fields.id.clone())
+                    .filter(|ticket| ticket.ticket.home.workstream() == Some(&stored.workstream.id))
+                    .map(|ticket| ticket.ticket.id.clone())
                     .collect(),
                 stored,
             })
             .collect();
         workstreams.sort_by(|a, b| {
-            let (a, b) = (&a.stored.workstream.fields, &b.stored.workstream.fields);
-            (a.created_at, &a.id).cmp(&(b.created_at, &b.id))
+            let (a, b) = (&a.stored.workstream, &b.stored.workstream);
+            (a.fields.created_at, &a.id).cmp(&(b.fields.created_at, &b.id))
         });
         Ok(WorkstreamListing {
             workstreams,

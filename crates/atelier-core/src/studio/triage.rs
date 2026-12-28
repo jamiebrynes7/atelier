@@ -178,7 +178,7 @@ fn refuse_closed(ticket: &Ticket) -> Result<(), StudioError> {
     let fields = &ticket.fields;
     match fields.status.is_closed() {
         true => Err(StudioError::TicketClosed {
-            id: fields.id.clone(),
+            id: ticket.id.clone(),
             status: fields.status,
         }),
         false => Ok(()),

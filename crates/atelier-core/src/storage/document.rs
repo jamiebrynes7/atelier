@@ -1,11 +1,12 @@
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+use crate::domain::id;
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error, Unreadable};
 
@@ -21,17 +22,12 @@ impl Storage {
     pub(crate) fn read_document<F: DeserializeOwned>(
         &self,
         path: &Path,
-        matches_folder: impl Fn(&F) -> bool,
     ) -> Result<Option<Result<Document<F>, Unreadable>>, Error> {
         let content = match fs::read(self.root.join(path)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             content => content.at_path(path)?,
         };
-        let parsed = parse(content).and_then(|document| match matches_folder(&document.fields) {
-            true => Ok(document),
-            false => Err(Malformed::IdDoesNotMatchFolder),
-        });
-        Ok(Some(parsed.map_err(|reason| Unreadable {
+        Ok(Some(parse(content).map_err(|reason| Unreadable {
             path: path.to_path_buf(),
             reason,
         })))
@@ -70,10 +66,8 @@ pub enum Malformed {
     NoFields,
     #[error("the fields are invalid: {}", .0.without_snippet())]
     Fields(Box<serde_saphyr::Error>),
-    #[error("its id does not match its folder")]
-    IdDoesNotMatchFolder,
-    #[error("its workstream is unknown, because {} cannot be read", .0.display())]
-    UnknownWorkstream(PathBuf),
+    #[error("its folder is not named by an id: {0}")]
+    NotNamedById(id::Invalid),
 }
 
 #[cfg(test)]
@@ -102,8 +96,9 @@ mod tests {
     fn parsed(content: &str) -> Result<Ticket, Malformed> {
         let Document { fields, body } = parse(content.to_owned().into_bytes())?;
         Ok(Ticket {
-            fields,
+            id: "t-7k2m".parse().unwrap(),
             home: Home::Inbox,
+            fields,
             body,
         })
     }

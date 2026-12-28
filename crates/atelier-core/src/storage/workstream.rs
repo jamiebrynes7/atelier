@@ -1,12 +1,11 @@
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::domain::ticket;
+use crate::domain::ticket::{self, Home};
 use crate::domain::workstream::{Fields, Id, Workstream};
-use crate::storage::Storage;
-use crate::storage::document::Document;
+use crate::storage::document::{Document, Malformed};
 use crate::storage::error::{Error, Unreadable};
-use crate::storage::place::{Scope, TICKETS, WORKSTREAMS, filed, may_name};
+use crate::storage::place::{Scope, Shelf};
+use crate::storage::{self, Storage};
 
 pub(crate) const FILE: &str = "workstream.md";
 
@@ -30,88 +29,80 @@ pub struct Listing {
 
 impl Storage {
     pub fn workstream(&self, id: &Id) -> Result<Stored, Error> {
-        let mut matching = Vec::new();
-        let mut unreadable = None;
-        for folder in self.workstream_folders(Scope::Everywhere)? {
-            if !may_name(id.as_str(), &folder) {
-                continue;
-            }
-            match self.read_workstream(&folder)? {
-                Some(Ok(workstream)) if workstream.fields.id == *id => matching.push(Stored {
-                    workstream,
-                    path: folder.join(FILE),
-                }),
-                Some(Err(error)) => unreadable = Some(error),
-                Some(Ok(_)) | None => {}
+        let mut found = Vec::new();
+        for shelf in Shelf::ALL {
+            let path = shelf.workstream(id).join(FILE);
+            if let Some(document) = self.read_document::<Fields>(&path)? {
+                found.push((path, document));
             }
         }
-        if matching.len() > 1 {
+        if found.len() > 1 {
             return Err(Error::DuplicateWorkstream {
                 id: id.clone(),
-                paths: matching.into_iter().map(|stored| stored.path).collect(),
+                paths: found.into_iter().map(|(path, _)| path).collect(),
             });
         }
-        matching.pop().ok_or_else(|| match unreadable {
-            Some(error) => error.into(),
-            None => Error::UnknownWorkstream(id.clone()),
+        let Some((path, document)) = found.pop() else {
+            return Err(Error::UnknownWorkstream(id.clone()));
+        };
+        let Document { fields, body } = document?;
+        Ok(Stored {
+            workstream: Workstream {
+                id: id.clone(),
+                fields,
+                body,
+            },
+            path,
         })
     }
 
     pub fn workstreams(&self, scope: Scope) -> Result<Listing, Error> {
         let mut listing = Listing::default();
-        for folder in self.workstream_folders(scope)? {
-            match self.read_workstream(&folder)? {
-                Some(Ok(workstream)) => listing.workstreams.push(Stored {
-                    workstream,
-                    path: folder.join(FILE),
-                }),
-                Some(Err(error)) => listing.unreadable.push(error),
-                None => {}
+        for shelf in scope.shelves() {
+            for folder in self.folders_in(&shelf.workstreams())? {
+                let path = folder.path.join(FILE);
+                let Some(document) = self.read_document(&path)? else {
+                    continue;
+                };
+                match (folder.id, document) {
+                    (Ok(id), Ok(Document { fields, body })) => listing.workstreams.push(Stored {
+                        workstream: Workstream { id, fields, body },
+                        path,
+                    }),
+                    (Err(invalid), _) => listing.unreadable.push(Unreadable {
+                        path,
+                        reason: Malformed::NotNamedById(invalid),
+                    }),
+                    (Ok(_), Err(error)) => listing.unreadable.push(error),
+                }
             }
         }
         Ok(listing)
     }
 
     pub fn open_tickets_in(&self, id: &Id) -> Result<Vec<ticket::Id>, Error> {
-        let tickets = filed(self.workstream(id)?.folder(), false).join(TICKETS);
         let mut open = Vec::new();
-        for folder in self.ticket_folders(Scope::Open)? {
-            if !folder.starts_with(&tickets) {
+        let tickets = Shelf::Open.tickets(&Home::Workstream(id.clone()));
+        for folder in self.folders_in(&tickets)? {
+            let path = folder.path.join(storage::ticket::FILE);
+            if !self.root.join(&path).is_file() {
                 continue;
             }
-            if let Some(ticket) = self.read_ticket(&folder)? {
-                open.push(ticket?.fields.id);
-            }
+            open.push(folder.id.map_err(|invalid| Unreadable {
+                path,
+                reason: Malformed::NotNamedById(invalid),
+            })?);
         }
         Ok(open)
     }
 
     pub(crate) fn unused_workstream_id(&self) -> Result<Id, Error> {
-        let folders = self.workstream_folders(Scope::Everywhere)?;
         loop {
             let id = Id::random()?;
-            if !folders.iter().any(|folder| may_name(id.as_str(), folder)) {
+            let is_used = |shelf: Shelf| self.root.join(shelf.workstream(&id)).exists();
+            if !Shelf::ALL.into_iter().any(is_used) {
                 return Ok(id);
             }
         }
-    }
-
-    pub(crate) fn workstream_in(&self, name: &OsStr) -> Result<Workstream, Error> {
-        let open = Path::new(WORKSTREAMS).join(name);
-        for closed in [false, true] {
-            if let Some(workstream) = self.read_workstream(&filed(&open, closed))? {
-                return Ok(workstream?);
-            }
-        }
-        Err(Error::NoWorkstreamFile(open.join(FILE)))
-    }
-
-    pub(crate) fn read_workstream(
-        &self,
-        folder: &Path,
-    ) -> Result<Option<Result<Workstream, Unreadable>>, Error> {
-        let matches = |fields: &Fields| may_name(fields.id.as_str(), folder);
-        let document = self.read_document(&folder.join(FILE), matches)?;
-        Ok(document.map(|read| read.map(|Document { fields, body }| Workstream { fields, body })))
     }
 }

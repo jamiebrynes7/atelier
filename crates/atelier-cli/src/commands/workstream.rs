@@ -58,7 +58,7 @@ impl WorkstreamArgs {
         let (stored, text) = match self.command {
             WorkstreamCommand::Add { title, body } => {
                 let stored = studio.add_workstream(title, body_text(body)?)?;
-                let id = &stored.workstream.fields.id;
+                let id = &stored.workstream.id;
                 let text = format!("added {id} in {}", stored.path.display());
                 (stored, text)
             }
