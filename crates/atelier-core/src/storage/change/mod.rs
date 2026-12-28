@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::domain::history::Event;
-use crate::domain::ticket::{self, Ticket};
+use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::workstream::{self, Workstream};
 use crate::storage::error::{AtPath, Error};
 use crate::storage::files::FileChange;
-use crate::storage::place::{Home, INBOX, TICKETS, WORKSTREAMS, filed, folder_name, is_archived};
+use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, filed, folder_name, is_archived};
 use crate::storage::{self, Storage, document, history};
 
 const LOCK: &str = "atelier.lock";
@@ -17,7 +17,7 @@ const LOCK: &str = "atelier.lock";
 #[derive(Debug)]
 pub struct Change<'a> {
     storage: &'a Storage,
-    tickets: Vec<(Ticket, Home)>,
+    tickets: Vec<Ticket>,
     workstreams: Vec<Workstream>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
     _lock: File,
@@ -60,8 +60,8 @@ impl Change<'_> {
         self.storage.unused_workstream_id()
     }
 
-    pub fn save_ticket(&mut self, ticket: Ticket, home: Home) {
-        self.tickets.push((ticket, home));
+    pub fn save_ticket(&mut self, ticket: Ticket) {
+        self.tickets.push(ticket);
     }
 
     pub fn save_workstream(&mut self, workstream: Workstream) {
@@ -74,8 +74,8 @@ impl Change<'_> {
 
     pub fn commit(&mut self, message: &str) -> Result<(), Error> {
         let mut files = Vec::new();
-        for (ticket, home) in std::mem::take(&mut self.tickets) {
-            files.extend(self.ticket_files(&ticket, &home)?);
+        for ticket in std::mem::take(&mut self.tickets) {
+            files.extend(self.ticket_files(&ticket)?);
         }
         for workstream in std::mem::take(&mut self.workstreams) {
             files.extend(self.workstream_files(&workstream)?);
@@ -87,7 +87,7 @@ impl Change<'_> {
         self.storage.commit_files(&files, message)
     }
 
-    fn ticket_files(&mut self, ticket: &Ticket, home: &Home) -> Result<Vec<FileChange>, Error> {
+    fn ticket_files(&mut self, ticket: &Ticket) -> Result<Vec<FileChange>, Error> {
         let fields = &ticket.fields;
         let current = match self.storage.ticket(&fields.id) {
             Ok(stored) => Some(stored.folder().to_path_buf()),
@@ -98,10 +98,9 @@ impl Change<'_> {
             Some(name) => name.to_owned(),
             None => folder_name(fields.id.as_str(), &fields.title).into(),
         };
-        let parent = match home {
+        let parent = match &ticket.home {
             Home::Inbox => PathBuf::from(INBOX),
             Home::Workstream(id) => self.storage.workstream(id)?.folder().join(TICKETS),
-            Home::UnreadableWorkstream => return Err(Error::UnreadableHome(fields.id.clone())),
         };
         let target = filed(&parent.join(name), fields.status.is_closed());
         let from = current.as_deref().unwrap_or(&target);

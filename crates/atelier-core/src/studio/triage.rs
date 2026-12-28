@@ -1,10 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::domain::history::Event;
-use crate::domain::ticket::{self, Ticket};
+use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::{criteria, workstream};
-use crate::storage;
-use crate::storage::place::Home;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::tickets::{Edited, StoredTicket, now};
@@ -126,23 +124,18 @@ impl Studio {
         id: &ticket::Id,
         to: &workstream::Id,
     ) -> Result<(StoredTicket, Edited), StudioError> {
-        let mut change = self.storage.begin()?;
-        let stored = change.ticket(id)?;
-        refuse_closed(&stored.ticket)?;
-        let status = change.workstream(to)?.workstream.fields.status;
-        if status.is_closed() {
-            return Err(StudioError::WorkstreamClosed {
-                id: to.clone(),
-                status,
-            });
-        }
-        let home = Home::Workstream(to.clone());
-        if stored.home == home {
-            return Ok((self.ticket(id)?, Edited::Unchanged));
-        }
-        change.save_ticket(stored.ticket, home);
-        change.commit(&format!("ticket: move {id} to {to}"))?;
-        Ok((self.ticket(id)?, Edited::Changed))
+        self.change_ticket(id, &format!("ticket: move {id} to {to}"), |ticket| {
+            refuse_closed(ticket)?;
+            let status = self.storage.workstream(to)?.workstream.fields.status;
+            if status.is_closed() {
+                return Err(StudioError::WorkstreamClosed {
+                    id: to.clone(),
+                    status,
+                });
+            }
+            ticket.home = Home::Workstream(to.clone());
+            Ok(())
+        })
     }
 
     pub fn scrap_ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
@@ -156,9 +149,7 @@ impl Studio {
 
     pub fn reopen_ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
         let mut change = self.storage.begin()?;
-        let storage::ticket::Stored {
-            mut ticket, home, ..
-        } = change.ticket(id)?;
+        let mut ticket = change.ticket(id)?.ticket;
         let status = ticket.fields.status;
         if !status.is_closed() {
             return Err(StudioError::TicketNotClosed {
@@ -166,7 +157,7 @@ impl Studio {
                 status,
             });
         }
-        if let Some(workstream) = home.workstream() {
+        if let Some(workstream) = ticket.home.workstream() {
             let mut workstream = change.workstream(workstream)?.workstream;
             if workstream.fields.status.is_closed() {
                 workstream.fields.status = workstream::Status::Open;
@@ -177,7 +168,7 @@ impl Studio {
         ticket.fields.review = None;
         let event = Event::status_changed(now()?, status, ticket.fields.status);
         change.record(id.clone(), event);
-        change.save_ticket(ticket, home);
+        change.save_ticket(ticket);
         change.commit(&format!("ticket: reopen {id}"))?;
         self.ticket(id)
     }

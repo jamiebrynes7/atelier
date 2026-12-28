@@ -46,10 +46,7 @@ impl Fixture {
             body: String::new(),
         };
         let mut change = storage.begin().unwrap();
-        change.save_ticket(
-            Ticket::draft(id.clone(), Timestamp::now(), args),
-            Home::Inbox,
-        );
+        change.save_ticket(Ticket::draft(id.clone(), Timestamp::now(), args));
         change.record(id.clone(), event(Kind::Created));
         change.commit("add").unwrap();
         drop(change);
@@ -172,7 +169,7 @@ fn a_refused_commit_leaves_neither_the_change_nor_its_event() {
     let ticket_file = storage.root.join(&stored.path);
     let before = fs::read(&ticket_file).unwrap();
     stored.ticket.fields.priority = ticket::Priority::High;
-    change.save_ticket(stored.ticket, stored.home);
+    change.save_ticket(stored.ticket);
     change.record(id.clone(), event(Kind::Created));
     let refused = change.commit("refused");
 
@@ -187,7 +184,7 @@ fn a_change_that_is_not_committed_writes_nothing() {
     let mut change = fixture.storage.begin().unwrap();
     let mut stored = change.ticket(&fixture.id).unwrap();
     stored.ticket.fields.status = ticket::Status::Scrapped;
-    change.save_ticket(stored.ticket, stored.home);
+    change.save_ticket(stored.ticket);
     change.record(fixture.id.clone(), event(Kind::Created));
     drop(change);
 
@@ -206,7 +203,7 @@ fn a_ticket_is_filed_by_its_status() {
         let mut change = fixture.storage.begin().unwrap();
         let mut stored = change.ticket(&fixture.id).unwrap();
         stored.ticket.fields.status = status;
-        change.save_ticket(stored.ticket, stored.home);
+        change.save_ticket(stored.ticket);
         change.commit("file it").unwrap();
         drop(change);
         let stored = fixture.storage.ticket(&fixture.id).unwrap();

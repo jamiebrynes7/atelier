@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -72,6 +72,8 @@ pub enum Malformed {
     Fields(Box<serde_saphyr::Error>),
     #[error("its id does not match its folder")]
     IdDoesNotMatchFolder,
+    #[error("its workstream is unknown, because {} cannot be read", .0.display())]
+    UnknownWorkstream(PathBuf),
 }
 
 #[cfg(test)]
@@ -79,7 +81,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::domain::ticket::{CreateArgs, Priority, Ticket};
+    use crate::domain::ticket::{CreateArgs, Home, Priority, Ticket};
 
     fn ticket(title: &str, label: &str, body: &str) -> Ticket {
         let mut ticket = Ticket::draft(
@@ -99,7 +101,11 @@ mod tests {
 
     fn parsed(content: &str) -> Result<Ticket, Malformed> {
         let Document { fields, body } = parse(content.to_owned().into_bytes())?;
-        Ok(Ticket { fields, body })
+        Ok(Ticket {
+            fields,
+            home: Home::Inbox,
+            body,
+        })
     }
 
     #[test]

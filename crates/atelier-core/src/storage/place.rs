@@ -4,7 +4,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::domain::title::Title;
-use crate::domain::workstream;
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error};
 
@@ -13,22 +12,6 @@ pub(crate) const WORKSTREAMS: &str = "workstreams";
 pub(crate) const TICKETS: &str = "tickets";
 const ARCHIVE: &str = "archive";
 const SLUG_LENGTH: usize = 50;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Home {
-    Inbox,
-    Workstream(workstream::Id),
-    UnreadableWorkstream,
-}
-
-impl Home {
-    pub fn workstream(&self) -> Option<&workstream::Id> {
-        match self {
-            Self::Workstream(id) => Some(id),
-            Self::Inbox | Self::UnreadableWorkstream => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {

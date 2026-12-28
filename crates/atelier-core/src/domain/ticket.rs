@@ -9,12 +9,14 @@ use thiserror::Error;
 use crate::domain::criteria;
 use crate::domain::repository;
 use crate::domain::title::Title;
+use crate::domain::workstream;
 
 id_type!(Id, "ticket", "t-");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ticket {
     pub fields: Fields,
+    pub home: Home,
     pub body: String,
 }
 
@@ -33,6 +35,7 @@ impl Ticket {
                 blockers: BTreeSet::new(),
                 criteria: criteria::Criteria::default(),
             },
+            home: Home::Inbox,
             body: args.body,
         }
     }
@@ -79,6 +82,21 @@ pub struct Fields {
     pub blockers: BTreeSet<Id>,
     #[serde(default)]
     pub criteria: criteria::Criteria,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Home {
+    Inbox,
+    Workstream(workstream::Id),
+}
+
+impl Home {
+    pub fn workstream(&self) -> Option<&workstream::Id> {
+        match self {
+            Self::Inbox => None,
+            Self::Workstream(id) => Some(id),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

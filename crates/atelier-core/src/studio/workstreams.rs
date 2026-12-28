@@ -113,7 +113,7 @@ impl Studio {
                 open_tickets: tickets
                     .iter()
                     .filter(|ticket| {
-                        ticket.workstream.as_ref() == Some(&stored.workstream.fields.id)
+                        ticket.ticket.home.workstream() == Some(&stored.workstream.fields.id)
                     })
                     .map(|ticket| ticket.ticket.fields.id.clone())
                     .collect(),

@@ -32,8 +32,6 @@ pub enum Error {
     },
     #[error("{} is missing, so the workstream is unknown", .0.display())]
     NoWorkstreamFile(PathBuf),
-    #[error("the workstream of {0} cannot be read")]
-    UnreadableHome(ticket::Id),
     #[error(transparent)]
     Unreadable(#[from] Unreadable),
     #[error("{}: {line}", path.display())]

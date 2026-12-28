@@ -108,6 +108,26 @@ fn a_closed_workstream_can_be_reopened_and_an_open_one_cannot() {
 }
 
 #[test]
+fn tickets_of_an_unreadable_workstream_are_named_and_still_block() {
+    let sandbox = Sandbox::studio();
+    let [waiting, inside] = ["Waiting", "Inside"].map(|title| sandbox.add(title).id);
+    let workstream = sandbox.add_workstream("Broken");
+    sandbox.succeed(&["ticket", "move", &inside, &workstream.id]);
+    sandbox.succeed(&["ticket", "block", &waiting, "--on", &inside]);
+    let path = sandbox.show(&inside)["path"].clone();
+    sandbox.write(&workstream.path, "no fields\n");
+
+    let listing = sandbox.json(&["ticket", "list"]);
+    assert_eq!(listing["tickets"].as_array().unwrap().len(), 1);
+    assert_eq!(listing["tickets"][0]["id"], waiting);
+    assert_eq!(listing["tickets"][0]["open_blockers"], json!([inside]));
+    let unreadable = listing["unreadable"].as_array().unwrap();
+    let ticket = unreadable.iter().find(|entry| entry["path"] == path);
+    let reason = ticket.unwrap()["reason"].as_str().unwrap();
+    assert!(reason.contains(&workstream.path), "{reason}");
+}
+
+#[test]
 fn an_unreadable_workstream_does_not_hide_other_tickets() {
     let sandbox = Sandbox::studio();
     let ticket = sandbox.add("Fine").id;

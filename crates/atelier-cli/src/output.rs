@@ -75,7 +75,7 @@ impl<'a> TicketJson<'a> {
     fn summary(stored: &'a StoredTicket) -> Self {
         Self {
             fields: &stored.ticket.fields,
-            workstream: stored.workstream.as_ref(),
+            workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
             path: &stored.path,
             body: None,
@@ -225,7 +225,7 @@ pub(crate) fn ticket_text(stored: &StoredTicket) -> io::Result<()> {
     if let Some(review) = fields.review {
         writeln!(out, "review:       {review}")?;
     }
-    if let Some(workstream) = &stored.workstream {
+    if let Some(workstream) = stored.ticket.home.workstream() {
         writeln!(out, "workstream:   {workstream}")?;
     }
     if !stored.open_blockers.is_empty() {

@@ -8,7 +8,7 @@ use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
 use crate::storage;
 use crate::storage::error::Unreadable;
-use crate::storage::place::{Home, Scope};
+use crate::storage::place::Scope;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 
@@ -16,7 +16,6 @@ use crate::studio::error::StudioError;
 pub struct StoredTicket {
     pub ticket: Ticket,
     pub path: PathBuf,
-    pub workstream: Option<workstream::Id>,
     pub open_blockers: BTreeSet<ticket::Id>,
 }
 
@@ -35,7 +34,8 @@ pub struct TicketFilter {
 
 impl TicketFilter {
     fn matches(&self, stored: &StoredTicket) -> bool {
-        let in_workstream = self.workstream.is_none() || self.workstream == stored.workstream;
+        let in_workstream = self.workstream.is_none()
+            || self.workstream.as_ref() == stored.ticket.home.workstream();
         in_workstream
             && self
                 .text
@@ -61,7 +61,7 @@ impl Studio {
             kind: Kind::Created,
         };
         change.record(id.clone(), created);
-        change.save_ticket(Ticket::draft(id.clone(), created_at, args), Home::Inbox);
+        change.save_ticket(Ticket::draft(id.clone(), created_at, args));
         change.commit(&message)?;
         self.ticket(&id)
     }
@@ -84,20 +84,18 @@ impl Studio {
         edit: impl FnOnce(&mut Ticket) -> Result<(), StudioError>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let mut change = self.storage.begin()?;
-        let storage::ticket::Stored {
-            mut ticket, home, ..
-        } = change.ticket(id)?;
-        let before = ticket.fields.clone();
+        let mut ticket = change.ticket(id)?.ticket;
+        let before = ticket.clone();
         edit(&mut ticket)?;
-        if ticket.fields == before {
+        if ticket == before {
             return Ok((self.ticket(id)?, Edited::Unchanged));
         }
         let status = ticket.fields.status;
-        if status != before.status {
-            let event = Event::status_changed(now()?, before.status, status);
+        if status != before.fields.status {
+            let event = Event::status_changed(now()?, before.fields.status, status);
             change.record(id.clone(), event);
         }
-        change.save_ticket(ticket, home);
+        change.save_ticket(ticket);
         change.commit(message)?;
         Ok((self.ticket(id)?, Edited::Changed))
     }
@@ -115,7 +113,6 @@ impl Studio {
             }
         }
         Ok(StoredTicket {
-            workstream: stored.home.workstream().cloned(),
             ticket: stored.ticket,
             path: stored.path,
             open_blockers,
@@ -144,7 +141,6 @@ impl Studio {
             .into_iter()
             .zip(blockers)
             .map(|(stored, open_blockers)| StoredTicket {
-                workstream: stored.home.workstream().cloned(),
                 ticket: stored.ticket,
                 path: stored.path,
                 open_blockers,

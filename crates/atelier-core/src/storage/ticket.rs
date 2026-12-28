@@ -2,19 +2,18 @@ use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::domain::ticket::{Fields, Id, Ticket};
+use crate::domain::ticket::{Fields, Home, Id, Ticket};
 use crate::domain::workstream;
-use crate::storage::Storage;
-use crate::storage::document::Document;
+use crate::storage::document::{Document, Malformed};
 use crate::storage::error::{Error, Unreadable};
-use crate::storage::place::{Home, Scope, is_archived, may_name, workstream_folder_name};
+use crate::storage::place::{Scope, WORKSTREAMS, is_archived, may_name, workstream_folder_name};
+use crate::storage::{Storage, workstream as workstream_files};
 
 pub(crate) const FILE: &str = "ticket.md";
 
 #[derive(Debug)]
 pub struct Stored {
     pub ticket: Ticket,
-    pub home: Home,
     pub path: PathBuf,
 }
 
@@ -76,7 +75,9 @@ impl Storage {
                 continue;
             }
             match self.read_ticket(&folder)? {
-                Some(Ok(ticket)) if ticket.fields.id == *id => matching.push((folder, ticket)),
+                Some(Ok(document)) if document.fields.id == *id => {
+                    matching.push((folder, document))
+                }
                 Some(Err(error)) => unreadable = Some(error),
                 Some(Ok(_)) | None => {}
             }
@@ -90,7 +91,7 @@ impl Storage {
                     .collect(),
             });
         }
-        let Some((folder, ticket)) = matching.pop() else {
+        let Some((folder, Document { fields, body })) = matching.pop() else {
             return Err(match unreadable {
                 Some(error) => error.into(),
                 None => Error::UnknownTicket(id.clone()),
@@ -102,8 +103,7 @@ impl Storage {
         };
         Ok(Stored {
             path: folder.join(FILE),
-            ticket,
-            home,
+            ticket: Ticket { fields, home, body },
         })
     }
 
@@ -111,30 +111,45 @@ impl Storage {
         let mut listing = Listing::default();
         let mut workstreams = HashMap::<OsString, workstream::Id>::new();
         for folder in self.workstream_folders(scope)? {
-            match (self.read_workstream(&folder)?, folder.file_name()) {
-                (Some(Ok(workstream)), Some(name)) => {
+            let Some(name) = folder.file_name() else {
+                continue;
+            };
+            match self.read_workstream(&folder)? {
+                Some(Ok(workstream)) => {
                     workstreams.insert(name.to_owned(), workstream.fields.id);
                 }
-                (Some(Err(error)), _) => listing.unreadable.push(error),
-                (Some(Ok(_)), None) | (None, _) => {}
-            }
-        }
-        for folder in self.ticket_folders(scope)? {
-            match self.read_ticket(&folder)? {
-                Some(Ok(ticket)) => listing.tickets.push(Stored {
-                    ticket,
-                    home: match workstream_folder_name(&folder) {
-                        None => Home::Inbox,
-                        Some(name) => workstreams
-                            .get(name)
-                            .cloned()
-                            .map_or(Home::UnreadableWorkstream, Home::Workstream),
-                    },
-                    path: folder.join(FILE),
-                }),
                 Some(Err(error)) => listing.unreadable.push(error),
                 None => {}
             }
+        }
+        for folder in self.ticket_folders(scope)? {
+            let path = folder.join(FILE);
+            let Document { fields, body } = match self.read_ticket(&folder)? {
+                Some(Ok(document)) => document,
+                Some(Err(error)) => {
+                    listing.unreadable.push(error);
+                    continue;
+                }
+                None => continue,
+            };
+            let home = match workstream_folder_name(&folder) {
+                None => Home::Inbox,
+                Some(name) => match workstreams.get(name) {
+                    Some(id) => Home::Workstream(id.clone()),
+                    None => {
+                        let file = Path::new(WORKSTREAMS)
+                            .join(name)
+                            .join(workstream_files::FILE);
+                        listing.unreadable.push(Unreadable {
+                            path,
+                            reason: Malformed::UnknownWorkstream(file),
+                        });
+                        continue;
+                    }
+                },
+            };
+            let ticket = Ticket { fields, home, body };
+            listing.tickets.push(Stored { ticket, path });
         }
         Ok(listing)
     }
@@ -166,9 +181,8 @@ impl Storage {
     pub(crate) fn read_ticket(
         &self,
         folder: &Path,
-    ) -> Result<Option<Result<Ticket, Unreadable>>, Error> {
+    ) -> Result<Option<Result<Document<Fields>, Unreadable>>, Error> {
         let matches = |fields: &Fields| may_name(fields.id.as_str(), folder);
-        let document = self.read_document(&folder.join(FILE), matches)?;
-        Ok(document.map(|read| read.map(|Document { fields, body }| Ticket { fields, body })))
+        self.read_document(&folder.join(FILE), matches)
     }
 }
