@@ -1,12 +1,9 @@
-use crate::support::atelier;
+use crate::support::Sandbox;
 
 #[test]
 fn version_names_the_command_and_its_version() {
-    let output = atelier(&["--version"]);
-
-    assert!(output.status.success());
     assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
+        Sandbox::empty().succeed(&["--version"]),
         format!("atelier {}\n", env!("CARGO_PKG_VERSION"))
     );
 }

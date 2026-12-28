@@ -3,5 +3,12 @@ name = "atelier-core"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+getrandom.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true
+
 [lints]
 workspace = true

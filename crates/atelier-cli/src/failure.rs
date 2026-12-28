@@ -1,0 +1,30 @@
+use std::io;
+
+use atelier_core::studio::error::StudioError;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub(crate) enum Failure {
+    #[error("{0}{hint}", hint = hint(.0))]
+    Studio(#[from] StudioError),
+    #[error("could not find the current directory: {0}")]
+    CurrentDirectory(io::Error),
+    #[error("could not read the body from stdin: {0}")]
+    Body(io::Error),
+    #[error("could not write the output: {0}")]
+    Output(#[from] io::Error),
+}
+
+impl Failure {
+    pub(crate) fn reader_left(&self) -> bool {
+        matches!(self, Self::Output(error) if error.kind() == io::ErrorKind::BrokenPipe)
+    }
+}
+
+fn hint(error: &StudioError) -> &'static str {
+    match error {
+        StudioError::NotAStudio(_) => "; create one with `atelier studio init`",
+        StudioError::OutsideAStudio(_) => "; name one with --studio or ATELIER_STUDIO",
+        _ => "",
+    }
+}
