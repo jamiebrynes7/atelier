@@ -1,0 +1,23 @@
+id: underscore-name-one-word
+language: rust
+severity: error
+message: an underscore-prefixed name must be a single word
+note: 'A long _name is a comment in disguise. Ignore a Result with .ok(), keep a guard as _guard, hold subscriptions in one _subscriptions field, or drop the binding. See docs/code-style.md.'
+rule:
+  any:
+    - kind: identifier
+      regex: ^_[a-z0-9]+_[a-z0-9_]+$
+      inside:
+        kind: let_declaration
+        field: pattern
+        stopBy: end
+    - kind: identifier
+      regex: ^_[a-z0-9]+_[a-z0-9_]+$
+      inside:
+        kind: parameter
+        field: pattern
+    - kind: field_identifier
+      regex: ^_[a-z0-9]+_[a-z0-9_]+$
+      inside:
+        kind: field_declaration
+        field: name

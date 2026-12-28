@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flake:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Load nimbus read token
+        id: op
+        continue-on-error: true
+        uses: 1password/load-secrets-action@v5
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          NIMBUS_READ_TOKEN: op://dev-atelier/nimbus-gha-atelier/credential
+
+      - name: Write nimbus netrc
+        env:
+          NIMBUS_READ_TOKEN: ${{ steps.op.outputs.NIMBUS_READ_TOKEN }}
+        run: |
+          umask 077
+          : > "$RUNNER_TEMP/nimbus.netrc"
+          if [ -n "$NIMBUS_READ_TOKEN" ]; then
+            printf 'machine nimbus.jb7.sh login gha-atelier password %s\n' "$NIMBUS_READ_TOKEN" \
+              > "$RUNNER_TEMP/nimbus.netrc"
+          fi
+
+      - name: Allow the Linux build sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            max-jobs = auto
+            always-allow-substitutes = true
+            netrc-file = ${{ runner.temp }}/nimbus.netrc
+            extra-substituters = https://nimbus.jb7.sh/cache
+            extra-trusted-public-keys = nimbus.jb7.sh-1:xC0SywnAo21b9XFPpFuiM5ht1Pllne791lwdeZJkJjY=
+
+      - uses: Mic92/niks3-action@01820a2b97ac01531ad9fb859db94af63ffcbd83
+        with:
+          server-url: https://nimbus.jb7.sh
+          skip-push: ${{ github.ref != 'refs/heads/master' }}
+
+      - run: nix flake check --print-build-logs
+
+  flake-check:
+    needs: flake
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[[ "${{ needs.flake.result }}" == "success" ]]'
