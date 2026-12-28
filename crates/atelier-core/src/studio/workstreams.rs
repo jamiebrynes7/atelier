@@ -2,7 +2,7 @@ use crate::domain::title::Title;
 use crate::domain::workstream::{self, Workstream};
 use crate::domain::{ticket, workstream::Closing};
 use crate::storage::error::Unreadable;
-use crate::storage::place::Scope;
+use crate::storage::place::{Scope, Shelf};
 use crate::storage::workstream::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
@@ -18,6 +18,7 @@ pub struct WorkstreamListing {
 pub struct ListedWorkstream {
     pub stored: Stored,
     pub open_tickets: Vec<ticket::Id>,
+    pub awaits_confirmation: bool,
 }
 
 impl Studio {
@@ -106,18 +107,21 @@ impl Studio {
         };
         let listing = self.storage.workstreams(scope)?;
         let tickets = self.tickets(&TicketFilter::default())?.tickets;
-        let mut workstreams: Vec<_> = listing
-            .workstreams
-            .into_iter()
-            .map(|stored| ListedWorkstream {
+        let mut workstreams = Vec::new();
+        for stored in listing.workstreams {
+            let Workstream { id, fields, .. } = &stored.workstream;
+            workstreams.push(ListedWorkstream {
                 open_tickets: tickets
                     .iter()
-                    .filter(|ticket| ticket.ticket.home.workstream() == Some(&stored.workstream.id))
+                    .filter(|ticket| ticket.ticket.home.workstream() == Some(id))
                     .map(|ticket| ticket.ticket.id.clone())
                     .collect(),
+                awaits_confirmation: !fields.status.is_closed()
+                    && !self.storage.has_tickets(Shelf::Open, id)?
+                    && self.storage.has_tickets(Shelf::Archive, id)?,
                 stored,
-            })
-            .collect();
+            });
+        }
         workstreams.sort_by(|a, b| {
             let (a, b) = (&a.stored.workstream, &b.stored.workstream);
             (a.fields.created_at, &a.id).cmp(&(b.fields.created_at, &b.id))

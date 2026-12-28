@@ -3,7 +3,7 @@ use std::thread;
 
 use crate::checkout::{Checkout, Refreshed, Root};
 use crate::domain::host;
-use crate::domain::repository::{Branch, MergePolicy, Name, Repository, Settings};
+use crate::domain::repository::{Branch, MergeMethod, MergePolicy, Name, Repository, Settings};
 use crate::domain::worker;
 use crate::storage::error::Unreadable;
 use crate::storage::repository::{Listing, Stored};
@@ -16,6 +16,7 @@ pub struct AddArgs {
     pub name: Option<Name>,
     pub base_branch: Option<Branch>,
     pub merge_policy: MergePolicy,
+    pub merge_method: MergeMethod,
 }
 
 #[derive(Debug)]
@@ -71,6 +72,7 @@ impl Studio {
                 remote,
                 base_branch,
                 merge_policy: args.merge_policy,
+                merge_method: args.merge_method,
                 worker: worker::Settings::default(),
             },
         });

@@ -1,3 +1,5 @@
+use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -5,6 +7,7 @@ use std::process::{Command, Output, Stdio};
 use serde_json::Value;
 use tempfile::TempDir;
 
+use crate::github::GitHub;
 use crate::paseo::Paseo;
 
 pub const HOST: &str = "hosts/local/config.toml";
@@ -14,6 +17,7 @@ pub struct Sandbox {
     directory: TempDir,
     outside: TempDir,
     pub paseo: Paseo,
+    pub github: GitHub,
 }
 
 impl Sandbox {
@@ -22,6 +26,7 @@ impl Sandbox {
             directory: tempfile::tempdir().unwrap(),
             outside: tempfile::tempdir().unwrap(),
             paseo: Paseo::install(),
+            github: GitHub::install(),
         }
     }
 
@@ -54,11 +59,11 @@ impl Sandbox {
             .stdin(Stdio::null())
             .env_remove("ATELIER_STUDIO")
             .env_remove("PASEO_AGENT_ID")
-            .env("PATH", self.paseo.search_path())
+            .env("PATH", self.search_path())
             .env("HOME", self.outside.path())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
+            .env("GIT_CEILING_DIRECTORIES", env::temp_dir())
             .env("GIT_CONFIG_COUNT", "1")
             .env(
                 "GIT_CONFIG_KEY_0",
@@ -72,6 +77,16 @@ impl Sandbox {
                 ("GIT_COMMITTER_EMAIL", "test@example.com"),
             ]);
         command
+    }
+
+    fn search_path(&self) -> OsString {
+        let paseo = self.paseo.search_path();
+        env::join_paths(
+            [self.github.programs()]
+                .into_iter()
+                .chain(env::split_paths(&paseo)),
+        )
+        .unwrap()
     }
 
     pub fn atelier(&self, args: &[&str]) -> Command {

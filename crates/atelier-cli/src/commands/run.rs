@@ -4,6 +4,7 @@ use std::path::Path;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::worker::{Model, PermissionMode};
 use atelier_core::domain::{repository, run, ticket};
+use atelier_core::studio::cleanup::UnreadableRecord;
 use atelier_core::studio::reports::UnreadableRun;
 use atelier_core::studio::runs;
 use clap::{Args, Subcommand};
@@ -29,16 +30,23 @@ enum RunCommand {
     Start(StartArgs),
     #[command(
         about = "Save the latest report from a worker's chat with its run",
-        long_about = "Save the latest report from a worker's chat with its run, and record it in the ticket's history. It frees the worker's slot. A probe ends with it, and so does a change that reported rejected or failed. A report that is incomplete is not saved, and every problem is named; the worker isn't told."
+        long_about = "Save the latest report from a worker's chat with its run, and record it in the ticket's history. It frees the worker's slot. A probe ends with it, and so does a change that reported rejected or failed; the worker and its workspace are then archived, as by `atelier run clean`. A report that is incomplete is not saved, and every problem is named; the worker isn't told."
     )]
     Collect { run: run::Id },
-    #[command(about = "Show a run, its report and what its worker is waiting for")]
+    #[command(
+        about = "Show a run, its report, its PR on GitHub and what its worker is waiting for"
+    )]
     Show { run: run::Id },
     #[command(
         about = "List what workers are waiting for the user to do",
         long_about = "List what workers are waiting for the user to do, longest waiting first, for every run that has not ended and has no saved report. If a worker's chat can't be read, the others are still listed, and the command fails."
     )]
     Requests,
+    #[command(
+        about = "Archive the workers of runs that have ended, with their workspaces",
+        long_about = "Archive the workers of runs that have ended, with their workspaces. That is done when a run ends, but a worker is kept while its turn hasn't ended, or if its worktree has uncommitted changes or a commit that is not on GitHub. This tries those again. The command fails if it had to keep any, with the reasons."
+    )]
+    Clean,
 }
 
 #[derive(Args)]
@@ -120,6 +128,19 @@ impl RunArgs {
                 }
                 if !requests.unreadable.is_empty() {
                     return Err(Failure::UnreadableRuns);
+                }
+            }
+            RunCommand::Clean => {
+                let cleaning = studio.clean_runs()?;
+                match json {
+                    true => output::merging::cleaning_json(&cleaning)?,
+                    false => output::merging::cleaning_text(&cleaning)?,
+                }
+                for UnreadableRecord { run, reason } in &cleaning.unreadable {
+                    eprintln!("atelier: {run}: {reason}");
+                }
+                if !cleaning.is_complete() {
+                    return Err(Failure::NotCleaned);
                 }
             }
         }

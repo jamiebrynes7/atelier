@@ -1,4 +1,6 @@
 use std::ops::ControlFlow;
+use std::panic::resume_unwind;
+use std::thread;
 
 use jiff::Timestamp;
 
@@ -7,12 +9,15 @@ use crate::domain::report::{Findings, Report};
 use crate::domain::request::Request;
 use crate::domain::run::{self, End};
 use crate::domain::{agent, worker};
+use crate::github::pull_request::PullRequest;
 use crate::paseo::chat::Chat;
 use crate::paseo::inspect::Inspected;
-use crate::paseo::{self, PATIENCE, chat};
+use crate::paseo::{PATIENCE, chat};
+use crate::program;
 use crate::storage::error::Unreadable;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
+use crate::studio::cleanup::{Kept, clean_run};
 use crate::studio::error::StudioError;
 use crate::studio::tickets::Edited;
 
@@ -22,6 +27,7 @@ pub struct Collected {
     pub report: Report,
     pub ignored: Vec<String>,
     pub edited: Edited,
+    pub kept: Option<Kept>,
 }
 
 impl Collected {
@@ -31,6 +37,7 @@ impl Collected {
             report,
             ignored: Vec::new(),
             edited: Edited::Unchanged,
+            kept: None,
         }
     }
 }
@@ -63,6 +70,7 @@ pub struct Shown {
     pub stored: Stored,
     pub report: Option<Report>,
     pub request: Result<Option<Request>, chat::Error>,
+    pub pull_request: Result<Option<PullRequest>, StudioError>,
 }
 
 #[derive(Debug, Default)]
@@ -94,6 +102,12 @@ pub enum Reason {
 
 impl Studio {
     pub fn collect_report(&self, id: &run::Id) -> Result<Collected, StudioError> {
+        let mut collected = self.save_latest_report(id)?;
+        collected.kept = clean_run(&collected.stored);
+        Ok(collected)
+    }
+
+    fn save_latest_report(&self, id: &run::Id) -> Result<Collected, StudioError> {
         let stored = match self.report_so_far(id)? {
             SoFar::Final(collected) => return Ok(collected),
             SoFar::Open { stored, .. } => stored,
@@ -182,20 +196,35 @@ impl Studio {
             report,
             ignored,
             edited: Edited::Changed,
+            kept: None,
         })
     }
 
     pub fn show_run(&self, id: &run::Id) -> Result<Shown, StudioError> {
         let stored = self.storage.run(id)?;
         let report = self.storage.report(&stored)?;
-        let request = match &stored.run.worker {
+        let ask_worker = || match &stored.run.worker {
             Some(worker) => Chat::of(&worker.agent).and_then(|chat| chat.open_request()),
             None => Ok(None),
         };
+        let ask_github = || match report.as_ref().and_then(Report::pull_request) {
+            Some(address) => {
+                let target = self.target(&stored.run.repository, address)?;
+                Ok(Some(PullRequest::look_up(&target)?))
+            }
+            None => Ok(None),
+        };
+        let (request, pull_request) = thread::scope(|scope| {
+            let asked = scope.spawn(ask_worker);
+            let pull_request = ask_github();
+            let request = asked.join().unwrap_or_else(|panic| resume_unwind(panic));
+            (request, pull_request)
+        });
         Ok(Shown {
             stored,
             report,
             request,
+            pull_request,
         })
     }
 
@@ -214,7 +243,7 @@ impl Studio {
                 }),
             }
         }
-        let asked = paseo::ask_each(active, |(run, agent)| {
+        let asked = program::ask_each(active, |(run, agent)| {
             let request = Chat::of(&agent).and_then(|chat| chat.open_request());
             (run, agent, request)
         });

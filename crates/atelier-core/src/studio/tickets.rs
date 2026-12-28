@@ -8,6 +8,7 @@ use crate::domain::history::{Event, Holder, Kind};
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
 use crate::storage;
+use crate::storage::change::Change;
 use crate::storage::error::Unreadable;
 use crate::storage::place::Scope;
 use crate::studio::Studio;
@@ -90,30 +91,10 @@ impl Studio {
         let mut ticket = change.ticket(id)?.ticket;
         let before = ticket.clone();
         edit(&mut ticket)?;
-        if ticket.fields.status.is_closed() {
-            ticket.fields.lease = None;
-        }
         if ticket == before {
             return Ok((self.ticket(id)?, Edited::Unchanged));
         }
-        let status = ticket.fields.status;
-        if status != before.fields.status {
-            let event = Event::status_changed(now()?, before.fields.status, status);
-            change.record(id.clone(), event);
-        }
-        let lease = &ticket.fields.lease;
-        if *lease != before.fields.lease {
-            let time = now()?;
-            let holder = |thread: &agent::Id| Holder {
-                thread: thread.clone(),
-            };
-            let released = before.fields.lease.as_ref().map(holder).map(Kind::Released);
-            let leased = lease.as_ref().map(holder).map(Kind::Leased);
-            for kind in released.into_iter().chain(leased) {
-                change.record(id.clone(), Event { time, kind });
-            }
-        }
-        change.save_ticket(ticket);
+        save_edited(&mut change, &before, ticket)?;
         change.commit(message)?;
         Ok((self.ticket(id)?, Edited::Changed))
     }
@@ -176,6 +157,36 @@ impl Studio {
             unreadable: listing.unreadable,
         })
     }
+}
+
+pub(crate) fn save_edited(
+    change: &mut Change<'_>,
+    before: &Ticket,
+    mut ticket: Ticket,
+) -> Result<(), StudioError> {
+    let id = ticket.id.clone();
+    let status = ticket.fields.status;
+    if status.is_closed() {
+        ticket.fields.lease = None;
+    }
+    if status != before.fields.status {
+        let event = Event::status_changed(now()?, before.fields.status, status);
+        change.record(id.clone(), event);
+    }
+    let lease = &ticket.fields.lease;
+    if *lease != before.fields.lease {
+        let time = now()?;
+        let holder = |thread: &agent::Id| Holder {
+            thread: thread.clone(),
+        };
+        let released = before.fields.lease.as_ref().map(holder).map(Kind::Released);
+        let leased = lease.as_ref().map(holder).map(Kind::Leased);
+        for kind in released.into_iter().chain(leased) {
+            change.record(id.clone(), Event { time, kind });
+        }
+    }
+    change.save_ticket(ticket);
+    Ok(())
 }
 
 fn relevant_blockers(ticket: &Ticket) -> impl Iterator<Item = &ticket::Id> {

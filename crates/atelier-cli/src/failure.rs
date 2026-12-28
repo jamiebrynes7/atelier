@@ -28,6 +28,8 @@ pub(crate) enum Failure {
     NotRefreshed,
     #[error("not every run could be read, so a request may be missing")]
     UnreadableRuns,
+    #[error("not every worker of a run that has ended could be archived")]
+    NotCleaned,
     #[error("could not write the output: {0}")]
     Output(#[from] io::Error),
 }
@@ -47,6 +49,7 @@ fn hint(error: &StudioError) -> &'static str {
         StudioError::NoProvider(_) => {
             "; set `provider` under [worker] in the repository's config.toml or the studio's atelier.toml, and commit it"
         }
+        StudioError::ApprovalNeeded(_) => "; once they agreed, merge again with --approved",
         _ => "",
     }
 }

@@ -6,6 +6,7 @@ use atelier_core::domain::ticket;
 use atelier_core::domain::title::Title;
 use atelier_core::domain::workstream;
 use atelier_core::studio::leases::Leases;
+use atelier_core::studio::merging::Approval;
 use atelier_core::studio::tickets::{Edited, StoredTicket, TicketFilter};
 use clap::{Args, Subcommand};
 
@@ -72,6 +73,31 @@ enum TicketCommand {
     Claim { id: ticket::Id },
     #[command(about = "End the calling thread's lease on a ticket")]
     Release { id: ticket::Id },
+    #[command(
+        about = "Accept what a ticket's runs delivered, after checking it",
+        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. A ticket without a PR to merge is done with this. Only the thread that holds the ticket can accept it."
+    )]
+    Accept {
+        id: ticket::Id,
+        #[arg(
+            long,
+            value_name = "COMMIT",
+            help = "The full hash of the commit that was checked; repeat for each PR"
+        )]
+        checked: Vec<repository::Commit>,
+    },
+    #[command(
+        about = "Merge the PRs of an accepted ticket, and close it",
+        long_about = "Merge the PRs of an accepted ticket, as the settings of their repositories say, and close the ticket once all have merged. Only the accepted commits are merged. PRs that were merged on GitHub are recorded, so this can be run again at any time. The workers are archived as by `atelier run clean`. Only the thread that holds the ticket can merge it."
+    )]
+    Merge {
+        id: ticket::Id,
+        #[arg(
+            long,
+            help = "The user agreed to the merge, which the merge policy `ask` requires"
+        )]
+        approved: bool,
+    },
     #[command(about = "Close a ticket that will not be done, and archive it")]
     Scrap { id: ticket::Id },
     #[command(about = "Return a closed ticket to draft, and reopen its workstream if needed")]
@@ -261,6 +287,32 @@ impl TicketArgs {
                 let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
                 let stored = studio.release_ticket(&id, &thread)?;
                 report(json, &stored, &format!("released {id}"))
+            }
+            TicketCommand::Accept { id, checked } => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let accepted = studio.accept_ticket(&id, &thread, &checked)?;
+                output::merging::unmet(&accepted.unmet);
+                match json {
+                    true => output::ticket_json(&accepted.stored, &Leases::held_by(thread))?,
+                    false => output::merging::accepted_text(&accepted)?,
+                }
+                Ok(())
+            }
+            TicketCommand::Merge { id, approved } => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let approval = match approved {
+                    true => Approval::Given,
+                    false => Approval::NotGiven,
+                };
+                let merged = studio.merge_ticket(&id, &thread, approval)?;
+                match json {
+                    true => output::merging::merged_json(&merged)?,
+                    false => output::merging::merged_text(&merged)?,
+                }
+                match merged.refusal {
+                    Some(refusal) => Err(refusal.into()),
+                    None => Ok(()),
+                }
             }
             TicketCommand::Scrap { id } => {
                 let stored = studio.scrap_ticket(&id, calling_thread()?.as_ref())?;

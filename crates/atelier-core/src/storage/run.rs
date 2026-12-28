@@ -77,6 +77,20 @@ impl Storage {
         Ok(last.map_or(Number::FIRST, Number::next))
     }
 
+    pub(crate) fn runs_of(&self, ticket: &ticket::Id) -> Result<Vec<Stored>, Error> {
+        let folder = self.ticket(ticket)?.folder().to_path_buf();
+        let mut runs = Vec::new();
+        for Entry { id, run, .. } in self.runs_in(ticket, &folder)? {
+            runs.push(Stored {
+                folder: folder_in(&folder, id.number),
+                run: run?,
+                id,
+            });
+        }
+        runs.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(runs)
+    }
+
     pub(crate) fn runs(&self) -> Result<Vec<Entry>, Error> {
         let mut runs = Vec::new();
         for &shelf in Scope::Everywhere.shelves() {
@@ -122,7 +136,7 @@ impl Storage {
 
     pub(crate) fn run_folder(&self, id: &Id) -> Result<PathBuf, Error> {
         let ticket = self.ticket(&id.ticket)?;
-        Ok(ticket.folder().join(RUNS).join(id.number.to_string()))
+        Ok(folder_in(ticket.folder(), id.number))
     }
 
     fn read_run(&self, folder: &Path) -> Result<Option<Result<Run, Unreadable>>, Error> {
@@ -138,6 +152,10 @@ impl Storage {
             }
         })))
     }
+}
+
+pub(crate) fn folder_in(ticket: &Path, number: Number) -> PathBuf {
+    ticket.join(RUNS).join(number.to_string())
 }
 
 pub(crate) fn render(record: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {

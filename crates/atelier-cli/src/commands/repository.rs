@@ -1,6 +1,6 @@
 use std::path::{self, PathBuf};
 
-use atelier_core::domain::repository::{Branch, MergePolicy, Name};
+use atelier_core::domain::repository::{Branch, MergeMethod, MergePolicy, Name};
 use atelier_core::studio::repositories;
 use clap::{Args, Subcommand};
 
@@ -62,6 +62,13 @@ struct AddArgs {
         help = "What happens to an accepted PR: auto merges it, ask asks the user"
     )]
     merge: MergePolicy,
+    #[arg(
+        long,
+        value_name = "METHOD",
+        default_value_t,
+        help = "How GitHub merges a PR: squash, rebase or merge, which makes a merge commit"
+    )]
+    merge_method: MergeMethod,
 }
 
 impl RepositoryArgs {
@@ -75,6 +82,7 @@ impl RepositoryArgs {
                     name: args.name,
                     base_branch: args.base,
                     merge_policy: args.merge,
+                    merge_method: args.merge_method,
                 })?;
                 let worker = studio.worker_settings(&stored.repository)?;
                 let root = studio.checkout_root()?;

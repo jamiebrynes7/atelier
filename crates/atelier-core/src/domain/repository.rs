@@ -20,6 +20,8 @@ pub struct Settings {
     pub remote: Remote,
     pub base_branch: Branch,
     pub merge_policy: MergePolicy,
+    #[serde(default)]
+    pub merge_method: MergeMethod,
     #[serde(default, skip_serializing_if = "worker::Settings::is_empty")]
     pub worker: worker::Settings,
 }
@@ -408,6 +410,56 @@ pub enum InvalidMergePolicy {
     #[error("the merge policy `watch` is not supported yet; use `auto` or `ask`")]
     Watch,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum MergeMethod {
+    Squash,
+    #[default]
+    Rebase,
+    Merge,
+}
+
+impl FromStr for MergeMethod {
+    type Err = InvalidMergeMethod;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "squash" => Ok(Self::Squash),
+            "rebase" => Ok(Self::Rebase),
+            "merge" => Ok(Self::Merge),
+            _ => Err(InvalidMergeMethod),
+        }
+    }
+}
+
+impl TryFrom<String> for MergeMethod {
+    type Error = InvalidMergeMethod;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<MergeMethod> for String {
+    fn from(method: MergeMethod) -> Self {
+        method.to_string()
+    }
+}
+
+impl Display for MergeMethod {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Squash => "squash",
+            Self::Rebase => "rebase",
+            Self::Merge => "merge",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a merge method is `squash`, `rebase` or `merge`")]
+pub struct InvalidMergeMethod;
 
 #[cfg(test)]
 mod tests {

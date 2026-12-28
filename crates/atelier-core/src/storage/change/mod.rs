@@ -37,6 +37,12 @@ struct SavedRun {
     new_brief: Option<String>,
 }
 
+#[derive(Debug)]
+struct RunPlace {
+    current: PathBuf,
+    target: PathBuf,
+}
+
 impl Storage {
     pub fn begin(&self) -> Result<Change<'_>, Error> {
         let path = self.git.common_directory()?.join(LOCK);
@@ -79,6 +85,7 @@ impl Change<'_> {
     }
 
     pub fn save_ticket(&mut self, ticket: Ticket) {
+        self.tickets.retain(|saved| saved.id != ticket.id);
         self.tickets.push(ticket);
     }
 
@@ -127,8 +134,11 @@ impl Change<'_> {
 
     pub fn commit(&mut self, message: &str) -> Result<(), Error> {
         let mut files = Vec::new();
+        let mut moved = BTreeMap::new();
         for ticket in std::mem::take(&mut self.tickets) {
-            files.extend(self.ticket_files(&ticket)?);
+            let target = Shelf::of(&ticket).ticket(&ticket.home, &ticket.id);
+            files.extend(self.ticket_files(&ticket, &target)?);
+            moved.insert(ticket.id, target);
         }
         for workstream in std::mem::take(&mut self.workstreams) {
             files.extend(self.workstream_files(&workstream)?);
@@ -137,16 +147,15 @@ impl Change<'_> {
             files.extend(self.storage.new_repository_files(&repository)?);
         }
         for saved in std::mem::take(&mut self.runs) {
-            files.extend(self.run_files(saved)?);
+            let place = self.run_place(&saved.id, &moved)?;
+            files.extend(self.run_files(saved, &place)?);
         }
         for (id, report) in std::mem::take(&mut self.reports) {
-            let path = self
-                .storage
-                .run_folder(&id)?
-                .join(storage::run::REPORT_FILE);
-            self.replaced.push(path.clone());
+            let place = self.run_place(&id, &moved)?;
+            self.replaced
+                .push(place.current.join(storage::run::REPORT_FILE));
             files.push(FileChange::Write {
-                path,
+                path: place.target.join(storage::run::REPORT_FILE),
                 content: storage::run::render(&report)?,
             });
         }
@@ -162,23 +171,19 @@ impl Change<'_> {
         self.storage.commit_files(&files, message)
     }
 
-    fn ticket_files(&mut self, ticket: &Ticket) -> Result<Vec<FileChange>, Error> {
+    fn ticket_files(&mut self, ticket: &Ticket, target: &Path) -> Result<Vec<FileChange>, Error> {
         let Ticket {
-            id,
-            home,
-            fields,
-            body,
+            id, fields, body, ..
         } = ticket;
-        let target = Shelf::for_closed(fields.status.is_closed()).ticket(home, id);
         let current = match self.storage.ticket(id) {
             Ok(stored) => stored.folder().to_path_buf(),
-            Err(Error::UnknownTicket(_)) => target.clone(),
+            Err(Error::UnknownTicket(_)) => target.to_path_buf(),
             Err(error) => return Err(error),
         };
-        let mut files = self.moves(&current, &target, |_| true)?;
-        files.push(self.written(&current, &target, storage::ticket::FILE, fields, body)?);
+        let mut files = self.moves(&current, target, |_| true)?;
+        files.push(self.written(&current, target, storage::ticket::FILE, fields, body)?);
         if let Some(events) = self.events.remove(id) {
-            files.push(self.appended_history(&current, &target, &events)?);
+            files.push(self.appended_history(&current, target, &events)?);
         }
         Ok(files)
     }
@@ -198,22 +203,34 @@ impl Change<'_> {
         Ok(files)
     }
 
-    fn run_files(&mut self, saved: SavedRun) -> Result<Vec<FileChange>, Error> {
-        let folder = self.storage.run_folder(&saved.id)?;
-        let path = folder.join(storage::run::FILE);
+    fn run_place(
+        &self,
+        id: &run::Id,
+        moved: &BTreeMap<ticket::Id, PathBuf>,
+    ) -> Result<RunPlace, Error> {
+        let current = self.storage.run_folder(id)?;
+        let target = match moved.get(&id.ticket) {
+            Some(ticket) => storage::run::folder_in(ticket, id.number),
+            None => current.clone(),
+        };
+        Ok(RunPlace { current, target })
+    }
+
+    fn run_files(&mut self, saved: SavedRun, place: &RunPlace) -> Result<Vec<FileChange>, Error> {
+        let RunPlace { current, target } = place;
         let mut files = Vec::new();
         match saved.new_brief {
-            Some(_) if self.storage.root().join(&folder).exists() => {
-                return Err(Error::AlreadyExists(folder));
+            Some(_) if self.storage.root().join(current).exists() => {
+                return Err(Error::AlreadyExists(current.clone()));
             }
             Some(brief) => files.push(FileChange::Write {
-                path: folder.join(storage::run::BRIEF_FILE),
+                path: target.join(storage::run::BRIEF_FILE),
                 content: brief.into_bytes(),
             }),
-            None => self.replaced.push(path.clone()),
+            None => self.replaced.push(current.join(storage::run::FILE)),
         }
         files.push(FileChange::Write {
-            path,
+            path: target.join(storage::run::FILE),
             content: storage::run::render(&saved.run)?,
         });
         Ok(files)

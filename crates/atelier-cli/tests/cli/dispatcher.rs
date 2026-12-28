@@ -54,10 +54,18 @@ impl<'a> Dispatcher<'a> {
     }
 
     pub fn args<'b>(&'b self, kind: &'b str, options: &[&'b str]) -> Vec<&'b str> {
+        [self.args_in("site", kind), options.to_vec()].concat()
+    }
+
+    fn args_in<'b>(&'b self, repository: &'b str, kind: &'b str) -> Vec<&'b str> {
         let mut args = vec!["run", "start", &self.ticket, "--kind", kind];
-        args.extend(["--repo", "site", "--context", "context.md"]);
-        args.extend(options);
+        args.extend(["--repo", repository, "--context", "context.md"]);
         args
+    }
+
+    pub fn start_in(&self, repository: &str, kind: &str) -> Value {
+        let args = [self.args_in(repository, kind), vec!["--json"]].concat();
+        serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
     }
 
     pub fn start(&self, kind: &str, options: &[&str]) -> Value {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use crate::domain::id;
-use crate::domain::ticket::{self, Home};
+use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::workstream;
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error};
@@ -28,6 +28,10 @@ impl Shelf {
             true => Self::Archive,
             false => Self::Open,
         }
+    }
+
+    pub(crate) fn of(ticket: &Ticket) -> Self {
+        Self::for_closed(ticket.fields.status.is_closed())
     }
 
     pub(crate) fn inbox(self) -> PathBuf {
