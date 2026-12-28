@@ -1,11 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::panic;
-use std::thread;
-
-use serde::Deserialize;
 
 use crate::domain::agent::Id;
-use crate::paseo::{Answer, Error, PATIENCE};
+use crate::paseo::inspect::Inspected;
+use crate::paseo::{Error, PATIENCE, ask_each};
 
 const AGENT_NOT_FOUND: &str = "AGENT_NOT_FOUND";
 
@@ -17,31 +14,18 @@ pub enum Presence {
 
 impl Presence {
     pub(crate) fn of(agent: &Id) -> Result<Self, Error> {
-        let answer = Answer::to(&["inspect", agent.as_str(), "--json"], PATIENCE)?;
-        Self::read(agent, &answer)
+        Self::from_inspection(Inspected::of(agent, PATIENCE))
     }
 
     pub(crate) fn of_each(agents: BTreeSet<&Id>) -> BTreeMap<Id, Result<Self, Error>> {
-        thread::scope(|scope| {
-            let asking: Vec<_> = agents
-                .into_iter()
-                .map(|agent| (agent, scope.spawn(|| Self::of(agent))))
-                .collect();
-            asking
-                .into_iter()
-                .map(|(agent, presence)| {
-                    let presence = presence
-                        .join()
-                        .unwrap_or_else(|panic| panic::resume_unwind(panic));
-                    (agent.clone(), presence)
-                })
-                .collect()
-        })
+        let ask = |agent: &Id| (agent.clone(), Self::of(agent));
+        ask_each(agents.into_iter().collect(), ask)
+            .into_iter()
+            .collect()
     }
 
-    fn read(agent: &Id, answer: &Answer) -> Result<Self, Error> {
-        match answer.read() {
-            Ok(Inspected { id, .. }) if id != agent.as_str() => Err(Error::OtherAgent(id)),
+    fn from_inspection(inspected: Result<Inspected, Error>) -> Result<Self, Error> {
+        match inspected {
             Ok(Inspected { archived: true, .. }) => Ok(Self::Gone),
             Ok(Inspected {
                 archived: false, ..
@@ -52,19 +36,13 @@ impl Presence {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Inspected {
-    id: String,
-    archived: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::process::ExitStatusExt;
     use std::process::ExitStatus;
 
     use super::*;
+    use crate::paseo::Answer;
 
     const AGENT: &str = "9a41f4ab-21ec-4eee-b0b1-63dd7261e336";
 
@@ -74,7 +52,7 @@ mod tests {
             stdout: stdout.into(),
             stderr: stderr.into(),
         };
-        Presence::read(&AGENT.parse().unwrap(), &answer)
+        Presence::from_inspection(Inspected::read(&AGENT.parse().unwrap(), &answer))
     }
 
     fn inspected(id: &str, status: &str, archived: bool) -> String {

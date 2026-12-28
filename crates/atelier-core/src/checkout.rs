@@ -134,7 +134,8 @@ impl Root {
     }
 
     pub fn place_of(&self, remote: &Remote) -> PathBuf {
-        self.0.join(remote.host()).join(remote.project())
+        let project = remote.project().to_string();
+        self.0.join(remote.host()).join(project)
     }
 
     pub(crate) fn checkout_of(&self, project: &Remote) -> Result<Checkout, Error> {

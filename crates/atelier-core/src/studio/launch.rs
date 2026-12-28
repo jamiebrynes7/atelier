@@ -53,10 +53,7 @@ impl Launch<'_> {
         match agent {
             Ok(agent) => Ok(Launched {
                 launch: self,
-                worker: Worker {
-                    agent,
-                    workspace: workspace.id.clone(),
-                },
+                worker: Worker::new(agent, workspace.id.clone()),
                 workspace,
             }),
             Err(error) => Err(failed(Step::StartWorker, error.to_string())),
@@ -117,6 +114,7 @@ impl Launch<'_> {
             paseo::Error::Refused { .. } | paseo::Error::Run(_) | paseo::Error::NotAsked => None,
             paseo::Error::TimedOut(_)
             | paseo::Error::Unexpected(_)
+            | paseo::Error::Failed(_)
             | paseo::Error::OtherAgent(_) => Some(unknown(error)),
         };
         self.undo_branch(self.branch)

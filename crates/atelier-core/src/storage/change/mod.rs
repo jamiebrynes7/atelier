@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::domain::history::Event;
+use crate::domain::report::Report;
 use crate::domain::repository::Repository;
 use crate::domain::run::{self, Run};
 use crate::domain::ticket::{self, Ticket};
@@ -23,6 +24,7 @@ pub struct Change<'a> {
     workstreams: Vec<Workstream>,
     repositories: Vec<Repository>,
     runs: Vec<SavedRun>,
+    reports: Vec<(run::Id, Report)>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
     replaced: Vec<PathBuf>,
     _lock: File,
@@ -51,6 +53,7 @@ impl Storage {
             workstreams: Vec::new(),
             repositories: Vec::new(),
             runs: Vec::new(),
+            reports: Vec::new(),
             events: BTreeMap::new(),
             replaced: Vec::new(),
             _lock: lock,
@@ -114,6 +117,10 @@ impl Change<'_> {
         });
     }
 
+    pub(crate) fn save_report(&mut self, id: run::Id, report: Report) {
+        self.reports.push((id, report));
+    }
+
     pub fn record(&mut self, id: ticket::Id, event: Event) {
         self.events.entry(id).or_default().push(event);
     }
@@ -131,6 +138,17 @@ impl Change<'_> {
         }
         for saved in std::mem::take(&mut self.runs) {
             files.extend(self.run_files(saved)?);
+        }
+        for (id, report) in std::mem::take(&mut self.reports) {
+            let path = self
+                .storage
+                .run_folder(&id)?
+                .join(storage::run::REPORT_FILE);
+            self.replaced.push(path.clone());
+            files.push(FileChange::Write {
+                path,
+                content: storage::run::render(&report)?,
+            });
         }
         for (id, events) in std::mem::take(&mut self.events) {
             let folder = self.storage.ticket(&id)?.folder().to_path_buf();

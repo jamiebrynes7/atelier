@@ -1,3 +1,5 @@
+pub(crate) mod run;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -5,16 +7,16 @@ use std::path::{Path, PathBuf};
 use atelier_core::beans;
 use atelier_core::checkout::{Refreshed, Root};
 use atelier_core::domain::agent;
-use atelier_core::domain::history::{Event, Holder, Kind, RunEnd, RunStart};
+use atelier_core::domain::history::{
+    ChangeReported, Event, Holder, Kind, ProbeAnswered, RunEnd, RunStart,
+};
 use atelier_core::domain::review::Reviews;
-use atelier_core::domain::run::{self, Run, Worker};
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
 use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::history;
 use atelier_core::storage::repository as repository_files;
-use atelier_core::storage::run::Stored as StoredRun;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
@@ -66,14 +68,6 @@ struct WorkstreamJson<'a> {
 struct WorkstreamsJson<'a> {
     workstreams: Vec<WorkstreamJson<'a>>,
     unreadable: Vec<UnreadableJson<'a>>,
-}
-
-#[derive(Serialize)]
-struct RunJson<'a> {
-    id: &'a run::Id,
-    #[serde(flatten)]
-    run: &'a Run,
-    folder: &'a Path,
 }
 
 #[derive(Serialize)]
@@ -447,6 +441,19 @@ pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
                 "{}  run {run} started, a {run_kind} in {repository} on {host}",
                 event.time
             )?,
+            Kind::Reported(ChangeReported {
+                run,
+                outcome,
+                met,
+                total,
+            }) => writeln!(
+                out,
+                "{}  run {run} reported: {outcome}, {met} of {total} criteria met",
+                event.time
+            )?,
+            Kind::Answered(ProbeAnswered { run, answer }) => {
+                writeln!(out, "{}  run {run} answered: {answer}", event.time)?;
+            }
             Kind::RunEnded(RunEnd { run, outcome }) => {
                 writeln!(out, "{}  run {run} ended: {outcome}", event.time)?;
             }
@@ -456,27 +463,6 @@ pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-pub(crate) fn run_json(stored: &StoredRun) -> io::Result<()> {
-    json(&RunJson {
-        id: &stored.id,
-        run: &stored.run,
-        folder: &stored.folder,
-    })
-}
-
-pub(crate) fn run_text(stored: &StoredRun) -> io::Result<()> {
-    let StoredRun { id, run, folder } = stored;
-    let mut out = io::stdout().lock();
-    writeln!(out, "started {id}, a {} in {}", run.kind, run.repository)?;
-    if let Some(Worker { agent, workspace }) = &run.worker {
-        writeln!(out, "agent:       {agent}")?;
-        writeln!(out, "workspace:   {workspace}")?;
-    }
-    writeln!(out, "branch:      {}", run.branch)?;
-    writeln!(out, "base commit: {}", run.base_commit)?;
-    writeln!(out, "folder:      {}", folder.display())
 }
 
 pub(crate) fn repository_json(

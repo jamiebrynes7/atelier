@@ -1,146 +1,15 @@
 use std::fs;
-use std::process::{Child, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
+use crate::dispatcher::{ALICE, BOB, CONTEXT, Dispatcher, STUDIO, sandbox, wait_until};
 use crate::paseo::{Agent, Fault};
-use crate::support::{
-    CHECKOUT_ROOT, Checkout, HOST, Sandbox, checkout_address, stderr_of_refused, stdout_of,
-};
+use crate::support::{CHECKOUT_ROOT, HOST, checkout_address, stderr_of_refused, stdout_of};
 
-const ALICE: &str = "9a41f4ab-21ec-4eee-b0b1-63dd7261e336";
-const BOB: &str = "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa";
-const STUDIO: &str = "atelier.toml";
 const SITE: &str = "repositories/site/config.toml";
 const SITE_BRIEF: &str = "repositories/site/brief.md";
-const CONTEXT: &str = "Stale means older than a week.\n\n> Spec: list them oldest first.\n";
 const DEFAULT_CAP: usize = 3;
 const AT_ONCE: usize = 6;
-const PATIENCE: Duration = Duration::from_secs(60);
-
-struct Dispatcher<'a> {
-    sandbox: &'a Sandbox,
-    site: Checkout<'a>,
-    ticket: String,
-    folder: String,
-}
-
-fn sandbox() -> Sandbox {
-    let sandbox = Sandbox::studio();
-    for thread in [ALICE, BOB] {
-        sandbox.paseo.set(thread, Agent::Running);
-    }
-    sandbox
-}
-
-impl<'a> Dispatcher<'a> {
-    fn in_workstream(sandbox: &'a Sandbox) -> Self {
-        let site = sandbox.add_repository("site");
-        sandbox.write(STUDIO, "[worker]\nprovider = \"claude\"\n");
-        sandbox.succeed(&["commit", STUDIO]);
-        let workstream = sandbox.add_workstream("Board");
-        let ticket = sandbox.add("Show stale PRs").id;
-        sandbox.succeed(&["ticket", "criterion", "add", &ticket, "They are listed"]);
-        sandbox.succeed(&["ticket", "move", &ticket, &workstream.id]);
-        sandbox.succeed_as(ALICE, &["ticket", "claim", &ticket]);
-        sandbox.write("context.md", CONTEXT);
-        Self {
-            sandbox,
-            site,
-            folder: format!("{}/tickets/{ticket}", workstream.folder()),
-            ticket,
-        }
-    }
-
-    fn ready(sandbox: &'a Sandbox) -> Self {
-        let dispatcher = Self::in_workstream(sandbox);
-        sandbox.succeed(&["ticket", "ready", &dispatcher.ticket]);
-        dispatcher
-    }
-
-    fn args<'b>(&'b self, kind: &'b str, options: &[&'b str]) -> Vec<&'b str> {
-        let mut args = vec!["run", "start", &self.ticket, "--kind", kind];
-        args.extend(["--repo", "site", "--context", "context.md"]);
-        args.extend(options);
-        args
-    }
-
-    fn start(&self, kind: &str, options: &[&str]) -> Value {
-        let args = [self.args(kind, options), vec!["--json"]].concat();
-        serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
-    }
-
-    fn refused(&self, kind: &str, options: &[&str]) -> String {
-        let commits = self.sandbox.commits();
-        let error = self.fail(kind, options);
-        assert_eq!(self.sandbox.commits(), commits);
-        assert!(!self.sandbox.paseo.was_asked_to("workspace create"));
-        error
-    }
-
-    fn fail(&self, kind: &str, options: &[&str]) -> String {
-        self.sandbox.fail_as(ALICE, &self.args(kind, options))
-    }
-
-    fn spawn(&self, kind: &str) -> Child {
-        self.sandbox
-            .atelier_as(ALICE, &self.args(kind, &[]))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap()
-    }
-
-    fn run_id(&self, number: &str) -> String {
-        format!("{}-{number}", self.ticket)
-    }
-
-    fn branch(&self, number: &str) -> String {
-        format!("{}-show-stale-prs", self.run_id(number))
-    }
-
-    fn recorded(&self, number: &str) -> Value {
-        let path = format!("{}/runs/{number}/run.json", self.folder);
-        serde_json::from_str(&self.sandbox.read(&path)).unwrap()
-    }
-
-    fn brief(&self, number: &str) -> String {
-        let path = format!("{}/runs/{number}/brief.md", self.folder);
-        self.sandbox.read(&path)
-    }
-
-    fn run_events(&self) -> Vec<Value> {
-        let history = self.sandbox.json(&["ticket", "history", &self.ticket]);
-        let events = history["events"].as_array().unwrap().iter();
-        events
-            .filter(|event| event["kind"].as_str().unwrap().starts_with("run_"))
-            .cloned()
-            .collect()
-    }
-
-    fn branches(&self) -> String {
-        self.site
-            .git(&["for-each-ref", "--format=%(refname:short)", "refs/heads"])
-    }
-
-    fn assert_nothing_left(&self) {
-        assert_eq!(self.branches(), "main\n");
-        let worktrees = self.site.git(&["worktree", "list"]);
-        assert_eq!(worktrees.lines().count(), 1, "{worktrees}");
-        assert_eq!(self.sandbox.paseo.workspaces(), 0);
-        for agent in self.sandbox.paseo.agents_in_workspaces() {
-            assert!(self.sandbox.paseo.is_archived(&agent));
-        }
-    }
-
-    fn cap_workers_at(&self, cap: usize) {
-        let settings = format!("worker_cap = {cap}\n{CHECKOUT_ROOT}");
-        self.sandbox.write(HOST, &settings);
-        self.sandbox.succeed(&["commit", HOST]);
-    }
-}
 
 #[test]
 fn a_dispatch_records_the_run_and_starts_its_worker() {
@@ -164,7 +33,13 @@ fn a_dispatch_records_the_run_and_starts_its_worker() {
             "base_commit": base,
             "criteria": [{"id": "c1", "text": "They are listed"}],
             "dispatched_at": recorded["dispatched_at"],
-            "worker": {"agent": agent, "workspace": workspace},
+            "worker": {
+                "agent": agent,
+                "workspace": workspace,
+                "provider": "claude",
+                "model": "large",
+                "permission_mode": "auto",
+            },
         })
     );
     assert_eq!(started["id"], dispatcher.run_id("01"));
@@ -784,12 +659,4 @@ fn only_the_local_host_has_settings_and_they_are_checked() {
     sandbox.write(&other, "worker_cap = 1\n");
     let error = sandbox.fail(&["commit", &other]);
     assert!(error.contains("nor a file of settings"), "{error}");
-}
-
-fn wait_until(condition: impl Fn() -> bool) {
-    let started = Instant::now();
-    while !condition() {
-        assert!(started.elapsed() < PATIENCE, "it did not happen");
-        thread::sleep(Duration::from_millis(5));
-    }
 }

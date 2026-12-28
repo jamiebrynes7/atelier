@@ -1,11 +1,15 @@
+use std::time::Duration;
+
 use crate::checkout::Origin;
-use crate::domain::brief::{Brief, Passage};
-use crate::domain::history::{Event, Kind, RunEnd, RunStart};
+use crate::domain::brief::Brief;
+use crate::domain::history::{Event, Kind, RunStart};
+use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit, Repository};
 use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
 use crate::domain::ticket::{self, Home, Status, Ticket};
 use crate::domain::worker::{self, Model, PermissionMode, Provider};
 use crate::domain::{agent, host};
+use crate::paseo::inspect::Inspected;
 use crate::paseo::plugin::{Plugin, Unavailable, WorkerLabel};
 use crate::paseo::provider;
 use crate::storage::run::Stored;
@@ -15,6 +19,8 @@ use crate::studio::launch::Launch;
 use crate::studio::slots::{Room, Slots};
 use crate::studio::tickets::now;
 use crate::studio::triage::refuse_closed;
+
+const A_MOMENT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 pub struct StartArgs {
@@ -93,7 +99,11 @@ impl Studio {
             Ok(launched) => launched,
             Err(failure) => return Err(self.fail_dispatch(id, failure)),
         };
-        if let Err(error) = self.record_worker(id, launched.worker.clone()) {
+        let mut worker = launched.worker.clone();
+        if let Ok(inspected) = Inspected::of(&worker.agent, A_MOMENT) {
+            worker.fill_in(inspected.settings());
+        }
+        if let Err(error) = self.record_worker(id, worker) {
             let failure = FailedDispatch {
                 step: Step::RecordWorker,
                 reason: error.to_string(),
@@ -219,18 +229,14 @@ impl Studio {
         let mut change = self.storage.begin()?;
         let mut run = change.run(id)?;
         let (at, outcome) = (now()?, Outcome::Failed);
-        run.end = Some(End {
-            at,
-            outcome,
-            failed_dispatch: Some(failure),
-        });
-        let ended = Event {
-            time: at,
-            kind: Kind::RunEnded(RunEnd {
-                run: id.clone(),
+        let ended = run.finish(
+            id,
+            End {
+                at,
                 outcome,
-            }),
-        };
+                failed_dispatch: Some(failure),
+            },
+        );
         change.record(id.ticket.clone(), ended);
         change.save_run(id.clone(), run);
         Ok(change.commit(&format!("run: {id} failed to start"))?)

@@ -2,6 +2,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
+use crate::domain::report::Report;
 use crate::domain::run::{Id, InvalidNumber, Number, Run};
 use crate::domain::ticket::{self, Home};
 use crate::domain::workstream;
@@ -13,7 +16,7 @@ use crate::storage::place::Scope;
 pub(crate) const RUNS: &str = "runs";
 pub(crate) const FILE: &str = "run.json";
 pub(crate) const BRIEF_FILE: &str = "brief.md";
-const REPORT_FILE: &str = "report.json";
+pub(crate) const REPORT_FILE: &str = "report.json";
 
 #[derive(Debug)]
 pub struct Stored {
@@ -29,6 +32,13 @@ pub(crate) struct Entry {
     pub(crate) has_report: bool,
 }
 
+impl Entry {
+    pub(crate) fn may_be_active(&self) -> bool {
+        let has_ended = self.run.as_ref().is_ok_and(|run| run.end.is_some());
+        !has_ended && !self.has_report
+    }
+}
+
 impl Storage {
     pub fn run(&self, id: &Id) -> Result<Stored, Error> {
         let folder = self.run_folder(id)?;
@@ -39,6 +49,21 @@ impl Storage {
                 folder,
             }),
             None => Err(Error::UnknownRun(id.clone())),
+        }
+    }
+
+    pub(crate) fn report(&self, stored: &Stored) -> Result<Option<Report>, Error> {
+        let path = stored.folder.join(REPORT_FILE);
+        let content = match fs::read(self.root.join(&path)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            content => content.at_path(&path)?,
+        };
+        match Report::parse(stored.run.kind, &content) {
+            Ok(report) => Ok(Some(report)),
+            Err(error) => Err(Error::Unreadable(Unreadable {
+                path,
+                reason: Malformed::Record(error),
+            })),
         }
     }
 
@@ -115,8 +140,8 @@ impl Storage {
     }
 }
 
-pub(crate) fn render(run: &Run) -> Result<Vec<u8>, serde_json::Error> {
-    let mut content = serde_json::to_vec_pretty(run)?;
+pub(crate) fn render(record: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {
+    let mut content = serde_json::to_vec_pretty(record)?;
     content.push(b'\n');
     Ok(content)
 }

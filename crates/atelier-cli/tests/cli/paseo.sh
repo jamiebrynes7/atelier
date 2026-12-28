@@ -13,18 +13,31 @@ answer() {
     echo "$1"
     exit 0
 }
+got() {
+    echo "\"Provider\":\"$provider\",\"Model\":\"${model:-large}\",\"Mode\":\"${mode:-auto}\",\"AvailableModes\":[{\"id\":\"auto\"},{\"id\":\"plan\"}]"
+}
 [ -f hanging ] && exec sleep 600
 [ -f garbled ] && echo "what?" && exit 0
 [ -f unreachable ] && refuse DAEMON_UNREACHABLE "Cannot reach the daemon"
+while [ -f "paused-$command" ]; do sleep 0.02; done
+[ -f "refusing-$command" ] && {
+    [ "$command" = run ] && echo "Using workspace" >&2
+    refuse REFUSED "The fake refuses: $command"
+}
 [ "$1 $3" = "inspect --json" ] && {
     [ -f "agents/$2" ] || refuse AGENT_NOT_FOUND "Agent not found: $2"
     cat "agents/$2"
     exit 0
 }
-while [ -f "paused-$command" ]; do sleep 0.02; done
-[ -f "refusing-$command" ] && {
-    [ "$command" = run ] && echo "Using workspace" >&2
-    refuse REFUSED "The fake refuses: $command"
+[ "$1 $3 $4 $5" = "logs --filter tools --json" ] && {
+    [ -f "agents/$2" ] || {
+        echo "Error: No agent found matching: $2" >&2
+        echo "Use \`paseo ls\` to list available agents" >&2
+        exit 1
+    }
+    [ -f "chats/$2" ] || answer "{\"agentId\":\"$2\",\"items\":[]}"
+    cat "chats/$2"
+    exit 0
 }
 printf '%s\0' "$@" > "arguments-$command"
 id=$(printf '%08x' $$)
@@ -84,13 +97,16 @@ run)
     while [ $# -gt 0 ]; do
         case $1 in
         --workspace) workspace=$2 ;;
+        --provider) provider=$2 ;;
+        --model) model=$2 ;;
+        --mode) mode=$2 ;;
         --) break ;;
         esac
         shift
     done
     [ -f "workspaces/$workspace" ] || refuse WORKSPACE_NOT_FOUND "Workspace not found: $workspace"
     agent="$id-0000-4000-8000-000000000000"
-    echo "{\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\"}" > "agents/$agent"
+    echo "{\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" > "agents/$agent"
     printf '%s' "$PASEO_AGENT_ID" > "parents/$agent"
     echo "Using workspace $workspace" >&2
     answer "{\"agentId\":\"$agent\",\"status\":\"running\"}"

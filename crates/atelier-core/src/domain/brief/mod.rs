@@ -1,9 +1,7 @@
 use std::fmt::{self, Display, Formatter};
-use std::str::FromStr;
-
-use thiserror::Error;
 
 use crate::domain::criteria::Criterion;
+use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch};
 use crate::domain::review::Reviews;
 use crate::domain::run::{self, Kind, Run};
@@ -121,30 +119,6 @@ fn numbered(steps: &str) -> String {
         format!("{text}{number}{part}")
     })
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Passage(String);
-
-impl FromStr for Passage {
-    type Err = Blank;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        match text.trim() {
-            "" => Err(Blank),
-            _ => Ok(Self(text.trim_end().trim_start_matches('\n').to_owned())),
-        }
-    }
-}
-
-impl Display for Passage {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("it has no text")]
-pub struct Blank;
 
 #[cfg(test)]
 mod tests {

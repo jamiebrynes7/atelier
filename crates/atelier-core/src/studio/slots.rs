@@ -82,12 +82,9 @@ impl Slots {
     }
 
     fn may_occupy(&self, entry: &Entry, host: host::Name) -> bool {
-        let is_elsewhere_or_over = entry
-            .run
-            .as_ref()
-            .is_ok_and(|run| run.end.is_some() || run.host != host);
+        let is_elsewhere = entry.run.as_ref().is_ok_and(|run| run.host != host);
         let presence = worker_of(entry).and_then(|agent| self.presences.get(agent));
-        !is_elsewhere_or_over && !entry.has_report && !matches!(presence, Some(Ok(Presence::Gone)))
+        entry.may_be_active() && !is_elsewhere && !matches!(presence, Some(Ok(Presence::Gone)))
     }
 
     fn occupant(&mut self, entry: Entry) -> Occupant {

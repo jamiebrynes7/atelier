@@ -1,7 +1,7 @@
 use std::io;
 
 use atelier_core::domain::agent;
-use atelier_core::domain::brief;
+use atelier_core::domain::passage;
 use atelier_core::storage::error::Error;
 use atelier_core::studio::error::StudioError;
 use thiserror::Error;
@@ -19,13 +19,15 @@ pub(crate) enum Failure {
     #[error("could not read the context: {0}")]
     Context(io::Error),
     #[error("the context is what the worker works from: {0}")]
-    BlankContext(brief::Blank),
+    BlankContext(passage::Blank),
     #[error("only a Paseo agent can hold a lease, and {AGENT_ID} is not set")]
     OutsidePaseo,
     #[error("{AGENT_ID}: {0}")]
     AgentId(#[from] agent::InvalidId),
     #[error("not every checkout is up to date")]
     NotRefreshed,
+    #[error("not every run could be read, so a request may be missing")]
+    UnreadableRuns,
     #[error("could not write the output: {0}")]
     Output(#[from] io::Error),
 }

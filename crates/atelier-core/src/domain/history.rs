@@ -4,6 +4,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::domain::passage::Passage;
+use crate::domain::report::{ChangeOutcome, Findings};
 use crate::domain::{agent, host, repository, run, ticket};
 
 const CREATED: &str = "created";
@@ -12,6 +14,8 @@ const STATUS_CHANGED: &str = "status_changed";
 const LEASED: &str = "leased";
 const RELEASED: &str = "released";
 const RUN_STARTED: &str = "run_started";
+const REPORTED: &str = "reported";
+const ANSWERED: &str = "answered";
 const RUN_ENDED: &str = "run_ended";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +55,12 @@ impl TryFrom<Record> for Event {
                 RUN_STARTED => {
                     Kind::RunStarted(RunStart::deserialize(Value::Object(record.details))?)
                 }
+                REPORTED => {
+                    Kind::Reported(ChangeReported::deserialize(Value::Object(record.details))?)
+                }
+                ANSWERED => {
+                    Kind::Answered(ProbeAnswered::deserialize(Value::Object(record.details))?)
+                }
                 RUN_ENDED => Kind::RunEnded(RunEnd::deserialize(Value::Object(record.details))?),
                 _ => Kind::Unknown {
                     name: record.kind,
@@ -69,11 +79,31 @@ pub enum Kind {
     Leased(Holder),
     Released(Holder),
     RunStarted(RunStart),
+    Reported(ChangeReported),
+    Answered(ProbeAnswered),
     RunEnded(RunEnd),
     Unknown {
         name: String,
         details: Map<String, Value>,
     },
+}
+
+impl Kind {
+    pub(crate) fn of_report(run: &run::Id, findings: &Findings) -> Self {
+        let run = run.clone();
+        match findings {
+            Findings::Change(change) => Self::Reported(ChangeReported {
+                run,
+                outcome: change.outcome,
+                met: change.criteria_met(),
+                total: change.criteria.len(),
+            }),
+            Findings::Probe(probe) => Self::Answered(ProbeAnswered {
+                run,
+                answer: probe.answer.clone(),
+            }),
+        }
+    }
 }
 
 impl Display for Kind {
@@ -85,6 +115,8 @@ impl Display for Kind {
             Self::Leased(_) => LEASED,
             Self::Released(_) => RELEASED,
             Self::RunStarted(_) => RUN_STARTED,
+            Self::Reported(_) => REPORTED,
+            Self::Answered(_) => ANSWERED,
             Self::RunEnded(_) => RUN_ENDED,
             Self::Unknown { name, .. } => name,
         })
@@ -113,6 +145,20 @@ pub struct RunStart {
     pub run_kind: run::Kind,
     pub repository: repository::Name,
     pub host: host::Name,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ChangeReported {
+    pub run: run::Id,
+    pub outcome: ChangeOutcome,
+    pub met: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProbeAnswered {
+    pub run: run::Id,
+    pub answer: Passage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -154,6 +200,21 @@ impl From<Event> for Record {
                 ("run_kind".to_owned(), run_kind.to_string().into()),
                 ("repository".to_owned(), repository.to_string().into()),
                 ("host".to_owned(), host.to_string().into()),
+            ]),
+            Kind::Reported(ChangeReported {
+                run,
+                outcome,
+                met,
+                total,
+            }) => Map::from_iter([
+                ("run".to_owned(), run.to_string().into()),
+                ("outcome".to_owned(), outcome.to_string().into()),
+                ("met".to_owned(), met.into()),
+                ("total".to_owned(), total.into()),
+            ]),
+            Kind::Answered(ProbeAnswered { run, answer }) => Map::from_iter([
+                ("run".to_owned(), run.to_string().into()),
+                ("answer".to_owned(), answer.to_string().into()),
             ]),
             Kind::RunEnded(RunEnd { run, outcome }) => Map::from_iter([
                 ("run".to_owned(), run.to_string().into()),
@@ -215,6 +276,8 @@ mod tests {
     fn the_start_and_end_of_a_run_survive_a_round_trip() {
         for details in [
             r#""kind":"run_started","host":"local","repository":"site","run":"t-a-01","run_kind":"probe""#,
+            r#""kind":"reported","met":2,"outcome":"completed","run":"t-a-01","total":3"#,
+            r#""kind":"answered","answer":"Yes\nBut slowly","run":"t-a-01""#,
             r#""kind":"run_ended","outcome":"failed","run":"t-a-01""#,
         ] {
             let line = format!(r#"{{"time":"2026-12-28T10:00:00Z",{details}}}"#);

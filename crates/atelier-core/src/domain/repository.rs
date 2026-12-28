@@ -7,6 +7,8 @@ use thiserror::Error;
 use crate::domain::review::Reviews;
 use crate::domain::worker;
 
+const HOST: &str = "github.com";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
     pub name: Name,
@@ -77,28 +79,28 @@ pub struct InvalidName;
 #[serde(try_from = "String", into = "String")]
 pub struct Remote {
     url: String,
-    project: String,
+    project: Project,
 }
 
 impl Remote {
-    const HOST: &str = "github.com";
-
     pub fn host(&self) -> &str {
-        Self::HOST
-    }
-
-    pub fn project(&self) -> &str {
-        &self.project
+        HOST
     }
 
     pub fn is_same_project(&self, other: &Self) -> bool {
-        self.project.eq_ignore_ascii_case(&other.project)
+        self.project == other.project
     }
 
-    pub fn project_name(&self) -> &str {
-        self.project
-            .rsplit_once('/')
-            .map_or(&*self.project, |(_, name)| name)
+    pub fn project_name(&self) -> &Name {
+        &self.project.name
+    }
+
+    pub(crate) fn project(&self) -> &Project {
+        &self.project
+    }
+
+    pub(crate) fn has(&self, pull_request: &PullRequest) -> bool {
+        self.project == pull_request.project
     }
 }
 
@@ -108,14 +110,14 @@ impl FromStr for Remote {
     fn from_str(url: &str) -> Result<Self, Self::Err> {
         let (user, rest) = match url.split_once("://") {
             Some(("https" | "ssh", rest)) => match rest.split_once('@') {
-                Some((user, rest)) => (user, rest.strip_prefix(Self::HOST).and_then(after_slash)),
-                None => ("", rest.strip_prefix(Self::HOST).and_then(after_slash)),
+                Some((user, rest)) => (user, rest.strip_prefix(HOST).and_then(after_slash)),
+                None => ("", rest.strip_prefix(HOST).and_then(after_slash)),
             },
             Some(_) => ("", None),
             None => match url.split_once('@') {
                 Some((user, rest)) => (
                     user,
-                    rest.strip_prefix(Self::HOST)
+                    rest.strip_prefix(HOST)
                         .and_then(|rest| rest.strip_prefix(':')),
                 ),
                 None => ("", None),
@@ -127,15 +129,47 @@ impl FromStr for Remote {
         let project = rest
             .map(|rest| rest.trim_end_matches('/'))
             .map(|rest| rest.strip_suffix(".git").unwrap_or(rest))
-            .filter(|project| {
-                let parts: Vec<_> = project.split('/').collect();
-                parts.len() == 2 && parts.iter().all(|part| part.parse::<Name>().is_ok())
-            })
+            .and_then(Project::parse)
             .ok_or(InvalidRemote::NotOnGitHub)?;
         Ok(Self {
             url: url.to_owned(),
-            project: project.to_owned(),
+            project,
         })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Project {
+    owner: Name,
+    name: Name,
+}
+
+impl Project {
+    fn of(owner: &str, name: &str) -> Option<Self> {
+        Some(Self {
+            owner: owner.parse().ok()?,
+            name: name.parse().ok()?,
+        })
+    }
+
+    fn parse(path: &str) -> Option<Self> {
+        let (owner, name) = path.split_once('/')?;
+        Self::of(owner, name)
+    }
+}
+
+impl PartialEq for Project {
+    fn eq(&self, other: &Self) -> bool {
+        self.owner.0.eq_ignore_ascii_case(&other.owner.0)
+            && self.name.0.eq_ignore_ascii_case(&other.name.0)
+    }
+}
+
+impl Eq for Project {}
+
+impl Display for Project {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.owner, self.name)
     }
 }
 
@@ -170,6 +204,65 @@ pub enum InvalidRemote {
     #[error("the remote's address holds a user or token; use one without")]
     Credentials,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PullRequest {
+    project: Project,
+    number: u64,
+}
+
+impl FromStr for PullRequest {
+    type Err = InvalidPullRequest;
+
+    fn from_str(address: &str) -> Result<Self, Self::Err> {
+        let (_, path) = address
+            .trim()
+            .split_once("://")
+            .filter(|(scheme, _)| {
+                let allowed = ["https", "http"];
+                allowed
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(scheme))
+            })
+            .ok_or(InvalidPullRequest)?;
+        let path = path.split(['?', '#']).next().unwrap_or_default();
+        match path.split('/').collect::<Vec<_>>()[..] {
+            [host, owner, name, "pull", number, ..] if host.eq_ignore_ascii_case(HOST) => {
+                Ok(Self {
+                    project: Project::of(owner, name).ok_or(InvalidPullRequest)?,
+                    number: number.parse().map_err(|_| InvalidPullRequest)?,
+                })
+            }
+            _ => Err(InvalidPullRequest),
+        }
+    }
+}
+
+impl TryFrom<String> for PullRequest {
+    type Error = InvalidPullRequest;
+
+    fn try_from(address: String) -> Result<Self, Self::Error> {
+        address.parse()
+    }
+}
+
+impl From<PullRequest> for String {
+    fn from(pull_request: PullRequest) -> Self {
+        pull_request.to_string()
+    }
+}
+
+impl Display for PullRequest {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let Self { project, number } = self;
+        write!(f, "https://{HOST}/{project}/pull/{number}")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("must be the address of a pull request, https://{HOST}/<owner>/<name>/pull/<number>")]
+pub struct InvalidPullRequest;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -326,7 +419,7 @@ mod tests {
     #[test]
     fn every_form_of_a_github_address_names_the_same_project() {
         let first: Remote = "git@github.com:me/site.com.git".parse().unwrap();
-        assert_eq!(first.project_name(), "site.com");
+        assert_eq!(first.project_name().as_str(), "site.com");
         for url in [
             "git@github.com:me/site.com",
             "ssh://git@github.com/me/site.com.git",
@@ -334,6 +427,65 @@ mod tests {
             "https://github.com/me/site.com/",
         ] {
             assert!(url.parse::<Remote>().unwrap().is_same_project(&first));
+        }
+    }
+
+    #[test]
+    fn a_pull_request_belongs_to_the_project_in_its_address() {
+        let remote: Remote = "git@github.com:me/site.git".parse().unwrap();
+        for (address, plain, expected) in [
+            (
+                "https://github.com/me/site/pull/41",
+                "me/site/pull/41",
+                true,
+            ),
+            (
+                "https://github.com/Me/Site/pull/41/",
+                "Me/Site/pull/41",
+                true,
+            ),
+            (
+                "https://github.com/me/site/pull/41/files?w=1",
+                "me/site/pull/41",
+                true,
+            ),
+            (
+                "http://github.com/me/site/pull/41#issue-1",
+                "me/site/pull/41",
+                true,
+            ),
+            (
+                "https://github.com/me/other/pull/41",
+                "me/other/pull/41",
+                false,
+            ),
+            (
+                "https://github.com/me/site/pull/41\n",
+                "me/site/pull/41",
+                true,
+            ),
+            (
+                "HTTPS://GitHub.com/me/site/pull/41",
+                "me/site/pull/41",
+                true,
+            ),
+        ] {
+            let pull_request: PullRequest = address.parse().unwrap();
+            assert_eq!(pull_request.to_string(), format!("https://{HOST}/{plain}"));
+            assert_eq!(remote.has(&pull_request), expected, "{address}");
+        }
+        for address in [
+            "",
+            "41",
+            "github.com/me/site/pull/41",
+            "ftp://github.com/me/site/pull/41",
+            "https://github.com/me/site/issues/41",
+            "https://github.com/me/site/pull/",
+            "https://github.com/me/site/pull/new",
+            "https://github.com.evil.example/me/site/pull/41",
+            "https://me@github.com/me/site/pull/41",
+        ] {
+            assert_eq!(address.parse::<PullRequest>(), Err(InvalidPullRequest));
         }
     }
 

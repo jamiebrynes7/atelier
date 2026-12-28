@@ -71,10 +71,25 @@ paseo plugin install ~/.local/state/atelier/plugin
 
 After an update of Atelier, build it again and run `paseo plugin reload atelier`.
 
-At most three workers run at a time. To change that, set `worker_cap` in
-`hosts/local/config.toml`. A run holds its slot until it ends or Paseo says that its worker
-is archived or deleted. If atelier is killed during a dispatch, the run stays without a worker and
-keeps its slot.
+Three commands read what workers said through those tools:
+
+```bash
+atelier run collect <run>
+atelier run show <run>
+atelier run requests
+```
+
+`collect` saves the worker's latest report as `report.json` with the run and records it in the ticket's
+history. It checks the report again and, if something is wrong, names every problem and saves nothing.
+A probe ends with its report, and so does a change that reports `rejected` or `failed`. A `completed`
+change stays open, and a newer report replaces the saved one until the run has ended. `show` prints a
+run with its report and open request. `requests` lists what the workers of all active runs are waiting
+for, with the link to answer it.
+
+At most three workers run at a time. To change that, set `worker_cap` in `hosts/local/config.toml`.
+A run holds its slot until its report is saved, it ends, or Paseo says that its worker is archived
+or deleted. If atelier is killed during a dispatch, the run stays without a worker and keeps its
+slot.
 
 Edit the text of tickets, workstreams and specs as files, then run `atelier commit <files>`. The
 same goes for settings: `atelier.toml` holds the studio's, and each repository has a

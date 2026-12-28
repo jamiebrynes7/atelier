@@ -18,6 +18,12 @@ macro_rules! text_type {
         #[serde(try_from = "String", into = "String")]
         pub struct $name(String);
 
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
         impl std::str::FromStr for $name {
             type Err = crate::domain::text::Invalid;
 
