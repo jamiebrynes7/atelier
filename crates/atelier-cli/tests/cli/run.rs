@@ -10,10 +10,10 @@ use crate::support::{Checkout, Sandbox, stderr_of_refused, stdout_of};
 
 const ALICE: &str = "9a41f4ab-21ec-4eee-b0b1-63dd7261e336";
 const BOB: &str = "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa";
-const STUDIO: &str = ".atelier/config.toml";
-const SITE: &str = ".atelier/repositories/site/config.toml";
-const SITE_BRIEF: &str = ".atelier/repositories/site/brief.md";
-const HOST: &str = ".atelier/hosts/local/config.toml";
+const STUDIO: &str = "atelier.toml";
+const SITE: &str = "repositories/site/config.toml";
+const SITE_BRIEF: &str = "repositories/site/brief.md";
+const HOST: &str = "hosts/local/config.toml";
 const CONTEXT: &str = "Stale means older than a week.\n\n> Spec: list them oldest first.\n";
 const DEFAULT_CAP: usize = 3;
 const AT_ONCE: usize = 6;
@@ -515,7 +515,7 @@ fn a_provider_must_be_set_and_known() {
     sandbox.write(STUDIO, "");
     let error = dispatcher.refused("change", &[]);
     assert!(
-        error.contains("no provider is set") && error.contains("config.toml"),
+        error.contains("no provider is set") && error.contains("atelier.toml"),
         "{error}"
     );
     sandbox.write(STUDIO, "[worker]\nprovider = \"other\"\n");

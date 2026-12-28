@@ -64,13 +64,13 @@ paseo plugin install ~/.local/state/atelier/plugin
 After an update of Atelier, build it again and run `paseo plugin reload atelier`.
 
 At most three workers run at a time. To change that, set `worker_cap` in
-`.atelier/hosts/local/config.toml`. A run holds its slot until it ends or Paseo says that its worker
+`hosts/local/config.toml`. A run holds its slot until it ends or Paseo says that its worker
 is archived or deleted. If atelier is killed during a dispatch, the run stays without a worker and
 keeps its slot.
 
 Edit the text of tickets, workstreams and specs as files, then run `atelier commit <files>`. The
-same goes for settings: `.atelier/config.toml` holds the studio's, and each repository has a
-`config.toml` and a `brief.md` in `.atelier/repositories/<name>/`.
+same goes for settings: `atelier.toml` holds the studio's, and each repository has a
+`config.toml` and a `brief.md` in `repositories/<name>/`.
 
 `atelier repository refresh` fast-forwards the local checkouts to their base branches. It leaves a
 checkout alone, and says why, if it has uncommitted or untracked files, is on another branch, or has

@@ -69,6 +69,47 @@ fn files_that_are_not_text_of_the_studio_are_refused() {
 }
 
 #[test]
+fn the_archive_holds_no_settings() {
+    let sandbox = Sandbox::studio();
+    for path in [
+        "archive/atelier.toml",
+        "archive/hosts/local/config.toml",
+        "archive/repositories/site/config.toml",
+        "archive/repositories/site/brief.md",
+    ] {
+        sandbox.write(path, "");
+        let error = sandbox.fail(&["commit", path]);
+        assert!(error.contains("nor a file of settings"), "{error}");
+    }
+}
+
+#[test]
+fn edits_to_an_archived_workstream_are_committed() {
+    let sandbox = Sandbox::studio();
+    let workstream = sandbox.add_workstream("Goal");
+    let ticket = sandbox.add("Dropped");
+    sandbox.succeed(&["ticket", "move", &ticket.id, &workstream.id]);
+    let spec = format!("{}/specs/design.md", workstream.folder());
+    sandbox.write(&spec, "# Design\n");
+    sandbox.succeed(&["commit", &spec]);
+    sandbox.succeed(&["ticket", "scrap", &ticket.id]);
+    sandbox.succeed(&["workstream", "done", &workstream.id]);
+
+    let ticket = sandbox.show(&ticket.id)["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let workstream = format!("archive/{}", workstream.path);
+    let spec = format!("archive/{spec}");
+    for path in [&ticket, &workstream, &spec] {
+        assert!(path.starts_with("archive/workstreams/"), "{path}");
+        sandbox.write(path, &(sandbox.read(path) + "More text.\n"));
+        sandbox.succeed(&["commit", path]);
+        assert_eq!(sandbox.files_in_last_commit(), [path.as_str()]);
+    }
+}
+
+#[test]
 fn a_refused_commit_keeps_the_edits_uncommitted() {
     let sandbox = Sandbox::studio();
     let workstream = sandbox.add_workstream("Specs");

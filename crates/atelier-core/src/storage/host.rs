@@ -5,7 +5,7 @@ use crate::storage::Storage;
 use crate::storage::error::Error;
 use crate::storage::repository::CONFIG_FILE;
 
-const HOSTS: &str = ".atelier/hosts";
+pub(crate) const HOSTS: &str = "hosts";
 
 impl Storage {
     pub(crate) fn host(&self, name: Name) -> Result<Settings, Error> {

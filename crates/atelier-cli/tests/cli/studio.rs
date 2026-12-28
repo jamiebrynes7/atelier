@@ -9,16 +9,17 @@ fn init_in_an_empty_directory_creates_a_repository_with_the_layout() {
 
     assert_eq!(sandbox.commits(), 1);
     assert_eq!(sandbox.git(&["status", "--porcelain"]), "");
-    for path in [".atelier/config.toml", "inbox", "workstreams", "archive"] {
+    for path in ["atelier.toml", "inbox", "workstreams", "archive"] {
         assert!(sandbox.path(path).exists(), "{path}");
     }
+    assert!(!sandbox.path(".atelier").exists());
 }
 
 #[test]
 fn init_takes_a_directory_that_does_not_exist_yet() {
     let sandbox = Sandbox::empty();
     sandbox.succeed(&["studio", "init", "new/studio"]);
-    assert!(sandbox.path("new/studio/.atelier/config.toml").exists());
+    assert!(sandbox.path("new/studio/atelier.toml").exists());
 }
 
 #[test]
@@ -85,7 +86,7 @@ fn a_refused_init_can_be_repeated() {
     let error = sandbox.fail(&["studio", "init"]);
     assert!(error.contains("refused by the hook"), "{error}");
     assert_eq!(sandbox.git(&["status", "--porcelain"]), "");
-    assert!(!sandbox.path(".atelier").exists());
+    assert!(!sandbox.path("atelier.toml").exists());
 
     fs::remove_file(sandbox.path(".git/hooks/pre-commit")).unwrap();
     sandbox.succeed(&["studio", "init"]);
@@ -96,16 +97,19 @@ fn a_refused_init_can_be_repeated() {
 fn the_studio_is_found_from_a_flag_the_environment_or_a_parent_directory() {
     let sandbox = Sandbox::studio();
     let id = sandbox.add("Findable").id;
+    sandbox.add_repository("site");
     fs::create_dir_all(sandbox.path("inbox/deeper")).unwrap();
     let elsewhere = Sandbox::empty();
     let root = sandbox.path("");
     let root = root.to_str().unwrap();
 
-    let below = sandbox
-        .atelier(&["ticket", "list"])
-        .current_dir(sandbox.path("inbox/deeper"))
-        .output()
-        .unwrap();
+    let [below, beside_settings] = ["inbox/deeper", "repositories/site"].map(|directory| {
+        sandbox
+            .atelier(&["ticket", "list"])
+            .current_dir(sandbox.path(directory))
+            .output()
+            .unwrap()
+    });
     let environment = elsewhere
         .atelier(&["ticket", "list"])
         .env("ATELIER_STUDIO", root)
@@ -116,7 +120,7 @@ fn the_studio_is_found_from_a_flag_the_environment_or_a_parent_directory() {
         .env("ATELIER_STUDIO", "/nowhere")
         .output()
         .unwrap();
-    for output in [below, environment, flag] {
+    for output in [below, beside_settings, environment, flag] {
         assert!(
             String::from_utf8_lossy(&output.stdout).contains(&id),
             "{output:?}"

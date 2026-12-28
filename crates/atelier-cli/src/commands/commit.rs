@@ -12,7 +12,7 @@ pub(crate) struct CommitArgs {
     context: Context,
     #[arg(
         required = true,
-        help = "Edited files: ticket.md, workstream.md, a spec, config.toml or brief.md"
+        help = "Edited files: ticket.md, workstream.md, a spec, atelier.toml, config.toml or brief.md"
     )]
     files: Vec<PathBuf>,
 }

@@ -8,7 +8,7 @@ use crate::storage::document::Malformed;
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::files::FileChange;
 
-pub(crate) const REPOSITORIES: &str = ".atelier/repositories";
+pub(crate) const REPOSITORIES: &str = "repositories";
 pub(crate) const CONFIG_FILE: &str = "config.toml";
 pub(crate) const BRIEF_FILE: &str = "brief.md";
 
