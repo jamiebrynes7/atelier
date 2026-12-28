@@ -7,12 +7,14 @@ use tempfile::TempDir;
 
 pub struct Sandbox {
     directory: TempDir,
+    outside: TempDir,
 }
 
 impl Sandbox {
     pub fn empty() -> Self {
         Self {
             directory: tempfile::tempdir().unwrap(),
+            outside: tempfile::tempdir().unwrap(),
         }
     }
 
@@ -46,6 +48,12 @@ impl Sandbox {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
+            .env("GIT_CONFIG_COUNT", "1")
+            .env(
+                "GIT_CONFIG_KEY_0",
+                format!("url.{}/remotes/.insteadOf", self.outside.path().display()),
+            )
+            .env("GIT_CONFIG_VALUE_0", "git@github.com:")
             .envs([
                 ("GIT_AUTHOR_NAME", "Test"),
                 ("GIT_AUTHOR_EMAIL", "test@example.com"),
@@ -123,6 +131,33 @@ impl Sandbox {
         stdout_of(self.command("git").args(args).output().unwrap())
     }
 
+    pub fn checkout(&self, name: &str) -> Checkout<'_> {
+        let remote = self.outside.path().join(format!("remotes/me/{name}.git"));
+        let path = self.outside.path().join("checkouts").join(name);
+        for (directory, options) in [(&remote, &["--bare"][..]), (&path, &[])] {
+            let mut init = self.command("git");
+            init.args(["init", "--quiet", "--initial-branch=main"])
+                .args(options)
+                .arg(directory);
+            stdout_of(init.output().unwrap());
+        }
+        let checkout = Checkout {
+            sandbox: self,
+            path: path.canonicalize().unwrap(),
+        };
+        checkout.git(&["remote", "add", "origin", &checkout_address(name)]);
+        checkout.commit("README.md", "first\n");
+        checkout.git(&["push", "--quiet", "origin", "main"]);
+        checkout.git(&["remote", "set-head", "origin", "main"]);
+        checkout
+    }
+
+    pub fn add_repository(&self, name: &str) -> Checkout<'_> {
+        let checkout = self.checkout(name);
+        self.succeed(&["repository", "add", checkout.path()]);
+        checkout
+    }
+
     pub fn commits(&self) -> usize {
         self.git(&["rev-list", "--count", "HEAD"])
             .trim()
@@ -143,6 +178,57 @@ impl Sandbox {
         fs::write(&hook, "#!/bin/sh\necho refused by the hook >&2\nexit 1\n").unwrap();
         make_executable(&hook);
     }
+}
+
+pub struct Checkout<'a> {
+    sandbox: &'a Sandbox,
+    path: PathBuf,
+}
+
+impl Checkout<'_> {
+    pub fn path(&self) -> &str {
+        self.path.to_str().unwrap()
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        let mut command = self.sandbox.command("git");
+        stdout_of(command.current_dir(&self.path).args(args).output().unwrap())
+    }
+
+    pub fn write(&self, file: &str, content: &str) {
+        fs::write(self.path.join(file), content).unwrap();
+    }
+
+    pub fn commit(&self, file: &str, content: &str) {
+        self.write(file, content);
+        self.git(&["add", file]);
+        self.git(&["commit", "--quiet", "-m", "change"]);
+    }
+
+    pub fn push_from_elsewhere(&self) -> String {
+        self.commit("pushed.md", "pushed\n");
+        self.git(&["push", "--quiet", "origin", "HEAD:main"]);
+        let pushed = self.head();
+        self.git(&["reset", "--quiet", "--hard", "HEAD~1"]);
+        self.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        pushed
+    }
+
+    pub fn head(&self) -> String {
+        self.git(&["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
+    pub fn state(&self) -> [String; 3] {
+        [
+            self.git(&["rev-parse", "--symbolic-full-name", "HEAD"]),
+            self.head(),
+            self.git(&["status", "--porcelain"]),
+        ]
+    }
+}
+
+pub fn checkout_address(name: &str) -> String {
+    format!("git@github.com:me/{name}.git")
 }
 
 pub struct AddedTicket {

@@ -63,7 +63,7 @@ impl Storage {
         let mut listing = Listing::default();
         for &shelf in scope.shelves() {
             let mut homes = vec![Home::Inbox];
-            for workstream in self.folders_in::<workstream::Id>(&shelf.workstreams())? {
+            for workstream in self.folders_in::<workstream::Id, _>(&shelf.workstreams())? {
                 let path = workstream.path.join(storage::workstream::FILE);
                 match workstream.id {
                     Ok(id) => homes.push(Home::Workstream(id)),

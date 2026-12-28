@@ -2,12 +2,16 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use atelier_core::checkout::Refreshed;
 use atelier_core::domain::history::{Event, Kind};
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
+use atelier_core::domain::{repository, worker};
 use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::history;
+use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
+use atelier_core::studio::repositories::{Refresh, RefreshReport};
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::WorkstreamListing;
 use serde::Serialize;
@@ -48,6 +52,44 @@ struct WorkstreamJson<'a> {
 struct WorkstreamsJson<'a> {
     workstreams: Vec<WorkstreamJson<'a>>,
     unreadable: Vec<UnreadableJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct RepositoryJson<'a> {
+    name: &'a repository::Name,
+    #[serde(flatten)]
+    settings: &'a repository::Settings,
+    folder: &'a Path,
+}
+
+#[derive(Serialize)]
+struct ResolvedRepositoryJson<'a> {
+    name: &'a repository::Name,
+    remote: &'a repository::Remote,
+    path: &'a Path,
+    base_branch: &'a repository::Branch,
+    merge_policy: repository::MergePolicy,
+    worker: &'a worker::Settings,
+    folder: &'a Path,
+}
+
+#[derive(Serialize)]
+struct RepositoriesJson<'a> {
+    repositories: Vec<RepositoryJson<'a>>,
+    unreadable: Vec<UnreadableJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct RefreshReportJson<'a> {
+    repositories: Vec<RefreshJson<'a>>,
+    unreadable: Vec<UnreadableJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct RefreshJson<'a> {
+    name: &'a repository::Name,
+    outcome: &'static str,
+    reason: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -298,6 +340,102 @@ pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
             kind @ (Kind::Created | Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;
             }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn repository_json(
+    stored: &repository_files::Stored,
+    worker: &worker::Settings,
+) -> io::Result<()> {
+    let settings = &stored.repository.settings;
+    json(&ResolvedRepositoryJson {
+        name: &stored.repository.name,
+        remote: &settings.remote,
+        path: &settings.path,
+        base_branch: &settings.base_branch,
+        merge_policy: settings.merge_policy,
+        worker,
+        folder: &stored.folder,
+    })
+}
+
+pub(crate) fn repositories_json(listing: &repository_files::Listing) -> io::Result<()> {
+    json(&RepositoriesJson {
+        repositories: listing
+            .repositories
+            .iter()
+            .map(|stored| RepositoryJson {
+                name: &stored.repository.name,
+                settings: &stored.repository.settings,
+                folder: &stored.folder,
+            })
+            .collect(),
+        unreadable: UnreadableJson::list(&listing.unreadable),
+    })
+}
+
+pub(crate) fn repository_text(
+    stored: &repository_files::Stored,
+    worker: &worker::Settings,
+) -> io::Result<()> {
+    let settings = &stored.repository.settings;
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", stored.repository.name)?;
+    writeln!(out, "remote:          {}", settings.remote)?;
+    writeln!(out, "path:            {}", settings.path.display())?;
+    writeln!(out, "base branch:     {}", settings.base_branch)?;
+    writeln!(out, "merge policy:    {}", settings.merge_policy)?;
+    writeln!(out, "provider:        {}", or_not_set(&worker.provider))?;
+    writeln!(out, "model:           {}", or_not_set(&worker.model))?;
+    let mode = or_not_set(&worker.permission_mode);
+    writeln!(out, "permission mode: {mode}")?;
+    writeln!(out, "folder:          {}", stored.folder.display())
+}
+
+fn or_not_set<T: ToString>(value: &Option<T>) -> String {
+    value
+        .as_ref()
+        .map_or_else(|| "not set".to_owned(), ToString::to_string)
+}
+
+pub(crate) fn repositories_text(listing: &repository_files::Listing) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for stored in &listing.repositories {
+        let repository = &stored.repository;
+        let path = repository.settings.path.display();
+        writeln!(out, "{}  {path}", repository.name)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn refresh_json(report: &RefreshReport) -> io::Result<()> {
+    json(&RefreshReportJson {
+        repositories: report
+            .refreshes
+            .iter()
+            .map(|refresh| RefreshJson {
+                name: &refresh.name,
+                outcome: match refresh.outcome {
+                    Ok(Refreshed::Updated) => "updated",
+                    Ok(Refreshed::AlreadyCurrent) => "current",
+                    Err(_) => "refused",
+                },
+                reason: refresh.outcome.as_ref().err().map(ToString::to_string),
+            })
+            .collect(),
+        unreadable: UnreadableJson::list(&report.unreadable),
+    })
+}
+
+pub(crate) fn refresh_text(report: &RefreshReport) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for Refresh { name, outcome } in &report.refreshes {
+        match outcome {
+            Ok(Refreshed::Updated) => writeln!(out, "{name}: updated")?,
+            Ok(Refreshed::AlreadyCurrent) => writeln!(out, "{name}: already up to date")?,
+            Err(reason) => writeln!(out, "{name}: not refreshed, {reason}")?,
         }
     }
     Ok(())

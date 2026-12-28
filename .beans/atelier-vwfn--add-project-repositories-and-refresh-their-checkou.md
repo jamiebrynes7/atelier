@@ -1,11 +1,11 @@
 ---
 # atelier-vwfn
 title: Add project repositories and refresh their checkouts
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:16Z
+updated_at: 2026-12-28T14:53:02Z
 parent: atelier-s98w
 blocked_by:
     - atelier-u9ou

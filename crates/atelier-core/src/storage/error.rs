@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::domain::{ticket, workstream};
+use crate::domain::{repository, ticket, workstream};
 use crate::git::GitError;
 use crate::storage::document::Malformed;
 use crate::storage::history::UnreadableLine;
@@ -30,6 +30,8 @@ pub enum Error {
         id: workstream::Id,
         paths: Vec<PathBuf>,
     },
+    #[error("no repository is registered as {0}")]
+    UnknownRepository(repository::Name),
     #[error(transparent)]
     Unreadable(#[from] Unreadable),
     #[error("{}: {line}", path.display())]
@@ -38,14 +40,16 @@ pub enum Error {
     AlreadyExists(PathBuf),
     #[error("{} has uncommitted changes; commit or discard them first", .0.display())]
     UncommittedChanges(PathBuf),
-    #[error("{} is not the text of a ticket, a workstream or a spec", .0.display())]
+    #[error("{} is not the text of a ticket, workstream, spec or brief, nor a file of settings", .0.display())]
     NotEditable(PathBuf),
-    #[error("{} was not created by atelier; add tickets and workstreams with its commands", .0.display())]
+    #[error("{} was not created by atelier; add tickets, workstreams and repositories with its commands", .0.display())]
     NotCreatedHere(PathBuf),
     #[error("{}: the field `{field}` was changed by hand; restore it and use a command to change it", path.display())]
     FieldChangedByHand { path: PathBuf, field: String },
     #[error("could not write the fields: {0}")]
     Fields(#[from] serde_saphyr::ser::Error),
+    #[error("could not write the settings: {0}")]
+    Settings(#[from] toml::ser::Error),
     #[error("could not convert to JSON: {0}")]
     Json(#[from] serde_json::Error),
     #[error("could not generate an id: {0}")]
