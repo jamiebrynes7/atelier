@@ -2,6 +2,7 @@ pub mod error;
 pub mod import;
 mod launch;
 pub mod leases;
+pub mod reports;
 pub mod repositories;
 pub mod runs;
 pub mod slots;

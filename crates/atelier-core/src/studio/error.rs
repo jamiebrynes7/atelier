@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::checkout;
+use crate::domain::report::Problems;
 use crate::domain::repository::Branch;
 use crate::domain::run::{self, FailedDispatch};
 use crate::domain::worker::{Model, PermissionMode, Provider};
 use crate::domain::{agent, criteria, host, repository, ticket, workstream};
 use crate::paseo;
-use crate::paseo::plugin;
+use crate::paseo::{chat, plugin};
 use crate::storage;
 use crate::storage::host::settings_file;
 use crate::studio::import;
@@ -135,10 +136,18 @@ pub enum StudioError {
         failure: FailedDispatch,
         unrecorded: Box<StudioError>,
     },
+    #[error("the dispatch of {0} has not finished, so it has no worker")]
+    NoWorker(run::Id),
+    #[error("{run} ended as {outcome} without a report")]
+    EndedWithoutReport { run: run::Id, outcome: run::Outcome },
+    #[error("the worker of {0} has not reported")]
+    NotReported(run::Id),
+    #[error("could not read the chat of the worker of {run}: {reason}")]
+    Chat { run: run::Id, reason: chat::Error },
+    #[error("the latest report of {run} was not saved, because of:{problems}")]
+    InvalidReport { run: run::Id, problems: Problems },
     #[error(transparent)]
     Paseo(#[from] paseo::Error),
-    #[error(transparent)]
-    RepositoryName(#[from] repository::InvalidName),
     #[error(transparent)]
     Import(#[from] import::Error),
     #[error("could not read the clock: {0}")]

@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::Path;
 
-use atelier_core::domain::brief::Passage;
+use atelier_core::domain::passage::Passage;
 use atelier_core::domain::worker::{Model, PermissionMode};
 use atelier_core::domain::{repository, run, ticket};
+use atelier_core::studio::reports::UnreadableRun;
 use atelier_core::studio::runs;
 use clap::{Args, Subcommand};
 
@@ -26,6 +27,18 @@ enum RunCommand {
         long_about = "Start a worker for a ticket that the calling thread has leased, in its own worktree of the project, from the latest commit of the base branch. The worker gets a brief made of --context, the ticket's title and criteria, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
     )]
     Start(StartArgs),
+    #[command(
+        about = "Save the latest report from a worker's chat with its run",
+        long_about = "Save the latest report from a worker's chat with its run, and record it in the ticket's history. It frees the worker's slot. A probe ends with it, and so does a change that reported rejected or failed. A report that is incomplete is not saved, and every problem is named; the worker isn't told."
+    )]
+    Collect { run: run::Id },
+    #[command(about = "Show a run, its report and what its worker is waiting for")]
+    Show { run: run::Id },
+    #[command(
+        about = "List what workers are waiting for the user to do",
+        long_about = "List what workers are waiting for the user to do, longest waiting first, for every run that has not ended and has no saved report. If a worker's chat can't be read, the others are still listed, and the command fails."
+    )]
+    Requests,
 }
 
 #[derive(Args)]
@@ -68,12 +81,47 @@ struct StartArgs {
 impl RunArgs {
     pub(crate) fn run(self) -> Result<(), Failure> {
         let studio = self.context.open_studio()?;
-        let RunCommand::Start(args) = self.command;
-        let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
-        let stored = studio.start_run(&args.try_into()?, &thread)?;
-        match self.context.json {
-            true => output::run_json(&stored)?,
-            false => output::run_text(&stored)?,
+        let json = self.context.json;
+        match self.command {
+            RunCommand::Start(args) => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let stored = studio.start_run(&args.try_into()?, &thread)?;
+                match json {
+                    true => output::run::started_json(&stored)?,
+                    false => output::run::started_text(&stored)?,
+                }
+            }
+            RunCommand::Collect { run } => {
+                let collected = studio.collect_report(&run)?;
+                if !collected.ignored.is_empty() {
+                    let fields = collected.ignored.join(", ");
+                    eprintln!("atelier: ignored fields in the report of {run}: {fields}");
+                }
+                match json {
+                    true => output::run::collected_json(&collected)?,
+                    false => output::run::collected_text(&collected)?,
+                }
+            }
+            RunCommand::Show { run } => {
+                let shown = studio.show_run(&run)?;
+                match json {
+                    true => output::run::shown_json(&shown)?,
+                    false => output::run::shown_text(&shown)?,
+                }
+            }
+            RunCommand::Requests => {
+                let requests = studio.open_requests()?;
+                match json {
+                    true => output::run::requests_json(&requests)?,
+                    false => output::run::requests_text(&requests)?,
+                }
+                for UnreadableRun { run, reason } in &requests.unreadable {
+                    eprintln!("atelier: {run}: {reason}");
+                }
+                if !requests.unreadable.is_empty() {
+                    return Err(Failure::UnreadableRuns);
+                }
+            }
         }
         Ok(())
     }

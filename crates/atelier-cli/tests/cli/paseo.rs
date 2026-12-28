@@ -27,6 +27,7 @@ pub enum Fault {
     GarbledAfter(&'static str),
     MisplacingBranches,
     KeepingDirectories,
+    Vague,
     Unreachable,
     Garbled,
     Hanging,
@@ -42,7 +43,14 @@ impl Paseo {
         let paseo = Self {
             directory: tempfile::tempdir().unwrap(),
         };
-        for directory in ["agents", "bin", "parents", "workspaces", "worktrees"] {
+        for directory in [
+            "agents",
+            "bin",
+            "chats",
+            "parents",
+            "workspaces",
+            "worktrees",
+        ] {
             fs::create_dir(paseo.path(directory)).unwrap();
         }
         let git = search_directories()
@@ -83,6 +91,24 @@ impl Paseo {
         fs::write(path, inspected.to_string()).unwrap();
     }
 
+    pub fn log(&self, agent: &str, item: &Value) {
+        let path = self.path("chats").join(agent);
+        let mut chat: Value = match fs::read(&path) {
+            Ok(content) => serde_json::from_slice(&content).unwrap(),
+            Err(_) => json!({"agentId": agent, "items": []}),
+        };
+        chat["items"].as_array_mut().unwrap().push(item.clone());
+        fs::write(path, chat.to_string()).unwrap();
+    }
+
+    pub fn report_settings(&self, agent: &str, model: &str, mode: &str) {
+        let path = self.path("agents").join(agent);
+        let mut inspected: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        inspected["Model"] = json!(model);
+        inspected["Mode"] = json!(mode);
+        fs::write(path, inspected.to_string()).unwrap();
+    }
+
     pub fn list_plugins(&self, plugins: &Value) {
         fs::write(self.path("plugins"), plugins.to_string()).unwrap();
     }
@@ -93,6 +119,11 @@ impl Paseo {
             Fault::GarbledAfter(command) => &marker("garbled-after", command),
             Fault::MisplacingBranches => "misplacing",
             Fault::KeepingDirectories => "keeping",
+            Fault::Vague => {
+                let vague =
+                    r#""Provider":"claude","Model":"-","Mode":"default","AvailableModes":null"#;
+                return fs::write(self.path("vague"), vague).unwrap();
+            }
             Fault::Unreachable => "unreachable",
             Fault::Garbled => "garbled",
             Fault::Hanging => "hanging",

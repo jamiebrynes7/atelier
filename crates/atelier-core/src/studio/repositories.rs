@@ -53,7 +53,7 @@ impl Studio {
         };
         let name = match args.name {
             Some(name) => name,
-            None => remote.project_name().parse()?,
+            None => remote.project_name().clone(),
         };
 
         let mut change = self.storage.begin()?;

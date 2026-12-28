@@ -1,9 +1,12 @@
+pub mod chat;
+pub(crate) mod inspect;
 pub mod plugin;
 pub mod presence;
 pub(crate) mod provider;
 pub(crate) mod workspace;
 
 use std::io::{self, Read};
+use std::panic;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -14,7 +17,7 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 const PROGRAM: &str = "paseo";
-const PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const CALLER: &str = "PASEO_AGENT_ID";
 
@@ -42,6 +45,8 @@ pub enum Error {
     Refused { code: String, message: String },
     #[error("paseo gave an unexpected answer: {0}")]
     Unexpected(serde_json::Error),
+    #[error("paseo failed: {0}")]
+    Failed(String),
     #[error("paseo answered about another agent, {0}")]
     OtherAgent(String),
 }
@@ -111,7 +116,12 @@ impl Answer {
             .map(<[u8]>::len)
             .sum();
         let Refusal { error } =
-            serde_json::from_slice(&self.stderr[progress..]).map_err(Error::Unexpected)?;
+            serde_json::from_slice(&self.stderr[progress..]).map_err(|unexpected| {
+                match String::from_utf8_lossy(&self.stderr).lines().next() {
+                    Some(line) if progress == self.stderr.len() => Error::Failed(line.to_owned()),
+                    Some(_) | None => Error::Unexpected(unexpected),
+                }
+            })?;
         Err(Error::Refused {
             code: error.code,
             message: error.message,
@@ -127,4 +137,22 @@ fn read_in_background(mut stream: impl Read + Send + 'static) -> Receiver<io::Re
         sender.send(read).ok();
     });
     receiver
+}
+
+pub(crate) fn ask_each<T: Send, A: Send>(about: Vec<T>, ask: impl Fn(T) -> A + Sync) -> Vec<A> {
+    let ask = &ask;
+    thread::scope(|scope| {
+        let asking: Vec<_> = about
+            .into_iter()
+            .map(|about| scope.spawn(move || ask(about)))
+            .collect();
+        asking
+            .into_iter()
+            .map(|asked| {
+                asked
+                    .join()
+                    .unwrap_or_else(|panic| panic::resume_unwind(panic))
+            })
+            .collect()
+    })
 }

@@ -21,7 +21,7 @@ struct Listed {
 }
 
 pub(crate) fn models(provider: &Provider) -> Result<Vec<Model>, Error> {
-    let args = ["provider", "models", &provider.to_string(), "--json"];
+    let args = ["provider", "models", provider.as_ref(), "--json"];
     let offered: Vec<Offered> = Answer::to(&args, PATIENCE)?.read()?;
     Ok(offered.into_iter().map(|model| model.id).collect())
 }

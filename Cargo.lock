@@ -69,6 +69,7 @@ version = "0.1.0"
 dependencies = [
  "atelier-core",
  "clap",
+ "jiff",
  "serde",
  "serde_json",
  "tempfile",

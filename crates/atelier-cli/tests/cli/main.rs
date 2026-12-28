@@ -1,8 +1,10 @@
 mod commit;
+mod dispatcher;
 mod history;
 mod import;
 mod lease;
 mod paseo;
+mod report;
 mod repository;
 mod run;
 mod studio;

@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::domain::criteria::Criterion;
+use crate::domain::history::{self, Event, RunEnd};
 use crate::domain::repository::{self, Branch, Commit};
 use crate::domain::title::Title;
+use crate::domain::worker::{Model, PermissionMode, Provider, Settings};
 use crate::domain::{agent, host, ticket};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +27,21 @@ pub struct Run {
     pub worker: Option<Worker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<End>,
+}
+
+impl Run {
+    #[must_use = "the history records the end of a run"]
+    pub(crate) fn finish(&mut self, id: &Id, end: End) -> Event {
+        let ended = Event {
+            time: end.at,
+            kind: history::Kind::RunEnded(RunEnd {
+                run: id.clone(),
+                outcome: end.outcome,
+            }),
+        };
+        self.end = Some(end);
+        ended
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -165,6 +182,44 @@ pub struct InvalidKind;
 pub struct Worker {
     pub agent: agent::Id,
     pub workspace: WorkspaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Model>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+}
+
+impl Worker {
+    pub(crate) fn new(agent: agent::Id, workspace: WorkspaceId) -> Self {
+        Self {
+            agent,
+            workspace,
+            provider: None,
+            model: None,
+            permission_mode: None,
+        }
+    }
+
+    pub(crate) fn fill_in(&mut self, observed: Settings) {
+        let known = Settings {
+            provider: self.provider.take(),
+            model: self.model.take(),
+            permission_mode: self.permission_mode.take(),
+        };
+        let Settings {
+            provider,
+            model,
+            permission_mode,
+        } = known.or(observed);
+        self.provider = provider;
+        self.model = model;
+        self.permission_mode = permission_mode;
+    }
+
+    pub(crate) fn is_fully_known(&self) -> bool {
+        self.provider.is_some() && self.model.is_some() && self.permission_mode.is_some()
+    }
 }
 
 text_type!(WorkspaceId, "a workspace id");
@@ -181,12 +236,16 @@ pub struct End {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
+    Answered,
+    Rejected,
     Failed,
 }
 
 impl Display for Outcome {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(match self {
+            Self::Answered => "answered",
+            Self::Rejected => "rejected",
             Self::Failed => "failed",
         })
     }
