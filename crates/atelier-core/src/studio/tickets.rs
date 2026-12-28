@@ -4,25 +4,23 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 
+use crate::domain::history;
+use crate::domain::ticket;
+use crate::domain::workstream;
 use crate::studio::error::{StudioError, UnreadableDocument};
 use crate::studio::history::HISTORY_FILE;
 use crate::studio::places::{Scope, is_archived, workstream_folder_name};
 use crate::studio::write::{FileChange, WriteLock};
 use crate::studio::{INBOX, Studio};
-use crate::ticket::fields::TicketFields;
-use crate::ticket::history::{Event, EventKind};
-use crate::ticket::id::TicketId;
-use crate::ticket::{self, Ticket};
-use crate::workstream::id::WorkstreamId;
 
 pub(crate) const TICKET_FILE: &str = "ticket.md";
 
 #[derive(Debug)]
 pub struct StoredTicket {
-    pub ticket: Ticket,
+    pub ticket: ticket::Ticket,
     pub path: PathBuf,
-    pub workstream: Option<WorkstreamId>,
-    pub open_blockers: BTreeSet<TicketId>,
+    pub workstream: Option<workstream::Id>,
+    pub open_blockers: BTreeSet<ticket::Id>,
 }
 
 #[derive(Debug, Default)]
@@ -34,7 +32,7 @@ pub struct TicketListing {
 #[derive(Debug, Clone, Default)]
 pub struct TicketFilter {
     pub include_archived: bool,
-    pub workstream: Option<WorkstreamId>,
+    pub workstream: Option<workstream::Id>,
     pub text: Option<String>,
 }
 
@@ -46,12 +44,12 @@ pub enum Edited {
 
 #[derive(Debug, Default)]
 struct OpenTickets {
-    ids: BTreeSet<TicketId>,
+    ids: BTreeSet<ticket::Id>,
     unreadable: Vec<PathBuf>,
 }
 
 impl OpenTickets {
-    fn blocking(&self, fields: &TicketFields) -> BTreeSet<TicketId> {
+    fn blocking(&self, fields: &ticket::Fields) -> BTreeSet<ticket::Id> {
         if fields.status.is_closed() {
             return BTreeSet::new();
         }
@@ -63,7 +61,7 @@ impl OpenTickets {
             .collect()
     }
 
-    fn contains(&self, id: &TicketId) -> bool {
+    fn contains(&self, id: &ticket::Id) -> bool {
         self.ids.contains(id) || self.unreadable.iter().any(|folder| id.may_name(folder))
     }
 }
@@ -90,7 +88,7 @@ impl Studio {
         let lock = self.lock()?;
         let folders = self.ticket_folders(Scope::Everywhere)?;
         let id = loop {
-            let id = TicketId::random()?;
+            let id = ticket::Id::random()?;
             if !folders.iter().any(|folder| id.may_name(folder)) {
                 break id;
             }
@@ -98,14 +96,14 @@ impl Studio {
         let folder = Path::new(INBOX).join(id.folder_name(&args.title));
         let created_at = now()?;
         let stored = StoredTicket {
-            ticket: Ticket::draft(id, created_at, args),
+            ticket: ticket::Ticket::draft(id, created_at, args),
             path: folder.join(TICKET_FILE),
             workstream: None,
             open_blockers: BTreeSet::new(),
         };
-        let created = Event {
+        let created = history::Event {
             time: created_at,
-            kind: EventKind::Created,
+            kind: history::Kind::Created,
         };
         let fields = &stored.ticket.fields;
         let message = format!("ticket: add {} {}", fields.id, fields.title);
@@ -115,7 +113,7 @@ impl Studio {
 
     pub fn edit_ticket(
         &self,
-        id: &TicketId,
+        id: &ticket::Id,
         args: ticket::EditArgs,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: edit {id}"), |stored| {
@@ -126,7 +124,7 @@ impl Studio {
 
     pub(crate) fn change_ticket(
         &self,
-        id: &TicketId,
+        id: &ticket::Id,
         message: &str,
         change: impl FnOnce(&mut StoredTicket) -> Result<(), StudioError>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
@@ -139,7 +137,7 @@ impl Studio {
         }
         let event = match before.status == stored.ticket.fields.status {
             true => None,
-            false => Some(Event::status_changed(
+            false => Some(history::Event::status_changed(
                 now()?,
                 before.status,
                 stored.ticket.fields.status,
@@ -153,7 +151,7 @@ impl Studio {
         &self,
         lock: &WriteLock,
         stored: &StoredTicket,
-        event: Option<Event>,
+        event: Option<history::Event>,
         message: &str,
     ) -> Result<(), StudioError> {
         let changes = self.ticket_changes(stored, stored.folder(), event)?;
@@ -164,7 +162,7 @@ impl Studio {
         &self,
         stored: &StoredTicket,
         folder: &Path,
-        event: Option<Event>,
+        event: Option<history::Event>,
     ) -> Result<Vec<FileChange>, StudioError> {
         if self.git.has_uncommitted_changes(&stored.path)? {
             return Err(StudioError::UncommittedChanges(stored.path.clone()));
@@ -203,12 +201,12 @@ impl Studio {
             .collect())
     }
 
-    pub fn ticket(&self, id: &TicketId) -> Result<StoredTicket, StudioError> {
+    pub fn ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
         let folders = self.ticket_folders(Scope::Everywhere)?;
         let mut matching = Vec::new();
         let mut unreadable = None;
         for folder in folders.iter().filter(|folder| id.may_name(folder)) {
-            match self.read_document::<TicketFields>(folder, TICKET_FILE)? {
+            match self.read_document::<ticket::Fields>(folder, TICKET_FILE)? {
                 Some(Ok(ticket)) if ticket.fields.id == *id => matching.push((folder, ticket)),
                 Some(Err(error)) => unreadable = Some(error),
                 Some(Ok(_)) | None => {}
@@ -252,7 +250,7 @@ impl Studio {
     ) -> Result<OpenTickets, StudioError> {
         let mut open = OpenTickets::default();
         for folder in folders {
-            match self.read_document::<TicketFields>(folder, TICKET_FILE)? {
+            match self.read_document::<ticket::Fields>(folder, TICKET_FILE)? {
                 Some(Ok(ticket)) => {
                     open.ids.insert(ticket.fields.id);
                 }
@@ -270,7 +268,7 @@ impl Studio {
         };
         let mut listing = TicketListing::default();
         let mut open = OpenTickets::default();
-        let mut workstreams = HashMap::<OsString, WorkstreamId>::new();
+        let mut workstreams = HashMap::<OsString, workstream::Id>::new();
         for folder in self.workstream_folders(scope)? {
             match self.read_workstream(&folder)? {
                 Some(Ok(workstream)) => {
@@ -283,7 +281,7 @@ impl Studio {
             }
         }
         for folder in self.ticket_folders(scope)? {
-            match self.read_document::<TicketFields>(&folder, TICKET_FILE)? {
+            match self.read_document::<ticket::Fields>(&folder, TICKET_FILE)? {
                 Some(Ok(ticket)) => {
                     if !is_archived(&folder) {
                         open.ids.insert(ticket.fields.id.clone());

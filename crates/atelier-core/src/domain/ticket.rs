@@ -1,0 +1,220 @@
+use std::collections::BTreeSet;
+use std::fmt::{self, Display, Formatter};
+use std::path::Path;
+use std::str::FromStr;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::domain::criteria;
+use crate::domain::document::{self, Document};
+use crate::domain::repository;
+use crate::domain::title::Title;
+
+id_type!(Id, "ticket", "t-");
+
+pub type Ticket = Document<Fields>;
+
+impl Ticket {
+    pub(crate) fn draft(id: Id, created_at: Timestamp, args: CreateArgs) -> Self {
+        Self {
+            fields: Fields {
+                id,
+                title: args.title,
+                status: Status::Draft,
+                priority: args.priority,
+                created_at,
+                labels: args.labels,
+                repositories: args.repositories,
+                review: None,
+                blockers: BTreeSet::new(),
+                criteria: criteria::Criteria::default(),
+            },
+            body: args.body,
+        }
+    }
+
+    pub(crate) fn mentions(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let fields = &self.fields;
+        let criteria = fields.criteria.items().iter();
+        [fields.id.to_string(), fields.title.to_string()]
+            .into_iter()
+            .chain(fields.labels.iter().map(ToString::to_string))
+            .chain(criteria.map(|criterion| criterion.text.to_string()))
+            .any(|part| part.to_lowercase().contains(&text))
+            || self.body.to_lowercase().contains(&text)
+    }
+
+    pub(crate) fn edit(&mut self, args: EditArgs) {
+        if let Some(title) = args.title {
+            self.fields.title = title;
+        }
+        if let Some(priority) = args.priority {
+            self.fields.priority = priority;
+        }
+        args.labels.apply_to(&mut self.fields.labels);
+        args.repositories.apply_to(&mut self.fields.repositories);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fields {
+    pub id: Id,
+    pub title: Title,
+    pub status: Status,
+    pub priority: Priority,
+    pub created_at: Timestamp,
+    #[serde(default)]
+    pub labels: BTreeSet<Label>,
+    #[serde(default)]
+    pub repositories: BTreeSet<repository::Name>,
+    #[serde(default)]
+    pub review: Option<ReviewLevel>,
+    #[serde(default)]
+    pub blockers: BTreeSet<Id>,
+    #[serde(default)]
+    pub criteria: criteria::Criteria,
+}
+
+impl document::Fields for Fields {
+    fn belong_in(&self, folder: &Path) -> bool {
+        self.id.may_name(folder)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Draft,
+    Ready,
+    Accepted,
+    Done,
+    Scrapped,
+}
+
+impl Status {
+    pub fn is_closed(self) -> bool {
+        match self {
+            Self::Draft | Self::Ready | Self::Accepted => false,
+            Self::Done | Self::Scrapped => true,
+        }
+    }
+}
+
+impl Display for Status {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Draft => "draft",
+            Self::Ready => "ready",
+            Self::Accepted => "accepted",
+            Self::Done => "done",
+            Self::Scrapped => "scrapped",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    High,
+    #[default]
+    Normal,
+    Low,
+}
+
+impl FromStr for Priority {
+    type Err = InvalidPriority;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "high" => Ok(Self::High),
+            "normal" => Ok(Self::Normal),
+            "low" => Ok(Self::Low),
+            _ => Err(InvalidPriority),
+        }
+    }
+}
+
+impl Display for Priority {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::High => "high",
+            Self::Normal => "normal",
+            Self::Low => "low",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a priority is `high`, `normal` or `low`")]
+pub struct InvalidPriority;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewLevel {
+    #[default]
+    Full,
+    Light,
+}
+
+impl FromStr for ReviewLevel {
+    type Err = InvalidReviewLevel;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "full" => Ok(Self::Full),
+            "light" => Ok(Self::Light),
+            _ => Err(InvalidReviewLevel),
+        }
+    }
+}
+
+impl Display for ReviewLevel {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Full => "full",
+            Self::Light => "light",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a review level is `full` or `light`")]
+pub struct InvalidReviewLevel;
+
+text_type!(Label, "a label");
+
+#[derive(Debug, Clone)]
+pub struct CreateArgs {
+    pub title: Title,
+    pub priority: Priority,
+    pub labels: BTreeSet<Label>,
+    pub repositories: BTreeSet<repository::Name>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct EditArgs {
+    pub title: Option<Title>,
+    pub priority: Option<Priority>,
+    pub labels: Diff<Label>,
+    pub repositories: Diff<repository::Name>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Diff<T> {
+    pub add: Vec<T>,
+    pub remove: Vec<T>,
+}
+
+impl<T: Ord> Diff<T> {
+    fn apply_to(self, set: &mut BTreeSet<T>) {
+        set.extend(self.add);
+        for item in &self.remove {
+            set.remove(item);
+        }
+    }
+}

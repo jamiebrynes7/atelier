@@ -1,22 +1,21 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::document::Document;
+use crate::domain::document::Document;
+use crate::domain::ticket;
+use crate::domain::title::Title;
+use crate::domain::workstream;
 use crate::studio::error::{StudioError, UnreadableDocument};
 use crate::studio::places::{Scope, TICKETS, archived, restored};
 use crate::studio::tickets::{Edited, TICKET_FILE, TicketFilter, now};
 use crate::studio::write::FileChange;
 use crate::studio::{ARCHIVE, Studio, WORKSTREAMS};
-use crate::ticket::fields::{TicketFields, Title};
-use crate::ticket::id::TicketId;
-use crate::workstream::id::WorkstreamId;
-use crate::workstream::{Closing, Workstream, WorkstreamFields, WorkstreamStatus};
 
 pub(crate) const WORKSTREAM_FILE: &str = "workstream.md";
 
 #[derive(Debug)]
 pub struct StoredWorkstream {
-    pub workstream: Workstream,
+    pub workstream: workstream::Workstream,
     pub path: PathBuf,
 }
 
@@ -29,7 +28,7 @@ pub struct WorkstreamListing {
 #[derive(Debug)]
 pub struct ListedWorkstream {
     pub stored: StoredWorkstream,
-    pub open_tickets: Vec<TicketId>,
+    pub open_tickets: Vec<ticket::Id>,
 }
 
 impl StoredWorkstream {
@@ -47,7 +46,7 @@ impl Studio {
         let lock = self.lock()?;
         let folders = self.workstream_folders(Scope::Everywhere)?;
         let id = loop {
-            let id = WorkstreamId::random()?;
+            let id = workstream::Id::random()?;
             if !folders.iter().any(|folder| id.may_name(folder)) {
                 break id;
             }
@@ -57,10 +56,10 @@ impl Studio {
             .join(WORKSTREAM_FILE);
         let message = format!("workstream: add {id} {title}");
         let workstream = Document {
-            fields: WorkstreamFields {
+            fields: workstream::Fields {
                 id,
                 title,
-                status: WorkstreamStatus::Open,
+                status: workstream::Status::Open,
                 created_at: now()?,
             },
             body,
@@ -73,7 +72,7 @@ impl Studio {
 
     pub fn rename_workstream(
         &self,
-        id: &WorkstreamId,
+        id: &workstream::Id,
         title: Title,
     ) -> Result<(StoredWorkstream, Edited), StudioError> {
         let lock = self.lock()?;
@@ -89,13 +88,13 @@ impl Studio {
 
     pub fn close_workstream(
         &self,
-        id: &WorkstreamId,
-        closing: Closing,
+        id: &workstream::Id,
+        closing: workstream::Closing,
     ) -> Result<StoredWorkstream, StudioError> {
         let lock = self.lock()?;
         let mut stored = self.workstream(id)?;
         let status = stored.workstream.fields.status;
-        if status != WorkstreamStatus::Open {
+        if status != workstream::Status::Open {
             return Err(StudioError::WorkstreamClosed {
                 id: id.clone(),
                 status,
@@ -117,11 +116,11 @@ impl Studio {
         self.workstream(id)
     }
 
-    pub fn reopen_workstream(&self, id: &WorkstreamId) -> Result<StoredWorkstream, StudioError> {
+    pub fn reopen_workstream(&self, id: &workstream::Id) -> Result<StoredWorkstream, StudioError> {
         let lock = self.lock()?;
         let stored = self.workstream(id)?;
         let changes = match stored.folder().file_name() {
-            Some(name) if stored.workstream.fields.status != WorkstreamStatus::Open => {
+            Some(name) if stored.workstream.fields.status != workstream::Status::Open => {
                 self.reopening(name)?
             }
             _ => return Err(StudioError::WorkstreamNotClosed(id.clone())),
@@ -139,7 +138,7 @@ impl Studio {
             workstream,
             path: folder.join(WORKSTREAM_FILE),
         };
-        stored.workstream.fields.status = WorkstreamStatus::Open;
+        stored.workstream.fields.status = workstream::Status::Open;
         let open = restored(&folder);
         let tickets = folder.join(TICKETS);
         let mut changes = self.moves(&folder, open)?;
@@ -150,7 +149,7 @@ impl Studio {
         Ok(changes)
     }
 
-    pub fn workstream(&self, id: &WorkstreamId) -> Result<StoredWorkstream, StudioError> {
+    pub fn workstream(&self, id: &workstream::Id) -> Result<StoredWorkstream, StudioError> {
         let mut matching = Vec::new();
         let mut unreadable = None;
         for folder in self.workstream_folders(Scope::Everywhere)? {
@@ -211,7 +210,10 @@ impl Studio {
         Ok(listing)
     }
 
-    pub(crate) fn workstream_in(&self, name: &OsStr) -> Result<Workstream, StudioError> {
+    pub(crate) fn workstream_in(
+        &self,
+        name: &OsStr,
+    ) -> Result<workstream::Workstream, StudioError> {
         let open = Path::new(WORKSTREAMS).join(name);
         for folder in [open.clone(), archived(&open)] {
             if let Some(workstream) = self.read_workstream(&folder)? {
@@ -224,8 +226,8 @@ impl Studio {
     pub(crate) fn read_workstream(
         &self,
         folder: &Path,
-    ) -> Result<Option<Result<Workstream, UnreadableDocument>>, StudioError> {
-        self.read_document::<WorkstreamFields>(folder, WORKSTREAM_FILE)
+    ) -> Result<Option<Result<workstream::Workstream, UnreadableDocument>>, StudioError> {
+        self.read_document::<workstream::Fields>(folder, WORKSTREAM_FILE)
     }
 
     fn workstream_write(
@@ -242,14 +244,14 @@ impl Studio {
         })
     }
 
-    fn open_tickets_in(&self, workstream: &Path) -> Result<Vec<TicketId>, StudioError> {
+    fn open_tickets_in(&self, workstream: &Path) -> Result<Vec<ticket::Id>, StudioError> {
         let tickets = workstream.join(TICKETS);
         let mut open = Vec::new();
         for folder in self.ticket_folders(Scope::Open)? {
             if !folder.starts_with(&tickets) {
                 continue;
             }
-            if let Some(ticket) = self.read_document::<TicketFields>(&folder, TICKET_FILE)? {
+            if let Some(ticket) = self.read_document::<ticket::Fields>(&folder, TICKET_FILE)? {
                 open.push(ticket?.fields.id);
             }
         }

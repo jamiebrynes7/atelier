@@ -8,10 +8,9 @@ use serde_json::Map;
 use tempfile::TempDir;
 
 use super::*;
+use crate::domain::history;
+use crate::domain::ticket;
 use crate::studio::tickets::StoredTicket;
-use crate::ticket::CreateArgs;
-use crate::ticket::fields::Priority;
-use crate::ticket::history::EventKind;
 
 const WRITERS: usize = 8;
 const EVENTS_EACH: usize = 5;
@@ -40,9 +39,9 @@ impl Fixture {
         }
         let (studio, _) = Studio::init(directory.path()).unwrap();
         let ticket = studio
-            .add_ticket(CreateArgs {
+            .add_ticket(ticket::CreateArgs {
                 title: "Contended".parse().unwrap(),
-                priority: Priority::Normal,
+                priority: ticket::Priority::Normal,
                 labels: BTreeSet::new(),
                 repositories: BTreeSet::new(),
                 body: String::new(),
@@ -55,7 +54,7 @@ impl Fixture {
         }
     }
 
-    fn id(&self) -> &TicketId {
+    fn id(&self) -> &ticket::Id {
         &self.ticket.ticket.fields.id
     }
 
@@ -83,12 +82,12 @@ impl Fixture {
     }
 }
 
-fn record(studio: &Studio, id: &TicketId, kind: &str) -> Result<(), StudioError> {
+fn record(studio: &Studio, id: &ticket::Id, kind: &str) -> Result<(), StudioError> {
     let lock = studio.lock()?;
     let stored = studio.ticket(id)?;
-    let event = Event {
+    let event = history::Event {
         time: Timestamp::now(),
-        kind: EventKind::Unknown {
+        kind: history::Kind::Unknown {
             name: kind.to_owned(),
             details: Map::new(),
         },
@@ -166,10 +165,10 @@ fn a_refused_commit_leaves_neither_the_change_nor_its_event() {
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
 
     let mut changed = studio.ticket(fixture.id()).unwrap();
-    changed.ticket.fields.priority = Priority::High;
-    let event = Event {
+    changed.ticket.fields.priority = ticket::Priority::High;
+    let event = history::Event {
         time: Timestamp::now(),
-        kind: EventKind::Created,
+        kind: history::Kind::Created,
     };
     let lock = studio.lock().unwrap();
     let refused = studio.commit_ticket(&lock, &changed, Some(event), "refused");

@@ -6,76 +6,15 @@ use serde_json::error::Category;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
-use crate::ticket::fields::Status;
+use crate::domain::ticket;
 
 const CREATED: &str = "created";
 const STATUS_CHANGED: &str = "status_changed";
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Record", into = "Record")]
-pub struct Event {
-    pub time: Timestamp,
-    pub kind: EventKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EventKind {
-    Created,
-    StatusChanged(StatusChange),
-    Unknown {
-        name: String,
-        details: Map<String, Value>,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct StatusChange {
-    pub from: Status,
-    pub to: Status,
-}
 
 #[derive(Debug, Default)]
 pub struct History {
     pub events: Vec<Event>,
     pub unreadable: Vec<UnreadableLine>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("line {number}: {reason}")]
-pub struct UnreadableLine {
-    pub number: usize,
-    pub reason: MalformedEvent,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum MalformedEvent {
-    #[error("the event is not valid JSON")]
-    NotJson,
-    #[error("a field of the event is missing or invalid")]
-    NotAnEvent,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Record {
-    time: Timestamp,
-    kind: String,
-    #[serde(flatten)]
-    details: Map<String, Value>,
-}
-
-impl Event {
-    pub(crate) fn status_changed(time: Timestamp, from: Status, to: Status) -> Self {
-        Self {
-            time,
-            kind: EventKind::StatusChanged(StatusChange { from, to }),
-        }
-    }
-
-    pub(crate) fn to_line(&self) -> Result<Vec<u8>, serde_json::Error> {
-        let mut line = serde_json::to_vec(self)?;
-        line.push(b'\n');
-        Ok(line)
-    }
 }
 
 impl History {
@@ -95,6 +34,32 @@ impl History {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Record", into = "Record")]
+pub struct Event {
+    pub time: Timestamp,
+    pub kind: Kind,
+}
+
+impl Event {
+    pub(crate) fn status_changed(
+        time: Timestamp,
+        from: ticket::Status,
+        to: ticket::Status,
+    ) -> Self {
+        Self {
+            time,
+            kind: Kind::StatusChanged(StatusChange { from, to }),
+        }
+    }
+
+    pub(crate) fn to_line(&self) -> Result<Vec<u8>, serde_json::Error> {
+        let mut line = serde_json::to_vec(self)?;
+        line.push(b'\n');
+        Ok(line)
+    }
+}
+
 impl TryFrom<Record> for Event {
     type Error = serde_json::Error;
 
@@ -102,11 +67,11 @@ impl TryFrom<Record> for Event {
         Ok(Self {
             time: record.time,
             kind: match record.kind.as_str() {
-                CREATED => EventKind::Created,
-                STATUS_CHANGED => EventKind::StatusChanged(StatusChange::deserialize(
-                    Value::Object(record.details),
-                )?),
-                _ => EventKind::Unknown {
+                CREATED => Kind::Created,
+                STATUS_CHANGED => {
+                    Kind::StatusChanged(StatusChange::deserialize(Value::Object(record.details))?)
+                }
+                _ => Kind::Unknown {
                     name: record.kind,
                     details: record.details,
                 },
@@ -115,23 +80,45 @@ impl TryFrom<Record> for Event {
     }
 }
 
-impl From<Event> for Record {
-    fn from(event: Event) -> Self {
-        let kind = event.kind.to_string();
-        let details = match event.kind {
-            EventKind::Created => Map::new(),
-            EventKind::StatusChanged(StatusChange { from, to }) => Map::from_iter([
-                ("from".to_owned(), from.to_string().into()),
-                ("to".to_owned(), to.to_string().into()),
-            ]),
-            EventKind::Unknown { details, .. } => details,
-        };
-        Self {
-            time: event.time,
-            kind,
-            details,
-        }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Created,
+    StatusChanged(StatusChange),
+    Unknown {
+        name: String,
+        details: Map<String, Value>,
+    },
+}
+
+impl Display for Kind {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Created => CREATED,
+            Self::StatusChanged(_) => STATUS_CHANGED,
+            Self::Unknown { name, .. } => name,
+        })
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct StatusChange {
+    pub from: ticket::Status,
+    pub to: ticket::Status,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("line {number}: {reason}")]
+pub struct UnreadableLine {
+    pub number: usize,
+    pub reason: MalformedEvent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum MalformedEvent {
+    #[error("the event is not valid JSON")]
+    NotJson,
+    #[error("a field of the event is missing or invalid")]
+    NotAnEvent,
 }
 
 impl From<serde_json::Error> for MalformedEvent {
@@ -143,13 +130,30 @@ impl From<serde_json::Error> for MalformedEvent {
     }
 }
 
-impl Display for EventKind {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.pad(match self {
-            Self::Created => CREATED,
-            Self::StatusChanged(_) => STATUS_CHANGED,
-            Self::Unknown { name, .. } => name,
-        })
+#[derive(Serialize, Deserialize)]
+struct Record {
+    time: Timestamp,
+    kind: String,
+    #[serde(flatten)]
+    details: Map<String, Value>,
+}
+
+impl From<Event> for Record {
+    fn from(event: Event) -> Self {
+        let kind = event.kind.to_string();
+        let details = match event.kind {
+            Kind::Created => Map::new(),
+            Kind::StatusChanged(StatusChange { from, to }) => Map::from_iter([
+                ("from".to_owned(), from.to_string().into()),
+                ("to".to_owned(), to.to_string().into()),
+            ]),
+            Kind::Unknown { details, .. } => details,
+        };
+        Self {
+            time: event.time,
+            kind,
+            details,
+        }
     }
 }
 
@@ -187,9 +191,9 @@ mod tests {
         let history = History::parse(line.as_bytes());
         assert_eq!(
             history.events[0].kind,
-            EventKind::StatusChanged(StatusChange {
-                from: Status::Draft,
-                to: Status::Ready,
+            Kind::StatusChanged(StatusChange {
+                from: ticket::Status::Draft,
+                to: ticket::Status::Ready,
             })
         );
         assert_eq!(serde_json::to_string(&history.events[0]).unwrap(), line);

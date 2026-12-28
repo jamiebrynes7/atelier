@@ -1,13 +1,11 @@
 use std::collections::BTreeSet;
 
+use atelier_core::domain::criteria;
+use atelier_core::domain::repository;
+use atelier_core::domain::ticket;
+use atelier_core::domain::title::Title;
+use atelier_core::domain::workstream;
 use atelier_core::studio::tickets::{Edited, StoredTicket, TicketFilter};
-use atelier_core::ticket::criteria::CriterionId;
-use atelier_core::ticket::fields::{
-    CriterionText, Label, Priority, RepositoryName, ReviewLevel, Title,
-};
-use atelier_core::ticket::id::TicketId;
-use atelier_core::ticket::{self, Diff};
-use atelier_core::workstream::id::WorkstreamId;
 use clap::{Args, Subcommand};
 
 use crate::commands::{Context, body_text};
@@ -29,47 +27,47 @@ enum TicketCommand {
     #[command(about = "List tickets, highest priority first, then oldest first")]
     List(ListArgs),
     #[command(about = "Show a ticket")]
-    Show { id: TicketId },
+    Show { id: ticket::Id },
     #[command(about = "Show what happened to a ticket, oldest first")]
-    History { id: TicketId },
+    History { id: ticket::Id },
     #[command(about = "Change the fields of a ticket")]
     Edit(EditArgs),
     #[command(subcommand, about = "Change what a ticket is checked against")]
     Criterion(CriterionCommand),
     #[command(about = "Make a ticket wait for others")]
     Block {
-        id: TicketId,
+        id: ticket::Id,
         #[arg(long = "on", value_name = "ID", required = true)]
-        blockers: Vec<TicketId>,
+        blockers: Vec<ticket::Id>,
     },
     #[command(about = "Stop a ticket from waiting for others")]
     Unblock {
-        id: TicketId,
+        id: ticket::Id,
         #[arg(long = "on", value_name = "ID", required = true)]
-        blockers: Vec<TicketId>,
+        blockers: Vec<ticket::Id>,
     },
     #[command(about = "Move a ticket into a workstream")]
     Move {
-        id: TicketId,
-        workstream: WorkstreamId,
+        id: ticket::Id,
+        workstream: workstream::Id,
     },
     #[command(
         about = "Approve a ticket for work; only the user decides that",
         long_about = "Approve a ticket for work. Only the user decides that a ticket is ready. On a ticket that is already ready, this changes its review level."
     )]
     Ready {
-        id: TicketId,
+        id: ticket::Id,
         #[arg(
             long,
             default_value_t,
             help = "full, or light for mechanical changes covered by tests"
         )]
-        review: ReviewLevel,
+        review: ticket::ReviewLevel,
     },
     #[command(about = "Close a ticket that will not be done, and archive it")]
-    Scrap { id: TicketId },
+    Scrap { id: ticket::Id },
     #[command(about = "Return a closed ticket to draft, and reopen its workstream if needed")]
-    Reopen { id: TicketId },
+    Reopen { id: ticket::Id },
 }
 
 #[derive(Args)]
@@ -77,7 +75,7 @@ struct ListArgs {
     #[arg(long, help = "Include closed tickets")]
     archived: bool,
     #[arg(long, value_name = "ID", help = "Only tickets of this workstream")]
-    workstream: Option<WorkstreamId>,
+    workstream: Option<workstream::Id>,
     #[arg(
         long,
         value_name = "TEXT",
@@ -89,17 +87,20 @@ struct ListArgs {
 #[derive(Subcommand)]
 enum CriterionCommand {
     #[command(about = "Add a criterion")]
-    Add { id: TicketId, text: CriterionText },
+    Add {
+        id: ticket::Id,
+        text: criteria::Text,
+    },
     #[command(about = "Change the text of a criterion, keeping its id")]
     Reword {
-        id: TicketId,
-        criterion: CriterionId,
-        text: CriterionText,
+        id: ticket::Id,
+        criterion: criteria::Id,
+        text: criteria::Text,
     },
     #[command(about = "Remove a criterion; its id is not used again")]
     Remove {
-        id: TicketId,
-        criterion: CriterionId,
+        id: ticket::Id,
+        criterion: criteria::Id,
     },
 }
 
@@ -107,15 +108,15 @@ enum CriterionCommand {
 struct AddArgs {
     title: Title,
     #[arg(long, default_value_t, help = "high, normal or low")]
-    priority: Priority,
+    priority: ticket::Priority,
     #[arg(long = "label", value_name = "LABEL", help = "Repeat for several")]
-    labels: Vec<Label>,
+    labels: Vec<ticket::Label>,
     #[arg(
         long = "repo",
         value_name = "NAME",
         help = "A repository the ticket is about; repeat for several"
     )]
-    repositories: Vec<RepositoryName>,
+    repositories: Vec<repository::Name>,
     #[arg(
         long,
         default_value = "",
@@ -127,7 +128,7 @@ struct AddArgs {
 
 #[derive(Args)]
 struct EditArgs {
-    id: TicketId,
+    id: ticket::Id,
     #[command(flatten)]
     changes: ChangeArgs,
 }
@@ -138,15 +139,15 @@ struct ChangeArgs {
     #[arg(long)]
     title: Option<Title>,
     #[arg(long, help = "high, normal or low")]
-    priority: Option<Priority>,
+    priority: Option<ticket::Priority>,
     #[arg(long = "add-label", value_name = "LABEL")]
-    add_labels: Vec<Label>,
+    add_labels: Vec<ticket::Label>,
     #[arg(long = "remove-label", value_name = "LABEL")]
-    remove_labels: Vec<Label>,
+    remove_labels: Vec<ticket::Label>,
     #[arg(long = "add-repo", value_name = "NAME")]
-    add_repositories: Vec<RepositoryName>,
+    add_repositories: Vec<repository::Name>,
     #[arg(long = "remove-repo", value_name = "NAME")]
-    remove_repositories: Vec<RepositoryName>,
+    remove_repositories: Vec<repository::Name>,
 }
 
 impl TicketArgs {
@@ -289,11 +290,11 @@ impl From<ChangeArgs> for ticket::EditArgs {
         Self {
             title: args.title,
             priority: args.priority,
-            labels: Diff {
+            labels: ticket::Diff {
                 add: args.add_labels,
                 remove: args.remove_labels,
             },
-            repositories: Diff {
+            repositories: ticket::Diff {
                 add: args.add_repositories,
                 remove: args.remove_repositories,
             },

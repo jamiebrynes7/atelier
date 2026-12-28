@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::document::{Document, Fields, MalformedDocument};
+use crate::domain::document::{self, Document, Fields};
 use crate::studio::error::{AtPath, StudioError, UnreadableDocument};
 use crate::studio::{ARCHIVE, INBOX, Studio, WORKSTREAMS};
 
@@ -94,7 +94,7 @@ impl Studio {
         let parsed = Document::<F>::parse(content).and_then(|document| {
             match document.fields.belong_in(folder) {
                 true => Ok(document),
-                false => Err(MalformedDocument::IdDoesNotMatchFolder),
+                false => Err(document::Malformed::IdDoesNotMatchFolder),
             }
         });
         Ok(Some(

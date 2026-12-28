@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::document::{Document, Fields};
+use crate::domain::document::{Document, Fields};
+use crate::domain::ticket;
+use crate::domain::workstream;
 use crate::studio::error::{AtPath, StudioError, UnreadableDocument};
 use crate::studio::places::{TICKETS, restored};
 use crate::studio::tickets::TICKET_FILE;
 use crate::studio::workstreams::WORKSTREAM_FILE;
 use crate::studio::{INBOX, Studio, WORKSTREAMS};
-use crate::ticket::fields::TicketFields;
-use crate::workstream::WorkstreamFields;
 
 const SPECS: &str = "specs";
 
@@ -48,9 +48,9 @@ impl Studio {
                 .strip_prefix(&root)
                 .map_err(|_| StudioError::NotEditable(file.clone()))?;
             match Text::at(path) {
-                Some(Text::Ticket) => self.check_fields::<TicketFields>(path, TICKET_FILE)?,
+                Some(Text::Ticket) => self.check_fields::<ticket::Fields>(path, TICKET_FILE)?,
                 Some(Text::Workstream) => {
-                    self.check_fields::<WorkstreamFields>(path, WORKSTREAM_FILE)?;
+                    self.check_fields::<workstream::Fields>(path, WORKSTREAM_FILE)?;
                 }
                 Some(Text::Spec) if absolute.is_file() => {}
                 Some(Text::Spec) | None => return Err(StudioError::NotEditable(file.clone())),

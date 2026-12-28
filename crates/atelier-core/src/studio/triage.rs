@@ -1,40 +1,38 @@
 use std::collections::BTreeSet;
 
+use crate::domain::criteria;
+use crate::domain::history;
+use crate::domain::ticket;
+use crate::domain::workstream;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::places::{TICKETS, archived, restored, workstream_folder_name};
 use crate::studio::tickets::{Edited, StoredTicket, now};
-use crate::ticket::criteria::CriterionId;
-use crate::ticket::fields::{CriterionText, ReviewLevel, Status};
-use crate::ticket::history::Event;
-use crate::ticket::id::TicketId;
-use crate::workstream::WorkstreamStatus;
-use crate::workstream::id::WorkstreamId;
 
 impl Studio {
     pub fn mark_ready(
         &self,
-        id: &TicketId,
-        review: ReviewLevel,
+        id: &ticket::Id,
+        review: ticket::ReviewLevel,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: mark {id} ready"), |stored| {
             let fields = &mut stored.ticket.fields;
             match fields.status {
-                Status::Draft | Status::Ready => {}
-                status @ (Status::Done | Status::Scrapped) => {
+                ticket::Status::Draft | ticket::Status::Ready => {}
+                status @ (ticket::Status::Done | ticket::Status::Scrapped) => {
                     return Err(StudioError::TicketClosed {
                         id: id.clone(),
                         status,
                     });
                 }
-                status @ Status::Accepted => {
+                status @ ticket::Status::Accepted => {
                     return Err(StudioError::NotADraft {
                         id: id.clone(),
                         status,
                     });
                 }
             }
-            fields.status = Status::Ready;
+            fields.status = ticket::Status::Ready;
             fields.review = Some(review);
             Ok(())
         })
@@ -42,8 +40,8 @@ impl Studio {
 
     pub fn add_blockers(
         &self,
-        id: &TicketId,
-        blockers: &BTreeSet<TicketId>,
+        id: &ticket::Id,
+        blockers: &BTreeSet<ticket::Id>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: block {id}"), |stored| {
             for blocker in blockers {
@@ -60,8 +58,8 @@ impl Studio {
 
     pub fn remove_blockers(
         &self,
-        id: &TicketId,
-        blockers: &BTreeSet<TicketId>,
+        id: &ticket::Id,
+        blockers: &BTreeSet<ticket::Id>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: unblock {id}"), |stored| {
             stored
@@ -73,7 +71,7 @@ impl Studio {
         })
     }
 
-    fn check_blocker(&self, id: &TicketId, blocker: &TicketId) -> Result<(), StudioError> {
+    fn check_blocker(&self, id: &ticket::Id, blocker: &ticket::Id) -> Result<(), StudioError> {
         if blocker == id {
             return Err(StudioError::OwnBlocker { ticket: id.clone() });
         }
@@ -95,8 +93,8 @@ impl Studio {
 
     pub fn add_criterion(
         &self,
-        id: &TicketId,
-        text: CriterionText,
+        id: &ticket::Id,
+        text: criteria::Text,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let message = format!("ticket: add a criterion to {id}");
         self.change_ticket(id, &message, |stored| {
@@ -107,9 +105,9 @@ impl Studio {
 
     pub fn reword_criterion(
         &self,
-        id: &TicketId,
-        criterion: CriterionId,
-        text: CriterionText,
+        id: &ticket::Id,
+        criterion: criteria::Id,
+        text: criteria::Text,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let message = format!("ticket: reword {criterion} of {id}");
         self.change_ticket(id, &message, |stored| {
@@ -119,8 +117,8 @@ impl Studio {
 
     pub fn remove_criterion(
         &self,
-        id: &TicketId,
-        criterion: CriterionId,
+        id: &ticket::Id,
+        criterion: criteria::Id,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let message = format!("ticket: remove {criterion} from {id}");
         self.change_ticket(id, &message, |stored| {
@@ -130,14 +128,14 @@ impl Studio {
 
     pub fn move_ticket(
         &self,
-        id: &TicketId,
-        to: &WorkstreamId,
+        id: &ticket::Id,
+        to: &workstream::Id,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let lock = self.lock()?;
         let stored = self.ticket(id)?;
         self.refuse_closed(&stored)?;
         let workstream = self.workstream(to)?;
-        if workstream.workstream.fields.status != WorkstreamStatus::Open {
+        if workstream.workstream.fields.status != workstream::Status::Open {
             return Err(StudioError::WorkstreamClosed {
                 id: to.clone(),
                 status: workstream.workstream.fields.status,
@@ -155,18 +153,18 @@ impl Studio {
         Ok((self.ticket(id)?, Edited::Changed))
     }
 
-    pub fn scrap_ticket(&self, id: &TicketId) -> Result<StoredTicket, StudioError> {
+    pub fn scrap_ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
         let lock = self.lock()?;
         let mut stored = self.ticket(id)?;
         self.refuse_closed(&stored)?;
-        let event = stored.change_status(Status::Scrapped)?;
+        let event = stored.change_status(ticket::Status::Scrapped)?;
         let folder = archived(stored.folder());
         let changes = self.ticket_changes(&stored, &folder, Some(event))?;
         self.commit(&lock, &changes, &format!("ticket: scrap {id}"))?;
         self.ticket(id)
     }
 
-    pub fn reopen_ticket(&self, id: &TicketId) -> Result<StoredTicket, StudioError> {
+    pub fn reopen_ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
         let lock = self.lock()?;
         let mut stored = self.ticket(id)?;
         let status = stored.ticket.fields.status;
@@ -176,7 +174,7 @@ impl Studio {
                 status,
             });
         }
-        let event = stored.change_status(Status::Draft)?;
+        let event = stored.change_status(ticket::Status::Draft)?;
         stored.ticket.fields.review = None;
         let folder = restored(stored.folder()).to_path_buf();
         let mut changes = self.ticket_changes(&stored, &folder, Some(event))?;
@@ -200,9 +198,9 @@ impl Studio {
 }
 
 impl StoredTicket {
-    fn change_status(&mut self, to: Status) -> Result<Event, StudioError> {
+    fn change_status(&mut self, to: ticket::Status) -> Result<history::Event, StudioError> {
         let fields = &mut self.ticket.fields;
-        let event = Event::status_changed(now()?, fields.status, to);
+        let event = history::Event::status_changed(now()?, fields.status, to);
         fields.status = to;
         Ok(event)
     }

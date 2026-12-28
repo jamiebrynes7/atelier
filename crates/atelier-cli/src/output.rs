@@ -2,23 +2,21 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use atelier_core::domain::history;
+use atelier_core::domain::ticket;
+use atelier_core::domain::workstream;
 use atelier_core::studio::error::UnreadableDocument;
 use atelier_core::studio::history::StoredHistory;
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::{StoredWorkstream, WorkstreamListing};
-use atelier_core::ticket::fields::TicketFields;
-use atelier_core::ticket::history::{Event, EventKind};
-use atelier_core::ticket::id::TicketId;
-use atelier_core::workstream::WorkstreamFields;
-use atelier_core::workstream::id::WorkstreamId;
 use serde::Serialize;
 
 #[derive(Serialize)]
 struct TicketJson<'a> {
     #[serde(flatten)]
-    fields: &'a TicketFields,
-    workstream: Option<&'a WorkstreamId>,
-    open_blockers: &'a BTreeSet<TicketId>,
+    fields: &'a ticket::Fields,
+    workstream: Option<&'a workstream::Id>,
+    open_blockers: &'a BTreeSet<ticket::Id>,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
@@ -33,12 +31,12 @@ struct ListingJson<'a> {
 #[derive(Serialize)]
 struct WorkstreamJson<'a> {
     #[serde(flatten)]
-    fields: &'a WorkstreamFields,
+    fields: &'a workstream::Fields,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    open_tickets: Option<&'a [TicketId]>,
+    open_tickets: Option<&'a [ticket::Id]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tickets: Option<Vec<TicketJson<'a>>>,
 }
@@ -62,7 +60,7 @@ struct UnreadableJson<'a> {
 
 #[derive(Serialize)]
 struct HistoryJson<'a> {
-    events: &'a [Event],
+    events: &'a [history::Event],
     unreadable: Vec<UnreadableLineJson>,
 }
 
@@ -288,12 +286,12 @@ pub(crate) fn history_text(stored: &StoredHistory) -> io::Result<()> {
     let mut out = io::stdout().lock();
     for event in &stored.history.events {
         match &event.kind {
-            EventKind::StatusChanged(change) => writeln!(
+            history::Kind::StatusChanged(change) => writeln!(
                 out,
                 "{}  status changed from {} to {}",
                 event.time, change.from, change.to
             )?,
-            kind @ (EventKind::Created | EventKind::Unknown { .. }) => {
+            kind @ (history::Kind::Created | history::Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;
             }
         }

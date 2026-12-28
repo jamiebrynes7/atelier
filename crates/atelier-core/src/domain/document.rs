@@ -6,42 +6,24 @@ use thiserror::Error;
 
 const FENCE: &str = "---\n";
 
-pub trait Fields: Serialize + DeserializeOwned {
-    fn belong_in(&self, folder: &Path) -> bool;
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document<F> {
     pub fields: F,
     pub body: String,
 }
 
-#[derive(Debug, Error)]
-pub enum MalformedDocument {
-    #[error("the file is not UTF-8 text")]
-    NotUtf8,
-    #[error("the file does not start with a block of fields between `---` lines")]
-    NoFields,
-    #[error("the fields are invalid: {}", .0.without_snippet())]
-    Fields(Box<serde_saphyr::Error>),
-    #[error("its id does not match its folder")]
-    IdDoesNotMatchFolder,
-}
-
 impl<F: Fields> Document<F> {
-    pub(crate) fn parse(content: Vec<u8>) -> Result<Self, MalformedDocument> {
-        let content = String::from_utf8(content).map_err(|_| MalformedDocument::NotUtf8)?;
-        let rest = content
-            .strip_prefix(FENCE)
-            .ok_or(MalformedDocument::NoFields)?;
+    pub(crate) fn parse(content: Vec<u8>) -> Result<Self, Malformed> {
+        let content = String::from_utf8(content).map_err(|_| Malformed::NotUtf8)?;
+        let rest = content.strip_prefix(FENCE).ok_or(Malformed::NoFields)?;
         let end = rest
             .match_indices(FENCE)
             .map(|(index, _)| index)
             .find(|&index| index == 0 || rest[..index].ends_with('\n'))
-            .ok_or(MalformedDocument::NoFields)?;
+            .ok_or(Malformed::NoFields)?;
         Ok(Self {
             fields: serde_saphyr::from_str(&content[..FENCE.len() + end])
-                .map_err(|error| MalformedDocument::Fields(Box::new(error)))?,
+                .map_err(|error| Malformed::Fields(Box::new(error)))?,
             body: rest[end + FENCE.len()..].to_owned(),
         })
     }
@@ -53,13 +35,28 @@ impl<F: Fields> Document<F> {
     }
 }
 
+pub trait Fields: Serialize + DeserializeOwned {
+    fn belong_in(&self, folder: &Path) -> bool;
+}
+
+#[derive(Debug, Error)]
+pub enum Malformed {
+    #[error("the file is not UTF-8 text")]
+    NotUtf8,
+    #[error("the file does not start with a block of fields between `---` lines")]
+    NoFields,
+    #[error("the fields are invalid: {}", .0.without_snippet())]
+    Fields(Box<serde_saphyr::Error>),
+    #[error("its id does not match its folder")]
+    IdDoesNotMatchFolder,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::ticket::fields::Priority;
-    use crate::ticket::{CreateArgs, Ticket};
+    use crate::domain::ticket::{CreateArgs, Priority, Ticket};
 
     fn ticket(title: &str, label: &str, body: &str) -> Ticket {
         let mut ticket = Ticket::draft(
@@ -147,7 +144,7 @@ mod tests {
         let content = content.replace("status:", "colour: red\nstatus:");
         assert!(matches!(
             Ticket::parse(content.clone().into_bytes()),
-            Err(MalformedDocument::Fields(_))
+            Err(Malformed::Fields(_))
         ));
     }
 }

@@ -1,7 +1,6 @@
+use atelier_core::domain::title::Title;
+use atelier_core::domain::workstream;
 use atelier_core::studio::tickets::{Edited, TicketFilter};
-use atelier_core::ticket::fields::Title;
-use atelier_core::workstream::Closing;
-use atelier_core::workstream::id::WorkstreamId;
 use clap::{Args, Subcommand};
 
 use crate::commands::{Context, body_text};
@@ -35,21 +34,21 @@ enum WorkstreamCommand {
         archived: bool,
     },
     #[command(about = "Show a workstream and all its tickets")]
-    Show { id: WorkstreamId },
+    Show { id: workstream::Id },
     #[command(about = "Change the title of a workstream")]
-    Rename { id: WorkstreamId, title: Title },
+    Rename { id: workstream::Id, title: Title },
     #[command(
         about = "Close a workstream whose goal is met; only the user decides that",
         long_about = "Close a workstream whose goal is met, and archive it. Only the user decides that a goal is met. Refused while any of its tickets is open."
     )]
-    Done { id: WorkstreamId },
+    Done { id: workstream::Id },
     #[command(
         about = "Close a workstream that will not be done; only the user decides that",
         long_about = "Close a workstream that will not be done, and archive it. Only the user decides that. Refused until its open tickets are scrapped or moved out."
     )]
-    Scrap { id: WorkstreamId },
+    Scrap { id: workstream::Id },
     #[command(about = "Reopen a closed workstream; its closed tickets stay closed")]
-    Reopen { id: WorkstreamId },
+    Reopen { id: workstream::Id },
 }
 
 impl WorkstreamArgs {
@@ -95,11 +94,11 @@ impl WorkstreamArgs {
                 (stored, text)
             }
             WorkstreamCommand::Done { id } => {
-                let stored = studio.close_workstream(&id, Closing::Done)?;
+                let stored = studio.close_workstream(&id, workstream::Closing::Done)?;
                 (stored, format!("{id} is done"))
             }
             WorkstreamCommand::Scrap { id } => {
-                let stored = studio.close_workstream(&id, Closing::Scrapped)?;
+                let stored = studio.close_workstream(&id, workstream::Closing::Scrapped)?;
                 (stored, format!("scrapped {id}"))
             }
             WorkstreamCommand::Reopen { id } => {

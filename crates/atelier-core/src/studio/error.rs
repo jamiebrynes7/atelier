@@ -3,14 +3,12 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::document::MalformedDocument;
+use crate::domain::criteria;
+use crate::domain::document;
+use crate::domain::history;
+use crate::domain::ticket;
+use crate::domain::workstream;
 use crate::git::GitError;
-use crate::ticket::criteria::UnknownCriterion;
-use crate::ticket::fields::Status;
-use crate::ticket::history::UnreadableLine;
-use crate::ticket::id::TicketId;
-use crate::workstream::WorkstreamStatus;
-use crate::workstream::id::WorkstreamId;
 
 #[derive(Debug, Error)]
 pub enum StudioError {
@@ -24,42 +22,54 @@ pub enum StudioError {
         top_level: PathBuf,
     },
     #[error("no ticket has the id {0}")]
-    UnknownTicket(TicketId),
+    UnknownTicket(ticket::Id),
     #[error("several tickets have the id {id}: {}", list(paths))]
-    DuplicateTicket { id: TicketId, paths: Vec<PathBuf> },
+    DuplicateTicket { id: ticket::Id, paths: Vec<PathBuf> },
     #[error(transparent)]
     Unreadable(#[from] UnreadableDocument),
     #[error("no workstream has the id {0}")]
-    UnknownWorkstream(WorkstreamId),
+    UnknownWorkstream(workstream::Id),
     #[error("several workstreams have the id {id}: {}", list(paths))]
     DuplicateWorkstream {
-        id: WorkstreamId,
+        id: workstream::Id,
         paths: Vec<PathBuf>,
     },
     #[error("{id} is {status}; reopen it first")]
-    TicketClosed { id: TicketId, status: Status },
+    TicketClosed {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
     #[error("{id} is {status}, so there is nothing to reopen")]
-    TicketNotClosed { id: TicketId, status: Status },
+    TicketNotClosed {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
     #[error("only a draft can be marked `ready`, and {id} is {status}")]
-    NotADraft { id: TicketId, status: Status },
+    NotADraft {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
     #[error("{id} is {status}; reopen it first")]
     WorkstreamClosed {
-        id: WorkstreamId,
-        status: WorkstreamStatus,
+        id: workstream::Id,
+        status: workstream::Status,
     },
     #[error("{0} is open, so there is nothing to reopen")]
-    WorkstreamNotClosed(WorkstreamId),
+    WorkstreamNotClosed(workstream::Id),
     #[error("{id} still has open tickets: {}", list_ids(tickets))]
     OpenTickets {
-        id: WorkstreamId,
-        tickets: Vec<TicketId>,
+        id: workstream::Id,
+        tickets: Vec<ticket::Id>,
     },
     #[error("{ticket} cannot wait for {blocker}, which is waiting for {ticket}")]
-    CircularBlocker { ticket: TicketId, blocker: TicketId },
+    CircularBlocker {
+        ticket: ticket::Id,
+        blocker: ticket::Id,
+    },
     #[error("{ticket} cannot wait for itself")]
-    OwnBlocker { ticket: TicketId },
+    OwnBlocker { ticket: ticket::Id },
     #[error(transparent)]
-    UnknownCriterion(#[from] UnknownCriterion),
+    UnknownCriterion(#[from] criteria::Unknown),
     #[error("{} is missing, so the workstream is unknown", .0.display())]
     NoWorkstreamFile(PathBuf),
     #[error("{} already exists", .0.display())]
@@ -77,7 +87,10 @@ pub enum StudioError {
     #[error("could not convert to JSON: {0}")]
     Json(#[from] serde_json::Error),
     #[error("{}: {line}", path.display())]
-    UnreadableHistory { path: PathBuf, line: UnreadableLine },
+    UnreadableHistory {
+        path: PathBuf,
+        line: history::UnreadableLine,
+    },
     #[error("could not generate an id: {0}")]
     Random(#[from] getrandom::Error),
     #[error("could not read the clock: {0}")]
@@ -97,7 +110,7 @@ pub enum StudioError {
 #[error("{}: {reason}", path.display())]
 pub struct UnreadableDocument {
     pub path: PathBuf,
-    pub reason: MalformedDocument,
+    pub reason: document::Malformed,
 }
 
 pub(crate) trait AtPath<T> {
@@ -121,9 +134,9 @@ fn list(paths: &[PathBuf]) -> String {
         .join(", ")
 }
 
-fn list_ids(ids: &[TicketId]) -> String {
+fn list_ids(ids: &[ticket::Id]) -> String {
     ids.iter()
-        .map(TicketId::to_string)
+        .map(ticket::Id::to_string)
         .collect::<Vec<_>>()
         .join(", ")
 }

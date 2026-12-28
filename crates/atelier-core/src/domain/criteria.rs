@@ -5,47 +5,11 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::ticket::fields::CriterionText;
-
 const PREFIX: char = 'c';
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "UncheckedCriteria")]
+#[serde(try_from = "Unchecked")]
 pub struct Criteria {
-    next: u32,
-    items: Vec<Criterion>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Criterion {
-    pub id: CriterionId,
-    pub text: CriterionText,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct CriterionId(u32);
-
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("`{0}` is not a criterion id, which looks like `c1`")]
-pub struct InvalidCriterionId(String);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("the ticket has no criterion {0}")]
-pub struct UnknownCriterion(pub CriterionId);
-
-#[derive(Debug, Error)]
-enum InconsistentCriteria {
-    #[error("two criteria have the id {0}")]
-    Duplicate(CriterionId),
-    #[error("`next` must be above every criterion's number, and {0} is not below it")]
-    NextTooLow(CriterionId),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UncheckedCriteria {
     next: u32,
     items: Vec<Criterion>,
 }
@@ -55,34 +19,30 @@ impl Criteria {
         &self.items
     }
 
-    pub(crate) fn add(&mut self, text: CriterionText) -> CriterionId {
-        let id = CriterionId(self.next);
+    pub(crate) fn add(&mut self, text: Text) -> Id {
+        let id = Id(self.next);
         self.next += 1;
         self.items.push(Criterion { id, text });
         id
     }
 
-    pub(crate) fn reword(
-        &mut self,
-        id: CriterionId,
-        text: CriterionText,
-    ) -> Result<(), UnknownCriterion> {
+    pub(crate) fn reword(&mut self, id: Id, text: Text) -> Result<(), Unknown> {
         let index = self.position(id)?;
         self.items[index].text = text;
         Ok(())
     }
 
-    pub(crate) fn remove(&mut self, id: CriterionId) -> Result<(), UnknownCriterion> {
+    pub(crate) fn remove(&mut self, id: Id) -> Result<(), Unknown> {
         let index = self.position(id)?;
         self.items.remove(index);
         Ok(())
     }
 
-    fn position(&self, id: CriterionId) -> Result<usize, UnknownCriterion> {
+    fn position(&self, id: Id) -> Result<usize, Unknown> {
         self.items
             .iter()
             .position(|criterion| criterion.id == id)
-            .ok_or(UnknownCriterion(id))
+            .ok_or(Unknown(id))
     }
 }
 
@@ -95,61 +55,97 @@ impl Default for Criteria {
     }
 }
 
-impl TryFrom<UncheckedCriteria> for Criteria {
-    type Error = InconsistentCriteria;
+impl TryFrom<Unchecked> for Criteria {
+    type Error = Inconsistent;
 
-    fn try_from(criteria: UncheckedCriteria) -> Result<Self, Self::Error> {
-        let UncheckedCriteria { next, items } = criteria;
+    fn try_from(criteria: Unchecked) -> Result<Self, Self::Error> {
+        let Unchecked { next, items } = criteria;
         let mut seen = BTreeSet::new();
         for Criterion { id, .. } in &items {
             if !seen.insert(*id) {
-                return Err(InconsistentCriteria::Duplicate(*id));
+                return Err(Inconsistent::Duplicate(*id));
             }
             if id.0 >= next {
-                return Err(InconsistentCriteria::NextTooLow(*id));
+                return Err(Inconsistent::NextTooLow(*id));
             }
         }
         Ok(Self { next, items })
     }
 }
 
-impl FromStr for CriterionId {
-    type Err = InvalidCriterionId;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Criterion {
+    pub id: Id,
+    pub text: Text,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Id(u32);
+
+impl FromStr for Id {
+    type Err = InvalidId;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         text.strip_prefix(PREFIX)
             .and_then(|number| number.parse().ok())
             .map(Self)
             .filter(|id| id.0 > 0 && id.to_string() == text)
-            .ok_or_else(|| InvalidCriterionId(text.to_owned()))
+            .ok_or_else(|| InvalidId(text.to_owned()))
     }
 }
 
-impl TryFrom<String> for CriterionId {
-    type Error = InvalidCriterionId;
+impl TryFrom<String> for Id {
+    type Error = InvalidId;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         text.parse()
     }
 }
 
-impl From<CriterionId> for String {
-    fn from(id: CriterionId) -> Self {
+impl From<Id> for String {
+    fn from(id: Id) -> Self {
         id.to_string()
     }
 }
 
-impl Display for CriterionId {
+impl Display for Id {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(&format!("{PREFIX}{}", self.0))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("`{0}` is not a criterion id, which looks like `c1`")]
+pub struct InvalidId(String);
+
+text_type!(Text, "a criterion");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("the ticket has no criterion {0}")]
+pub struct Unknown(pub Id);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unchecked {
+    next: u32,
+    items: Vec<Criterion>,
+}
+
+#[derive(Debug, Error)]
+enum Inconsistent {
+    #[error("two criteria have the id {0}")]
+    Duplicate(Id),
+    #[error("`next` must be above every criterion's number, and {0} is not below it")]
+    NextTooLow(Id),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn id(text: &str) -> CriterionId {
+    fn id(text: &str) -> Id {
         text.parse().unwrap()
     }
 
@@ -167,7 +163,7 @@ mod tests {
         assert_eq!(criteria.add("four".parse().unwrap()), id("c4"));
         let ids: Vec<_> = criteria.items().iter().map(|item| item.id).collect();
         assert_eq!(ids, [id("c2"), id("c4")]);
-        assert_eq!(criteria.remove(id("c1")), Err(UnknownCriterion(id("c1"))));
+        assert_eq!(criteria.remove(id("c1")), Err(Unknown(id("c1"))));
     }
 
     #[test]
@@ -183,7 +179,7 @@ mod tests {
     #[test]
     fn only_the_plain_form_of_an_id_parses() {
         for text in ["", "c", "c0", "c01", "c+1", "C1", "1", "c1 "] {
-            assert!(text.parse::<CriterionId>().is_err(), "{text:?}");
+            assert!(text.parse::<Id>().is_err(), "{text:?}");
         }
     }
 }
