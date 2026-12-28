@@ -125,7 +125,7 @@ impl TicketArgs {
             }
             TicketCommand::History { id } => {
                 let stored = studio.history(&id)?;
-                for line in stored.history.unreadable() {
+                for line in &stored.history.unreadable {
                     eprintln!("atelier: skipped {}: {line}", stored.path.display());
                 }
                 match self.json {

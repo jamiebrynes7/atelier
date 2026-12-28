@@ -65,10 +65,10 @@ impl Fixture {
 
     fn kinds(&self) -> Vec<String> {
         let stored = self.studio.history(self.id()).unwrap();
-        assert!(stored.history.unreadable().is_empty());
+        assert!(stored.history.unreadable.is_empty());
         stored
             .history
-            .events()
+            .events
             .iter()
             .map(|event| event.kind.to_string())
             .collect()
@@ -108,6 +108,19 @@ fn appending_keeps_earlier_lines_byte_for_byte() {
 
     assert!(fs::read_to_string(&file).unwrap().starts_with(&before));
     assert_eq!(fixture.kinds(), ["teleported", "created", "later"]);
+}
+
+#[test]
+fn appending_starts_a_new_line_even_after_a_missing_line_break() {
+    let fixture = Fixture::new();
+    let file = fixture.history_file();
+    let content = fs::read_to_string(&file).unwrap();
+    fs::write(&file, content.trim_end()).unwrap();
+    fixture.commit_all();
+
+    record(&fixture.studio, fixture.id(), "later").unwrap();
+
+    assert_eq!(fixture.kinds(), ["created", "later"]);
 }
 
 #[test]

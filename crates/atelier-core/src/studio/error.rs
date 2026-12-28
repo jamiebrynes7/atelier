@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::git::GitError;
 use crate::ticket::file::MalformedTicket;
-use crate::ticket::history::AppendError;
+use crate::ticket::history::UnreadableLine;
 use crate::ticket::id::TicketId;
 
 #[derive(Debug, Error)]
@@ -29,8 +29,10 @@ pub enum StudioError {
     UncommittedChanges(PathBuf),
     #[error("could not write the ticket's fields: {0}")]
     Fields(#[from] serde_saphyr::ser::Error),
-    #[error("{}: {source}", path.display())]
-    History { path: PathBuf, source: AppendError },
+    #[error("could not write the ticket's event: {0}")]
+    Event(#[from] serde_json::Error),
+    #[error("{}: {line}", path.display())]
+    UnreadableHistory { path: PathBuf, line: UnreadableLine },
     #[error("could not generate an id: {0}")]
     Random(#[from] getrandom::Error),
     #[error("could not read the clock: {0}")]

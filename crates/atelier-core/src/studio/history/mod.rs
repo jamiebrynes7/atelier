@@ -20,7 +20,7 @@ pub struct StoredHistory {
 impl Studio {
     pub fn history(&self, id: &TicketId) -> Result<StoredHistory, StudioError> {
         let path = self.ticket(id)?.path.with_file_name(HISTORY_FILE);
-        let history = self.read_history(&path)?;
+        let history = History::parse(&self.history_content(&path)?);
         Ok(StoredHistory { history, path })
     }
 
@@ -36,18 +36,7 @@ impl Studio {
             content: stored.ticket.render()?.into_bytes(),
         }];
         if let Some(event) = event {
-            let path = stored.path.with_file_name(HISTORY_FILE);
-            let mut history = self.read_history(&path)?;
-            history
-                .append(event)
-                .map_err(|source| StudioError::History {
-                    path: path.clone(),
-                    source,
-                })?;
-            changes.push(FileChange {
-                path,
-                content: history.into_bytes(),
-            });
+            changes.push(self.appended(&event, stored.path.with_file_name(HISTORY_FILE))?);
         }
         for change in &changes {
             if self.git.has_uncommitted_changes(&change.path)? {
@@ -57,12 +46,23 @@ impl Studio {
         self.commit(lock, &changes, message)
     }
 
-    fn read_history(&self, path: &Path) -> Result<History, StudioError> {
-        let content = match fs::read(self.root.join(path)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            content => content.at_path(path)?,
-        };
-        Ok(History::parse(content))
+    fn appended(&self, event: &Event, path: PathBuf) -> Result<FileChange, StudioError> {
+        let mut content = self.history_content(&path)?;
+        if let Some(&line) = History::parse(&content).unreadable.first() {
+            return Err(StudioError::UnreadableHistory { path, line });
+        }
+        if content.last().is_some_and(|&byte| byte != b'\n') {
+            content.push(b'\n');
+        }
+        content.extend(event.to_line()?);
+        Ok(FileChange { path, content })
+    }
+
+    fn history_content(&self, path: &Path) -> Result<Vec<u8>, StudioError> {
+        match fs::read(self.root.join(path)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            content => content.at_path(path),
+        }
     }
 }
 
