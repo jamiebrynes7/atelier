@@ -5,7 +5,7 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:01Z
+updated_at: 2026-12-28T12:25:26Z
 parent: atelier-s98w
 blocked_by:
     - atelier-lz1j
@@ -25,6 +25,10 @@ A thread runs `atelier wait` in the background and ends its turn. The command re
 - [ ] Only the calling thread's tickets are watched.
 - [ ] With nothing in flight, it returns immediately and says so. An optional timeout returns with no events.
 - [ ] A short Paseo or GitHub outage doesn't end the wait or produce a false event.
+- [ ] Each outside event it returns, as listed in the spec, is recorded in the ticket's history before it is returned, with the time it happened. A check that finds several makes one commit (see `docs/specs/2026-12-28-thread-panel-design.md`).
+- [ ] An event that another command recorded first is still returned by the owning thread's next wait.
+- [ ] If recording fails, the event is not returned, and the next check tries again.
+- [ ] The command that shows a ticket's history includes newer outside events, marked as not yet recorded, without recording them.
 
 ## Notes
 

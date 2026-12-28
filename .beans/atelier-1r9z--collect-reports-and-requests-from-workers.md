@@ -5,7 +5,7 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:01Z
+updated_at: 2026-12-28T12:25:26Z
 parent: atelier-s98w
 blocked_by:
     - atelier-ikmq
@@ -27,6 +27,7 @@ The CLI reads a worker's chat, finds its report, checks that it is complete and 
 - [ ] A valid probe report marks its run `answered`.
 - [ ] Open requests are listed across all active runs, each with what is asked and the link to answer it. One without a link is listed as missing it.
 - [ ] A request stops being listed once the worker posts a closing block for it, posts a newer request, or reports.
+- [ ] The ticket's history records a report with its criteria met and in total, or a probe's answer, in the same commit as the change (see `docs/specs/2026-12-28-thread-panel-design.md`).
 
 ## Notes
 

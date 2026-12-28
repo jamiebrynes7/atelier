@@ -5,7 +5,7 @@ status: todo
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:16Z
+updated_at: 2026-12-28T12:25:25Z
 parent: atelier-s98w
 blocked_by:
     - atelier-iofa
@@ -29,6 +29,7 @@ One command brings a project's beans into the orchestrator repository, so that t
 - [ ] Importing the same project twice adds nothing the second time. An id that already belongs to something else stops the import before anything is written.
 - [ ] A bean that can't be read is named, and stops the import before anything is written.
 - [ ] Tests cover copies of real beans directories from at least two projects, including obelus. For each, the counts in the summary match the source.
+- [ ] The history of each imported ticket starts with an imported event (see `docs/specs/2026-12-28-thread-panel-design.md`).
 
 ## Constraints
 

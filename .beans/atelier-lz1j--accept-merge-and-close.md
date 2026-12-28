@@ -5,7 +5,7 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:01Z
+updated_at: 2026-12-28T12:25:26Z
 parent: atelier-s98w
 blocked_by:
     - atelier-1r9z
@@ -27,6 +27,7 @@ The end of the normal path. When the report is in and CI is green, the thread ac
 - [ ] PRs of `rejected`, `failed` or `abandoned` runs do not keep a ticket open. A ticket answered by a report alone closes on acceptance.
 - [ ] When a run ends, its worker and workspace are archived, unless that would lose uncommitted or unpushed work, in which case they are kept and listed.
 - [ ] When a workstream's last open ticket closes, the workstream is listed as waiting for the user to confirm.
+- [ ] The ticket's history records acceptance, closing and a run ending, in the same commit as the change (see `docs/specs/2026-12-28-thread-panel-design.md`).
 
 ## Constraints
 

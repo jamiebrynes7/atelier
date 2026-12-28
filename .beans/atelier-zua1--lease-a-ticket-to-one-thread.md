@@ -5,7 +5,7 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:01Z
+updated_at: 2026-12-28T12:25:26Z
 parent: atelier-s98w
 blocked_by:
     - atelier-iofa
@@ -26,6 +26,7 @@ A thread claims a ticket under its Paseo agent id before working on it. Any othe
 - [ ] A `draft` in a workstream can be leased, and a `draft` in the inbox is refused with the reason.
 - [ ] Claiming outside a Paseo agent is refused with the reason. The holder can release its lease.
 - [ ] A test with many processes claiming one ticket has exactly one winner in every one of at least 25 rounds.
+- [ ] The ticket's history records leasing and releasing, in the same commit as the change (see `docs/specs/2026-12-28-thread-panel-design.md`).
 
 ## Notes
 
