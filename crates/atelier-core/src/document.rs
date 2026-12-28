@@ -1,35 +1,47 @@
-use thiserror::Error;
+use std::path::Path;
 
-use crate::ticket::Ticket;
-use crate::ticket::id::TicketId;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use thiserror::Error;
 
 const FENCE: &str = "---\n";
 
+pub trait Fields: Serialize + DeserializeOwned {
+    fn belong_in(&self, folder: &Path) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Document<F> {
+    pub fields: F,
+    pub body: String,
+}
+
 #[derive(Debug, Error)]
-pub enum MalformedTicket {
+pub enum MalformedDocument {
     #[error("the file is not UTF-8 text")]
     NotUtf8,
     #[error("the file does not start with a block of fields between `---` lines")]
     NoFields,
     #[error("the fields are invalid: {}", .0.without_snippet())]
     Fields(Box<serde_saphyr::Error>),
-    #[error("its id, {0}, does not match its folder")]
-    IdDoesNotMatchFolder(TicketId),
+    #[error("its id does not match its folder")]
+    IdDoesNotMatchFolder,
 }
 
-impl Ticket {
-    pub(crate) fn parse(content: &str) -> Result<Self, MalformedTicket> {
+impl<F: Fields> Document<F> {
+    pub(crate) fn parse(content: Vec<u8>) -> Result<Self, MalformedDocument> {
+        let content = String::from_utf8(content).map_err(|_| MalformedDocument::NotUtf8)?;
         let rest = content
             .strip_prefix(FENCE)
-            .ok_or(MalformedTicket::NoFields)?;
+            .ok_or(MalformedDocument::NoFields)?;
         let end = rest
             .match_indices(FENCE)
             .map(|(index, _)| index)
             .find(|&index| index == 0 || rest[..index].ends_with('\n'))
-            .ok_or(MalformedTicket::NoFields)?;
+            .ok_or(MalformedDocument::NoFields)?;
         Ok(Self {
             fields: serde_saphyr::from_str(&content[..FENCE.len() + end])
-                .map_err(|error| MalformedTicket::Fields(Box::new(error)))?,
+                .map_err(|error| MalformedDocument::Fields(Box::new(error)))?,
             body: rest[end + FENCE.len()..].to_owned(),
         })
     }
@@ -46,11 +58,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::ticket::CreateArgs;
     use crate::ticket::fields::Priority;
+    use crate::ticket::{CreateArgs, Ticket};
 
     fn ticket(title: &str, label: &str, body: &str) -> Ticket {
-        Ticket::draft(
+        let mut ticket = Ticket::draft(
             "t-7k2m".parse().unwrap(),
             "2026-12-28T10:00:00Z".parse().unwrap(),
             CreateArgs {
@@ -60,7 +72,9 @@ mod tests {
                 repositories: BTreeSet::from(["1.0".parse().unwrap()]),
                 body: body.to_owned(),
             },
-        )
+        );
+        ticket.fields.criteria.add(title.parse().unwrap());
+        ticket
     }
 
     #[test]
@@ -100,7 +114,11 @@ mod tests {
         for text in texts.into_iter().chain([&*"long words ".repeat(60)]) {
             let ticket = ticket(text, text, "");
             let content = ticket.render().unwrap();
-            assert_eq!(Ticket::parse(&content).unwrap(), ticket, "{content}");
+            assert_eq!(
+                Ticket::parse(content.clone().into_bytes()).unwrap(),
+                ticket,
+                "{content}"
+            );
         }
     }
 
@@ -115,7 +133,11 @@ mod tests {
         ] {
             let ticket = ticket("a", "b", body);
             let content = ticket.render().unwrap();
-            assert_eq!(Ticket::parse(&content).unwrap(), ticket, "{content}");
+            assert_eq!(
+                Ticket::parse(content.clone().into_bytes()).unwrap(),
+                ticket,
+                "{content}"
+            );
         }
     }
 
@@ -124,8 +146,8 @@ mod tests {
         let content = ticket("a", "b", "").render().unwrap();
         let content = content.replace("status:", "colour: red\nstatus:");
         assert!(matches!(
-            Ticket::parse(&content),
-            Err(MalformedTicket::Fields(_))
+            Ticket::parse(content.clone().into_bytes()),
+            Err(MalformedDocument::Fields(_))
         ));
     }
 }

@@ -33,7 +33,7 @@ impl Studio {
         let mut missing = Vec::new();
         for path in LAYOUT.map(Path::new) {
             if !root.join(path).try_exists().at_path(path)? {
-                missing.push(FileChange {
+                missing.push(FileChange::Write {
                     path: path.to_path_buf(),
                     content: Vec::new(),
                 });
@@ -41,7 +41,7 @@ impl Studio {
         }
         if !missing
             .iter()
-            .any(|change| change.path == Path::new(CONFIG))
+            .any(|change| change.path() == Path::new(CONFIG))
         {
             return Ok((studio, Initialised::AlreadyAStudio));
         }

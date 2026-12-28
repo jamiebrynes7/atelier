@@ -1,7 +1,11 @@
+pub mod edits;
 pub mod error;
 pub mod history;
 mod init;
+mod places;
 pub mod tickets;
+pub mod triage;
+pub mod workstreams;
 mod write;
 
 use std::path::{Path, PathBuf};
@@ -11,7 +15,8 @@ use crate::studio::error::StudioError;
 
 const CONFIG: &str = ".atelier/config.toml";
 const INBOX: &str = "inbox";
-const ARCHIVED_INBOX: &str = "archive/inbox";
+const WORKSTREAMS: &str = "workstreams";
+const ARCHIVE: &str = "archive";
 
 #[derive(Debug)]
 pub struct Studio {

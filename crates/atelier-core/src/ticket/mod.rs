@@ -1,5 +1,5 @@
+pub mod criteria;
 pub mod fields;
-pub mod file;
 pub mod history;
 pub mod id;
 
@@ -7,14 +7,12 @@ use std::collections::BTreeSet;
 
 use jiff::Timestamp;
 
+use crate::document::Document;
+use crate::ticket::criteria::Criteria;
 use crate::ticket::fields::{Label, Priority, RepositoryName, Status, TicketFields, Title};
 use crate::ticket::id::TicketId;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ticket {
-    pub fields: TicketFields,
-    pub body: String,
-}
+pub type Ticket = Document<TicketFields>;
 
 #[derive(Debug, Clone)]
 pub struct CreateArgs {
@@ -50,9 +48,24 @@ impl Ticket {
                 created_at,
                 labels: args.labels,
                 repositories: args.repositories,
+                review: None,
+                blockers: BTreeSet::new(),
+                criteria: Criteria::default(),
             },
             body: args.body,
         }
+    }
+
+    pub(crate) fn mentions(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let fields = &self.fields;
+        let criteria = fields.criteria.items().iter();
+        [fields.id.to_string(), fields.title.to_string()]
+            .into_iter()
+            .chain(fields.labels.iter().map(ToString::to_string))
+            .chain(criteria.map(|criterion| criterion.text.to_string()))
+            .any(|part| part.to_lowercase().contains(&text))
+            || self.body.to_lowercase().contains(&text)
     }
 
     pub(crate) fn edit(&mut self, args: EditArgs) {

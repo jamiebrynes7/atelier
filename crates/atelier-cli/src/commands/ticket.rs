@@ -1,29 +1,23 @@
-use std::env;
-use std::io::{self, Read};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
 
-use atelier_core::studio::Studio;
-use atelier_core::studio::tickets::Edited;
-use atelier_core::ticket::fields::{Label, Priority, RepositoryName, Title};
+use atelier_core::studio::tickets::{Edited, StoredTicket, TicketFilter};
+use atelier_core::ticket::criteria::CriterionId;
+use atelier_core::ticket::fields::{
+    CriterionText, Label, Priority, RepositoryName, ReviewLevel, Title,
+};
 use atelier_core::ticket::id::TicketId;
 use atelier_core::ticket::{self, Diff};
+use atelier_core::workstream::id::WorkstreamId;
 use clap::{Args, Subcommand};
 
+use crate::commands::{Context, body_text};
 use crate::failure::Failure;
 use crate::output;
 
 #[derive(Args)]
 pub(crate) struct TicketArgs {
-    #[arg(
-        long,
-        global = true,
-        env = "ATELIER_STUDIO",
-        value_name = "DIRECTORY",
-        help = "The studio to use, instead of the one around the current directory"
-    )]
-    studio: Option<PathBuf>,
-    #[arg(long, global = true, help = "Print JSON")]
-    json: bool,
+    #[command(flatten)]
+    context: Context,
     #[command(subcommand)]
     command: TicketCommand,
 }
@@ -33,13 +27,80 @@ enum TicketCommand {
     #[command(about = "Add a draft ticket to the inbox")]
     Add(AddArgs),
     #[command(about = "List tickets, highest priority first, then oldest first")]
-    List,
+    List(ListArgs),
     #[command(about = "Show a ticket")]
     Show { id: TicketId },
     #[command(about = "Show what happened to a ticket, oldest first")]
     History { id: TicketId },
     #[command(about = "Change the fields of a ticket")]
     Edit(EditArgs),
+    #[command(subcommand, about = "Change what a ticket is checked against")]
+    Criterion(CriterionCommand),
+    #[command(about = "Make a ticket wait for others")]
+    Block {
+        id: TicketId,
+        #[arg(long = "on", value_name = "ID", required = true)]
+        blockers: Vec<TicketId>,
+    },
+    #[command(about = "Stop a ticket from waiting for others")]
+    Unblock {
+        id: TicketId,
+        #[arg(long = "on", value_name = "ID", required = true)]
+        blockers: Vec<TicketId>,
+    },
+    #[command(about = "Move a ticket into a workstream")]
+    Move {
+        id: TicketId,
+        workstream: WorkstreamId,
+    },
+    #[command(
+        about = "Approve a ticket for work; only the user decides that",
+        long_about = "Approve a ticket for work. Only the user decides that a ticket is ready. On a ticket that is already ready, this changes its review level."
+    )]
+    Ready {
+        id: TicketId,
+        #[arg(
+            long,
+            default_value_t,
+            help = "full, or light for mechanical changes covered by tests"
+        )]
+        review: ReviewLevel,
+    },
+    #[command(about = "Close a ticket that will not be done, and archive it")]
+    Scrap { id: TicketId },
+    #[command(about = "Return a closed ticket to draft, and reopen its workstream if needed")]
+    Reopen { id: TicketId },
+}
+
+#[derive(Args)]
+struct ListArgs {
+    #[arg(long, help = "Include closed tickets")]
+    archived: bool,
+    #[arg(long, value_name = "ID", help = "Only tickets of this workstream")]
+    workstream: Option<WorkstreamId>,
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "Only tickets that mention this, in any case"
+    )]
+    search: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum CriterionCommand {
+    #[command(about = "Add a criterion")]
+    Add { id: TicketId, text: CriterionText },
+    #[command(about = "Change the text of a criterion, keeping its id")]
+    Reword {
+        id: TicketId,
+        criterion: CriterionId,
+        text: CriterionText,
+    },
+    #[command(about = "Remove a criterion; its id is not used again")]
+    Remove {
+        id: TicketId,
+        criterion: CriterionId,
+    },
 }
 
 #[derive(Args)]
@@ -90,82 +151,135 @@ struct ChangeArgs {
 
 impl TicketArgs {
     pub(crate) fn run(self) -> Result<(), Failure> {
-        let studio = match self.studio {
-            Some(root) => Studio::open(&root)?,
-            None => Studio::containing(&env::current_dir().map_err(Failure::CurrentDirectory)?)?,
-        };
+        let studio = self.context.open_studio()?;
+        let json = self.context.json;
         match self.command {
             TicketCommand::Add(args) => {
                 let stored = studio.add_ticket(args.into_create_args()?)?;
-                match self.json {
-                    true => output::ticket_json(&stored)?,
-                    false => output::line(&format!(
-                        "added {} in {}",
-                        stored.ticket.fields.id,
-                        stored.path.display()
-                    ))?,
-                }
+                let id = &stored.ticket.fields.id;
+                report(
+                    json,
+                    &stored,
+                    &format!("added {id} in {}", stored.path.display()),
+                )
             }
-            TicketCommand::List => {
-                let listing = studio.tickets()?;
-                for unreadable in &listing.unreadable {
-                    eprintln!("atelier: skipped {unreadable}");
-                }
-                match self.json {
+            TicketCommand::List(args) => {
+                let listing = studio.tickets(&args.into())?;
+                output::skipped(&listing.unreadable);
+                match json {
                     true => output::listing_json(&listing)?,
                     false => output::listing_text(&listing)?,
                 }
+                Ok(())
             }
             TicketCommand::Show { id } => {
                 let stored = studio.ticket(&id)?;
-                match self.json {
+                match json {
                     true => output::ticket_json(&stored)?,
                     false => output::ticket_text(&stored)?,
                 }
+                Ok(())
             }
             TicketCommand::History { id } => {
                 let stored = studio.history(&id)?;
                 for line in &stored.history.unreadable {
                     eprintln!("atelier: skipped {}: {line}", stored.path.display());
                 }
-                match self.json {
+                match json {
                     true => output::history_json(&stored)?,
                     false => output::history_text(&stored)?,
                 }
+                Ok(())
             }
             TicketCommand::Edit(EditArgs { id, changes }) => {
-                let (stored, edited) = studio.edit_ticket(&id, changes.into())?;
-                match (self.json, edited) {
-                    (true, _) => output::ticket_json(&stored)?,
-                    (false, Edited::Changed) => output::line(&format!("changed {id}"))?,
-                    (false, Edited::Unchanged) => {
-                        output::line(&format!("{id} already has those values; nothing changed"))?
-                    }
-                }
+                report_edit(json, studio.edit_ticket(&id, changes.into())?)
             }
+            TicketCommand::Criterion(CriterionCommand::Add { id, text }) => {
+                let (stored, _) = studio.add_criterion(&id, text)?;
+                let added = stored.ticket.fields.criteria.items().last();
+                let text =
+                    added.map_or_else(String::new, |added| format!("added {} to {id}", added.id));
+                report(json, &stored, &text)
+            }
+            TicketCommand::Criterion(CriterionCommand::Reword {
+                id,
+                criterion,
+                text,
+            }) => report_edit(json, studio.reword_criterion(&id, criterion, text)?),
+            TicketCommand::Criterion(CriterionCommand::Remove { id, criterion }) => {
+                report_edit(json, studio.remove_criterion(&id, criterion)?)
+            }
+            TicketCommand::Block { id, blockers } => report_edit(
+                json,
+                studio.add_blockers(&id, &BTreeSet::from_iter(blockers))?,
+            ),
+            TicketCommand::Unblock { id, blockers } => report_edit(
+                json,
+                studio.remove_blockers(&id, &BTreeSet::from_iter(blockers))?,
+            ),
+            TicketCommand::Move { id, workstream } => {
+                let (stored, edited) = studio.move_ticket(&id, &workstream)?;
+                let text = match edited {
+                    Edited::Changed => format!("moved {id} to {workstream}"),
+                    Edited::Unchanged => format!("{id} is already in {workstream}"),
+                };
+                report(json, &stored, &text)
+            }
+            TicketCommand::Ready { id, review } => {
+                let (stored, edited) = studio.mark_ready(&id, review)?;
+                let text = match edited {
+                    Edited::Changed => format!("{id} is ready, with {review} review"),
+                    Edited::Unchanged => format!("{id} was already ready, with {review} review"),
+                };
+                report(json, &stored, &text)
+            }
+            TicketCommand::Scrap { id } => {
+                report(json, &studio.scrap_ticket(&id)?, &format!("scrapped {id}"))
+            }
+            TicketCommand::Reopen { id } => report(
+                json,
+                &studio.reopen_ticket(&id)?,
+                &format!("reopened {id} as a draft"),
+            ),
         }
-        Ok(())
+    }
+}
+
+fn report(json: bool, stored: &StoredTicket, text: &str) -> Result<(), Failure> {
+    match json {
+        true => output::ticket_json(stored)?,
+        false => output::line(text)?,
+    }
+    Ok(())
+}
+
+fn report_edit(json: bool, (stored, edited): (StoredTicket, Edited)) -> Result<(), Failure> {
+    let id = &stored.ticket.fields.id;
+    let text = match edited {
+        Edited::Changed => format!("changed {id}"),
+        Edited::Unchanged => format!("{id} already has those values; nothing changed"),
+    };
+    report(json, &stored, &text)
+}
+
+impl From<ListArgs> for TicketFilter {
+    fn from(args: ListArgs) -> Self {
+        Self {
+            include_archived: args.archived,
+            workstream: args.workstream,
+            text: args.search,
+        }
     }
 }
 
 impl AddArgs {
     fn into_create_args(self) -> Result<ticket::CreateArgs, Failure> {
-        let mut body = self.body;
-        if body == "-" {
-            body.clear();
-            io::stdin()
-                .read_to_string(&mut body)
-                .map_err(Failure::Body)?;
-        }
-        if !body.is_empty() && !body.ends_with('\n') {
-            body.push('\n');
-        }
         Ok(ticket::CreateArgs {
             title: self.title,
             priority: self.priority,
             labels: self.labels.into_iter().collect(),
             repositories: self.repositories.into_iter().collect(),
-            body,
+            body: body_text(self.body)?,
         })
     }
 }

@@ -1,2 +1,50 @@
+pub(crate) mod commit;
 pub(crate) mod studio;
 pub(crate) mod ticket;
+pub(crate) mod workstream;
+
+use std::env;
+use std::io::{self, Read};
+use std::path::PathBuf;
+
+use atelier_core::studio::Studio;
+use clap::Args;
+
+use crate::failure::Failure;
+
+#[derive(Args)]
+pub(crate) struct Context {
+    #[arg(
+        long,
+        global = true,
+        env = "ATELIER_STUDIO",
+        value_name = "DIRECTORY",
+        help = "The studio to use, instead of the one around the current directory"
+    )]
+    studio: Option<PathBuf>,
+    #[arg(long, global = true, help = "Print JSON")]
+    json: bool,
+}
+
+impl Context {
+    fn open_studio(&self) -> Result<Studio, Failure> {
+        Ok(match &self.studio {
+            Some(root) => Studio::open(root)?,
+            None => Studio::containing(&env::current_dir().map_err(Failure::CurrentDirectory)?)?,
+        })
+    }
+}
+
+fn body_text(argument: String) -> Result<String, Failure> {
+    let mut body = argument;
+    if body == "-" {
+        body.clear();
+        io::stdin()
+            .read_to_string(&mut body)
+            .map_err(Failure::Body)?;
+    }
+    if !body.is_empty() && !body.ends_with('\n') {
+        body.push('\n');
+    }
+    Ok(body)
+}

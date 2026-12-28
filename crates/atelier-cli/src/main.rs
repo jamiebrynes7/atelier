@@ -6,8 +6,10 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::commands::commit::CommitArgs;
 use crate::commands::studio::StudioCommand;
 use crate::commands::ticket::TicketArgs;
+use crate::commands::workstream::WorkstreamArgs;
 
 #[derive(Parser)]
 #[command(
@@ -28,14 +30,20 @@ enum Command {
         about = "Manage the studio, the repository that holds tickets and specs"
     )]
     Studio(StudioCommand),
-    #[command(about = "Capture, list and change tickets")]
+    #[command(about = "Capture, triage and list tickets")]
     Ticket(TicketArgs),
+    #[command(about = "Group tickets into workstreams, and close those")]
+    Workstream(WorkstreamArgs),
+    #[command(about = "Commit edits to the text of tickets, workstreams and specs")]
+    Commit(CommitArgs),
 }
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Studio(command) => command.run(),
         Command::Ticket(args) => args.run(),
+        Command::Workstream(args) => args.run(),
+        Command::Commit(args) => args.run(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -23,6 +23,11 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
             "created_at": ticket["created_at"],
             "labels": [],
             "repositories": [],
+            "review": null,
+            "blockers": [],
+            "criteria": { "next": 1, "items": [] },
+            "workstream": null,
+            "open_blockers": [],
             "path": path,
             "body": "",
         })

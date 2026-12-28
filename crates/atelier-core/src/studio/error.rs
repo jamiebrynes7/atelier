@@ -3,10 +3,14 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use crate::document::MalformedDocument;
 use crate::git::GitError;
-use crate::ticket::file::MalformedTicket;
+use crate::ticket::criteria::UnknownCriterion;
+use crate::ticket::fields::Status;
 use crate::ticket::history::UnreadableLine;
 use crate::ticket::id::TicketId;
+use crate::workstream::WorkstreamStatus;
+use crate::workstream::id::WorkstreamId;
 
 #[derive(Debug, Error)]
 pub enum StudioError {
@@ -24,13 +28,54 @@ pub enum StudioError {
     #[error("several tickets have the id {id}: {}", list(paths))]
     DuplicateTicket { id: TicketId, paths: Vec<PathBuf> },
     #[error(transparent)]
-    Unreadable(#[from] UnreadableTicket),
+    Unreadable(#[from] UnreadableDocument),
+    #[error("no workstream has the id {0}")]
+    UnknownWorkstream(WorkstreamId),
+    #[error("several workstreams have the id {id}: {}", list(paths))]
+    DuplicateWorkstream {
+        id: WorkstreamId,
+        paths: Vec<PathBuf>,
+    },
+    #[error("{id} is {status}; reopen it first")]
+    TicketClosed { id: TicketId, status: Status },
+    #[error("{id} is {status}, so there is nothing to reopen")]
+    TicketNotClosed { id: TicketId, status: Status },
+    #[error("only a draft can be marked `ready`, and {id} is {status}")]
+    NotADraft { id: TicketId, status: Status },
+    #[error("{id} is {status}; reopen it first")]
+    WorkstreamClosed {
+        id: WorkstreamId,
+        status: WorkstreamStatus,
+    },
+    #[error("{0} is open, so there is nothing to reopen")]
+    WorkstreamNotClosed(WorkstreamId),
+    #[error("{id} still has open tickets: {}", list_ids(tickets))]
+    OpenTickets {
+        id: WorkstreamId,
+        tickets: Vec<TicketId>,
+    },
+    #[error("{ticket} cannot wait for {blocker}, which is waiting for {ticket}")]
+    CircularBlocker { ticket: TicketId, blocker: TicketId },
+    #[error("{ticket} cannot wait for itself")]
+    OwnBlocker { ticket: TicketId },
+    #[error(transparent)]
+    UnknownCriterion(#[from] UnknownCriterion),
+    #[error("{} is missing, so the workstream is unknown", .0.display())]
+    NoWorkstreamFile(PathBuf),
+    #[error("{} already exists", .0.display())]
+    AlreadyExists(PathBuf),
+    #[error("{} is not the text of a ticket, a workstream or a spec", .0.display())]
+    NotEditable(PathBuf),
+    #[error("{} was not created by atelier; add tickets and workstreams with its commands", .0.display())]
+    NotCreatedHere(PathBuf),
+    #[error("{}: the field `{field}` was changed by hand; restore it and use a command to change it", path.display())]
+    FieldChangedByHand { path: PathBuf, field: String },
     #[error("{} has uncommitted changes; commit or discard them first", .0.display())]
     UncommittedChanges(PathBuf),
-    #[error("could not write the ticket's fields: {0}")]
+    #[error("could not write the fields: {0}")]
     Fields(#[from] serde_saphyr::ser::Error),
-    #[error("could not write the ticket's event: {0}")]
-    Event(#[from] serde_json::Error),
+    #[error("could not convert to JSON: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("{}: {line}", path.display())]
     UnreadableHistory { path: PathBuf, line: UnreadableLine },
     #[error("could not generate an id: {0}")]
@@ -50,9 +95,9 @@ pub enum StudioError {
 
 #[derive(Debug, Error)]
 #[error("{}: {reason}", path.display())]
-pub struct UnreadableTicket {
+pub struct UnreadableDocument {
     pub path: PathBuf,
-    pub reason: MalformedTicket,
+    pub reason: MalformedDocument,
 }
 
 pub(crate) trait AtPath<T> {
@@ -72,6 +117,13 @@ fn list(paths: &[PathBuf]) -> String {
     paths
         .iter()
         .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn list_ids(ids: &[TicketId]) -> String {
+    ids.iter()
+        .map(TicketId::to_string)
         .collect::<Vec<_>>()
         .join(", ")
 }

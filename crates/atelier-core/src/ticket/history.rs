@@ -6,10 +6,13 @@ use serde_json::error::Category;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use crate::ticket::fields::Status;
+
 const CREATED: &str = "created";
+const STATUS_CHANGED: &str = "status_changed";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Record", into = "Record")]
+#[serde(try_from = "Record", into = "Record")]
 pub struct Event {
     pub time: Timestamp,
     pub kind: EventKind,
@@ -18,10 +21,17 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventKind {
     Created,
+    StatusChanged(StatusChange),
     Unknown {
         name: String,
         details: Map<String, Value>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct StatusChange {
+    pub from: Status,
+    pub to: Status,
 }
 
 #[derive(Debug, Default)]
@@ -41,7 +51,7 @@ pub struct UnreadableLine {
 pub enum MalformedEvent {
     #[error("the event is not valid JSON")]
     NotJson,
-    #[error("the event is not an object with a valid `time` and `kind`")]
+    #[error("a field of the event is missing or invalid")]
     NotAnEvent,
 }
 
@@ -54,6 +64,13 @@ struct Record {
 }
 
 impl Event {
+    pub(crate) fn status_changed(time: Timestamp, from: Status, to: Status) -> Self {
+        Self {
+            time,
+            kind: EventKind::StatusChanged(StatusChange { from, to }),
+        }
+    }
+
     pub(crate) fn to_line(&self) -> Result<Vec<u8>, serde_json::Error> {
         let mut line = serde_json::to_vec(self)?;
         line.push(b'\n');
@@ -78,18 +95,23 @@ impl History {
     }
 }
 
-impl From<Record> for Event {
-    fn from(record: Record) -> Self {
-        Self {
+impl TryFrom<Record> for Event {
+    type Error = serde_json::Error;
+
+    fn try_from(record: Record) -> Result<Self, Self::Error> {
+        Ok(Self {
             time: record.time,
             kind: match record.kind.as_str() {
                 CREATED => EventKind::Created,
+                STATUS_CHANGED => EventKind::StatusChanged(StatusChange::deserialize(
+                    Value::Object(record.details),
+                )?),
                 _ => EventKind::Unknown {
                     name: record.kind,
                     details: record.details,
                 },
             },
-        }
+        })
     }
 }
 
@@ -98,6 +120,10 @@ impl From<Event> for Record {
         let kind = event.kind.to_string();
         let details = match event.kind {
             EventKind::Created => Map::new(),
+            EventKind::StatusChanged(StatusChange { from, to }) => Map::from_iter([
+                ("from".to_owned(), from.to_string().into()),
+                ("to".to_owned(), to.to_string().into()),
+            ]),
             EventKind::Unknown { details, .. } => details,
         };
         Self {
@@ -121,6 +147,7 @@ impl Display for EventKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(match self {
             Self::Created => CREATED,
+            Self::StatusChanged(_) => STATUS_CHANGED,
             Self::Unknown { name, .. } => name,
         })
     }
@@ -152,6 +179,24 @@ mod tests {
         let history = History::parse(line.as_bytes());
         assert_eq!(history.events[0].kind.to_string(), "teleported");
         assert_eq!(serde_json::to_string(&history.events[0]).unwrap(), line);
+    }
+
+    #[test]
+    fn a_change_of_status_survives_a_round_trip_and_needs_both_ends() {
+        let line = r#"{"time":"2026-12-28T10:00:00Z","kind":"status_changed","from":"draft","to":"ready"}"#;
+        let history = History::parse(line.as_bytes());
+        assert_eq!(
+            history.events[0].kind,
+            EventKind::StatusChanged(StatusChange {
+                from: Status::Draft,
+                to: Status::Ready,
+            })
+        );
+        assert_eq!(serde_json::to_string(&history.events[0]).unwrap(), line);
+
+        let damaged = line.replace(r#","to":"ready""#, "");
+        let history = History::parse(damaged.as_bytes());
+        assert_eq!(history.unreadable[0].reason, MalformedEvent::NotAnEvent);
     }
 
     #[test]
