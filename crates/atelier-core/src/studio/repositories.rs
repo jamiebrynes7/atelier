@@ -4,7 +4,6 @@ use std::thread;
 use crate::checkout::{Checkout, Refreshed, Root};
 use crate::domain::host;
 use crate::domain::repository::{Branch, MergePolicy, Name, Repository, Settings};
-use crate::domain::review::Reviews;
 use crate::domain::worker;
 use crate::storage::error::Unreadable;
 use crate::storage::repository::{Listing, Stored};
@@ -73,7 +72,6 @@ impl Studio {
                 base_branch,
                 merge_policy: args.merge_policy,
                 worker: worker::Settings::default(),
-                reviews: None,
             },
         });
         change.commit(&format!("repository: add {name}"))?;
@@ -115,13 +113,6 @@ impl Studio {
     ) -> Result<worker::Settings, StudioError> {
         let defaults = self.storage.settings()?.worker;
         Ok(repository.settings.worker.clone().or(defaults))
-    }
-
-    pub fn reviews(&self, repository: &Repository) -> Result<Reviews, StudioError> {
-        match &repository.settings.reviews {
-            Some(reviews) => Ok(reviews.clone()),
-            None => Ok(self.storage.settings()?.reviews),
-        }
     }
 
     pub fn refresh_repositories(&self, names: &[Name]) -> Result<RefreshReport, StudioError> {

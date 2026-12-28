@@ -6,9 +6,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::domain::settings::Settings;
-use crate::domain::{host, repository, ticket, workstream};
+use crate::domain::{host, instructions, repository, ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::host::HOSTS;
+use crate::storage::instructions::{INSTRUCTIONS, name_of};
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
 use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE, REPOSITORIES};
 use crate::storage::run::RUNS;
@@ -26,6 +27,7 @@ enum Text {
     RepositorySettings,
     StudioSettings,
     HostSettings,
+    Instructions(instructions::Name),
     Run,
 }
 
@@ -37,6 +39,7 @@ impl Text {
             [HOSTS, host, CONFIG_FILE] if host == local => Some(Self::HostSettings),
             [REPOSITORIES, _, CONFIG_FILE] => Some(Self::RepositorySettings),
             [REPOSITORIES, _, BRIEF_FILE] => Some(Self::Prose),
+            [INSTRUCTIONS, file] => name_of(file).map(Self::Instructions),
             _ => Self::of_work(unarchived(path)),
         }
     }
@@ -73,6 +76,9 @@ impl Storage {
                 }
                 Some(Text::HostSettings) => {
                     self.read_settings::<host::Settings>(path)?.transpose()?;
+                }
+                Some(Text::Instructions(name)) => {
+                    self.template(name)?;
                 }
                 Some(Text::Run) => return Err(Error::RunChangedByHand(path.to_path_buf())),
                 Some(Text::Prose) if absolute.is_file() => {}

@@ -6,11 +6,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
-use crate::domain::id;
 use crate::domain::repository::InvalidName;
+use crate::domain::text::InvalidLine;
+use crate::domain::{id, instructions};
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error, Unreadable};
-use crate::storage::settings::InvalidSetting;
 
 const FENCE: &str = "---\n";
 
@@ -73,7 +73,9 @@ pub enum Malformed {
     #[error("its folder is not named by a repository: {0}")]
     RepositoryName(InvalidName),
     #[error(transparent)]
-    Setting(InvalidSetting),
+    Setting(InvalidLine),
+    #[error(transparent)]
+    Instructions(instructions::Invalid),
     #[error("the record is invalid: {0}")]
     Record(serde_json::Error),
 }

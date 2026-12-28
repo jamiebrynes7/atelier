@@ -6,6 +6,7 @@ mod files;
 pub mod history;
 pub(crate) mod host;
 pub mod init;
+pub mod instructions;
 pub mod place;
 pub mod repository;
 pub mod run;

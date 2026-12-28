@@ -131,37 +131,6 @@ fn a_brief_holds_everything_the_worker_needs() {
 }
 
 #[test]
-fn a_change_is_reviewed_as_the_repository_or_else_the_studio_says() {
-    let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    dispatcher.cap_workers_at(4);
-    let studio = sandbox.read(STUDIO) + "\n[[reviews]]\nskill = \"nitpick\"\n";
-    sandbox.write(STUDIO, &studio);
-    let site = sandbox.read(SITE);
-    for (number, kind, own, expected) in [
-        ("01", "change", "", Some("nitpick")),
-        (
-            "02",
-            "change",
-            "reviews = [{ skill = \"naming\" }]\n",
-            Some("naming"),
-        ),
-        ("03", "change", "reviews = []\n", None),
-        ("04", "probe", "", None),
-    ] {
-        sandbox.write(SITE, &format!("{own}{site}"));
-        dispatcher.start(kind, &[]);
-        let brief = dispatcher.brief(number);
-        let stage = brief.split_once("## Reviews by subagents\n");
-        assert_eq!(stage.is_some(), expected.is_some(), "{brief}");
-        for skill in ["nitpick", "naming"] {
-            let is_named = brief.contains(&format!("- `{skill}`\n"));
-            assert_eq!(is_named, expected == Some(skill), "{skill}: {brief}");
-        }
-    }
-}
-
-#[test]
 fn the_context_can_come_from_stdin_and_must_say_something() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);

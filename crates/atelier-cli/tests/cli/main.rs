@@ -2,6 +2,7 @@ mod commit;
 mod dispatcher;
 mod history;
 mod import;
+mod instructions;
 mod lease;
 mod paseo;
 mod report;

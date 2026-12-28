@@ -10,12 +10,12 @@ use atelier_core::domain::agent;
 use atelier_core::domain::history::{
     ChangeReported, Event, Holder, Kind, ProbeAnswered, RunEnd, RunStart,
 };
-use atelier_core::domain::review::Reviews;
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
 use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::history;
+use atelier_core::storage::instructions::{self, Origin};
 use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::import::Summary;
@@ -71,6 +71,13 @@ struct WorkstreamsJson<'a> {
 }
 
 #[derive(Serialize)]
+struct InstructionsJson<'a> {
+    name: String,
+    path: Option<PathBuf>,
+    text: &'a str,
+}
+
+#[derive(Serialize)]
 struct RepositoryJson<'a> {
     name: &'a repository::Name,
     #[serde(flatten)]
@@ -87,7 +94,6 @@ struct ResolvedRepositoryJson<'a> {
     base_branch: &'a repository::Branch,
     merge_policy: repository::MergePolicy,
     worker: &'a worker::Settings,
-    reviews: &'a Reviews,
     folder: &'a Path,
 }
 
@@ -235,6 +241,32 @@ pub(crate) fn skipped(unreadable: &[Unreadable]) {
 
 pub(crate) fn committed_json(committed: &[PathBuf]) -> io::Result<()> {
     json(&CommittedJson { committed })
+}
+
+pub(crate) fn instructions_json(text: &instructions::Text) -> io::Result<()> {
+    json(&InstructionsJson {
+        name: text.name.to_string(),
+        path: match text.origin {
+            Origin::File => Some(text.own_path()),
+            Origin::BuiltIn | Origin::BuiltInForEmptyFile => None,
+        },
+        text: &text.content,
+    })
+}
+
+pub(crate) fn instructions_text(text: &instructions::Text) -> io::Result<()> {
+    let path = text.own_path();
+    let path = path.display();
+    match text.origin {
+        Origin::File => eprintln!("atelier: from {path}"),
+        Origin::BuiltIn => eprintln!("atelier: built in; to change it, save it as {path}"),
+        Origin::BuiltInForEmptyFile => {
+            eprintln!("atelier: built in; {path} is empty, which a run refuses");
+        }
+    }
+    let mut out = io::stdout().lock();
+    out.write_all(text.content.as_bytes())?;
+    out.flush()
 }
 
 pub(crate) fn line(text: &str) -> io::Result<()> {
@@ -469,7 +501,6 @@ pub(crate) fn repository_json(
     stored: &repository_files::Stored,
     place: Option<&Path>,
     worker: &worker::Settings,
-    reviews: &Reviews,
 ) -> io::Result<()> {
     let settings = &stored.repository.settings;
     json(&ResolvedRepositoryJson {
@@ -479,7 +510,6 @@ pub(crate) fn repository_json(
         base_branch: &settings.base_branch,
         merge_policy: settings.merge_policy,
         worker,
-        reviews,
         folder: &stored.folder,
     })
 }
@@ -507,7 +537,6 @@ pub(crate) fn repository_text(
     stored: &repository_files::Stored,
     place: Option<&Path>,
     worker: &worker::Settings,
-    reviews: &Reviews,
 ) -> io::Result<()> {
     let settings = &stored.repository.settings;
     let mut out = io::stdout().lock();
@@ -522,16 +551,6 @@ pub(crate) fn repository_text(
     writeln!(out, "model:           {}", or_not_set(&worker.model))?;
     let mode = or_not_set(&worker.permission_mode);
     writeln!(out, "permission mode: {mode}")?;
-    let skills: Vec<_> = reviews
-        .items()
-        .iter()
-        .map(|review| review.skill.to_string())
-        .collect();
-    let skills = match &skills[..] {
-        [] => "none".to_owned(),
-        skills => skills.join(", "),
-    };
-    writeln!(out, "reviews:         {skills}")?;
     writeln!(out, "folder:          {}", stored.folder.display())
 }
 

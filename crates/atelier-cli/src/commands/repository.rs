@@ -77,11 +77,10 @@ impl RepositoryArgs {
                     merge_policy: args.merge,
                 })?;
                 let worker = studio.worker_settings(&stored.repository)?;
-                let reviews = studio.reviews(&stored.repository)?;
                 let root = studio.checkout_root()?;
                 let place = root.map(|root| root.place_of(&stored.repository.settings.remote));
                 match json {
-                    true => output::repository_json(&stored, place.as_deref(), &worker, &reviews)?,
+                    true => output::repository_json(&stored, place.as_deref(), &worker)?,
                     false => output::line(&format!(
                         "added {} in {}",
                         stored.repository.name,
@@ -101,12 +100,11 @@ impl RepositoryArgs {
             RepositoryCommand::Show { name } => {
                 let stored = studio.repository(&name)?;
                 let worker = studio.worker_settings(&stored.repository)?;
-                let reviews = studio.reviews(&stored.repository)?;
                 let root = studio.checkout_root()?;
                 let place = root.map(|root| root.place_of(&stored.repository.settings.remote));
                 match json {
-                    true => output::repository_json(&stored, place.as_deref(), &worker, &reviews)?,
-                    false => output::repository_text(&stored, place.as_deref(), &worker, &reviews)?,
+                    true => output::repository_json(&stored, place.as_deref(), &worker)?,
+                    false => output::repository_text(&stored, place.as_deref(), &worker)?,
                 }
             }
             RepositoryCommand::Import { name, preview } => {

@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::checkout::Origin;
 use crate::domain::brief::Brief;
 use crate::domain::history::{Event, Kind, RunStart};
+use crate::domain::instructions::Values;
 use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit, Repository};
 use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
@@ -15,6 +16,7 @@ use crate::paseo::provider;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
+use crate::studio::instructions::Templates;
 use crate::studio::launch::Launch;
 use crate::studio::slots::{Room, Slots};
 use crate::studio::tickets::now;
@@ -56,6 +58,7 @@ impl Studio {
             thread,
         )?;
         let repository = self.storage.repository(&args.repository)?.repository;
+        let templates = self.templates(args.kind)?;
         let assignment = Assignment::of(args, self.worker_settings(&repository)?)?;
         Plugin::find()?
             .ok_or(Unavailable::NotInstalled)?
@@ -77,7 +80,8 @@ impl Studio {
             Ok(is_local || branches.contains(branch))
         };
 
-        let reserved = self.reserve(args, thread, &repository, base_commit, is_taken)?;
+        let reserved =
+            self.reserve(args, thread, &repository, &templates, base_commit, is_taken)?;
         let Reserved {
             id,
             run,
@@ -119,6 +123,7 @@ impl Studio {
         args: &StartArgs,
         thread: &agent::Id,
         repository: &Repository,
+        templates: &Templates,
         base_commit: Commit,
         is_taken: impl Fn(&Branch) -> Result<bool, StudioError>,
     ) -> Result<Reserved, StudioError> {
@@ -163,13 +168,15 @@ impl Studio {
                 worker: None,
                 end: None,
             };
-            let brief = Brief {
+            let values = Values {
                 id: &id,
                 run: &run,
                 title: &ticket.fields.title,
-                review_level: ticket.fields.review.unwrap_or_default(),
-                reviews: &self.reviews(repository)?,
                 base_branch: &repository.settings.base_branch,
+                review_level: ticket.fields.review.unwrap_or_default(),
+            };
+            let brief = Brief {
+                values: &values,
                 context: &args.context,
                 previous: args.previous.as_ref(),
                 about_repository: self
@@ -178,6 +185,7 @@ impl Studio {
                     .parse()
                     .ok()
                     .as_ref(),
+                instructions: &templates.fill(&values)?,
             }
             .to_string();
             let started = Event {
