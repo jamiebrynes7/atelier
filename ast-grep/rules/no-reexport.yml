@@ -1,0 +1,9 @@
+id: no-reexport
+language: rust
+severity: error
+message: re-exports are not allowed
+note: 'Use the item at the path of the module that defines it. Make that module pub if other crates use it, pub(crate) if only this crate does. See docs/code-style.md.'
+rule:
+  kind: use_declaration
+  has:
+    kind: visibility_modifier

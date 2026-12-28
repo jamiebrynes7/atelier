@@ -1,11 +1,11 @@
 ---
 # atelier-u9ou
 title: Capture ideas in an orchestrator repository
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:16Z
+updated_at: 2026-12-28T09:52:36Z
 parent: atelier-s98w
 ---
 
@@ -31,3 +31,11 @@ The first usable `atelier` command. It sets up an orchestrator repository, takes
 
 - The user confirmed Nix, with a flake in this repository that their dotfiles consume, and that `init` must work on an existing repository.
 - The layout has no place for a project's configuration until a project is registered, which is a separate ticket.
+
+## Decisions
+
+- The first PR is only the skeleton: workspace, flake, CI, lint rules, CLAUDE.md, and an `atelier` binary with `--version`.
+- Two crates, so that a daemon or an app can replace the CLI later: `atelier-core` holds the domain logic, `atelier-cli` is a thin front end.
+- Ticket fields are YAML front matter, through `serde-saphyr`. Config files are TOML.
+- Git is the `git` executable. The write lock is the standard library's `File::lock` on a file inside `.git/`. No async runtime.
+- Platforms are `aarch64-darwin` and `x86_64-linux`. CI checks Linux on PRs, and macOS as well on master. It uses the nimbus cache.
