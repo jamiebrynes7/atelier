@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 
-use crate::domain::history::{Event, Kind};
+use crate::domain::history::{Event, Holder, Kind};
+use crate::domain::thread;
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
 use crate::storage;
@@ -89,6 +90,9 @@ impl Studio {
         let mut ticket = change.ticket(id)?.ticket;
         let before = ticket.clone();
         edit(&mut ticket)?;
+        if ticket.fields.status.is_closed() {
+            ticket.fields.lease = None;
+        }
         if ticket == before {
             return Ok((self.ticket(id)?, Edited::Unchanged));
         }
@@ -96,6 +100,18 @@ impl Studio {
         if status != before.fields.status {
             let event = Event::status_changed(now()?, before.fields.status, status);
             change.record(id.clone(), event);
+        }
+        let lease = &ticket.fields.lease;
+        if *lease != before.fields.lease {
+            let time = now()?;
+            let holder = |thread: &thread::Id| Holder {
+                thread: thread.clone(),
+            };
+            let released = before.fields.lease.as_ref().map(holder).map(Kind::Released);
+            let leased = lease.as_ref().map(holder).map(Kind::Leased);
+            for kind in released.into_iter().chain(leased) {
+                change.record(id.clone(), Event { time, kind });
+            }
         }
         change.save_ticket(ticket);
         change.commit(message)?;

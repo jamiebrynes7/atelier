@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use atelier_core::beans;
 use atelier_core::checkout::Refreshed;
-use atelier_core::domain::history::{Event, Kind};
+use atelier_core::domain::history::{Event, Holder, Kind};
+use atelier_core::domain::thread;
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
@@ -13,6 +14,7 @@ use atelier_core::storage::history;
 use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::import::Summary;
+use atelier_core::studio::leases::{Lease, Leases, State};
 use atelier_core::studio::repositories::{Refresh, RefreshReport};
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::WorkstreamListing;
@@ -22,12 +24,19 @@ use serde::Serialize;
 struct TicketJson<'a> {
     id: &'a ticket::Id,
     #[serde(flatten)]
-    fields: &'a ticket::Fields,
+    fields: ticket::Fields,
+    lease: Option<LeaseJson<'a>>,
     workstream: Option<&'a workstream::Id>,
     open_blockers: &'a BTreeSet<ticket::Id>,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct LeaseJson<'a> {
+    thread: &'a thread::Id,
+    state: &'static str,
 }
 
 #[derive(Serialize)]
@@ -145,10 +154,19 @@ struct UnreadableLineJson {
 }
 
 impl<'a> TicketJson<'a> {
-    fn summary(stored: &'a StoredTicket) -> Self {
+    fn list(listing: &'a TicketListing, leases: &'a Leases) -> Vec<Self> {
+        let summary = |stored| Self::summary(stored, leases);
+        listing.tickets.iter().map(summary).collect()
+    }
+
+    fn summary(stored: &'a StoredTicket, leases: &'a Leases) -> Self {
         Self {
             id: &stored.ticket.id,
-            fields: &stored.ticket.fields,
+            fields: ticket::Fields {
+                lease: None,
+                ..stored.ticket.fields.clone()
+            },
+            lease: leases.on(&stored.ticket).map(LeaseJson::from),
             workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
             path: &stored.path,
@@ -156,10 +174,23 @@ impl<'a> TicketJson<'a> {
         }
     }
 
-    fn full(stored: &'a StoredTicket) -> Self {
+    fn full(stored: &'a StoredTicket, leases: &'a Leases) -> Self {
         Self {
             body: Some(&stored.ticket.body),
-            ..Self::summary(stored)
+            ..Self::summary(stored, leases)
+        }
+    }
+}
+
+impl<'a> From<Lease<'a>> for LeaseJson<'a> {
+    fn from(lease: Lease<'a>) -> Self {
+        Self {
+            thread: lease.thread,
+            state: match lease.state {
+                State::Held => "held",
+                State::Dropped => "dropped",
+                State::Unknown(_) => "unknown",
+            },
         }
     }
 }
@@ -203,13 +234,13 @@ pub(crate) fn line(text: &str) -> io::Result<()> {
     writeln!(io::stdout(), "{text}")
 }
 
-pub(crate) fn ticket_json(stored: &StoredTicket) -> io::Result<()> {
-    json(&TicketJson::full(stored))
+pub(crate) fn ticket_json(stored: &StoredTicket, leases: &Leases) -> io::Result<()> {
+    json(&TicketJson::full(stored, leases))
 }
 
-pub(crate) fn listing_json(listing: &TicketListing) -> io::Result<()> {
+pub(crate) fn listing_json(listing: &TicketListing, leases: &Leases) -> io::Result<()> {
     json(&ListingJson {
-        tickets: listing.tickets.iter().map(TicketJson::summary).collect(),
+        tickets: TicketJson::list(listing, leases),
         unreadable: UnreadableJson::list(&listing.unreadable),
     })
 }
@@ -221,9 +252,10 @@ pub(crate) fn workstream_json(stored: &StoredWorkstream) -> io::Result<()> {
 pub(crate) fn workstream_with_tickets_json(
     stored: &StoredWorkstream,
     listing: &TicketListing,
+    leases: &Leases,
 ) -> io::Result<()> {
     json(&WorkstreamJson {
-        tickets: Some(listing.tickets.iter().map(TicketJson::summary).collect()),
+        tickets: Some(TicketJson::list(listing, leases)),
         ..WorkstreamJson::full(stored)
     })
 }
@@ -246,6 +278,7 @@ pub(crate) fn workstreams_json(listing: &WorkstreamListing) -> io::Result<()> {
 pub(crate) fn workstream_with_tickets_text(
     stored: &StoredWorkstream,
     listing: &TicketListing,
+    leases: &Leases,
 ) -> io::Result<()> {
     let fields = &stored.workstream.fields;
     line(&format!("{}  {}", stored.workstream.id, fields.title))?;
@@ -260,7 +293,7 @@ pub(crate) fn workstream_with_tickets_text(
         return Ok(());
     }
     line("")?;
-    listing_text(listing)
+    listing_text(listing, leases)
 }
 
 pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
@@ -285,11 +318,21 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn ticket_text(stored: &StoredTicket) -> io::Result<()> {
+pub(crate) fn ticket_text(stored: &StoredTicket, leases: &Leases) -> io::Result<()> {
     let fields = &stored.ticket.fields;
     let mut out = io::stdout().lock();
     writeln!(out, "{}  {}", stored.ticket.id, fields.title)?;
     writeln!(out, "status:       {}", fields.status)?;
+    if let Some(Lease { thread, state }) = leases.on(&stored.ticket) {
+        let lease = match state {
+            State::Held => format!("in progress, held by thread {thread}"),
+            State::Dropped => format!("dropped, was held by thread {thread}"),
+            State::Unknown(reason) => {
+                format!("held by thread {thread}, but Paseo could not be asked: {reason}")
+            }
+        };
+        writeln!(out, "lease:        {lease}")?;
+    }
     writeln!(out, "priority:     {}", fields.priority)?;
     if !fields.labels.is_empty() {
         writeln!(out, "labels:       {}", joined(&fields.labels))?;
@@ -320,7 +363,7 @@ pub(crate) fn ticket_text(stored: &StoredTicket) -> io::Result<()> {
     }
 }
 
-pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
+pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Result<()> {
     let mut out = io::stdout().lock();
     let id_width = listing
         .tickets
@@ -334,9 +377,15 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
             true => String::new(),
             false => format!("  (blocked by {})", joined(&stored.open_blockers)),
         };
+        let leased = match leases.on(&stored.ticket).map(|lease| lease.state) {
+            None => "",
+            Some(State::Held) => "  (in progress)",
+            Some(State::Dropped) => "  (lease dropped)",
+            Some(State::Unknown(_)) => "  (leased; Paseo could not be asked)",
+        };
         writeln!(
             out,
-            "{:id_width$}  {:6}  {:8}  {}{blocked}",
+            "{:id_width$}  {:6}  {:8}  {}{leased}{blocked}",
             stored.ticket.id, fields.priority, fields.status, fields.title
         )?;
     }
@@ -368,6 +417,12 @@ pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
             )?,
             Kind::Imported(import) => {
                 writeln!(out, "{}  imported from {}", event.time, import.repository)?
+            }
+            Kind::Leased(Holder { thread }) => {
+                writeln!(out, "{}  leased to thread {thread}", event.time)?;
+            }
+            Kind::Released(Holder { thread }) => {
+                writeln!(out, "{}  lease of thread {thread} ended", event.time)?;
             }
             kind @ (Kind::Created | Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;

@@ -8,6 +8,7 @@ use thiserror::Error;
 
 use crate::domain::criteria;
 use crate::domain::repository;
+use crate::domain::thread;
 use crate::domain::title::Title;
 use crate::domain::workstream;
 
@@ -35,6 +36,7 @@ impl Ticket {
                 repositories: args.repositories,
                 review: None,
                 blockers: BTreeSet::new(),
+                lease: None,
                 criteria: criteria::Criteria::default(),
             },
             body: args.body,
@@ -80,6 +82,8 @@ pub struct Fields {
     pub review: Option<ReviewLevel>,
     #[serde(default)]
     pub blockers: BTreeSet<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<thread::Id>,
     #[serde(default)]
     pub criteria: criteria::Criteria,
 }

@@ -25,6 +25,7 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
             "repositories": [],
             "review": null,
             "blockers": [],
+            "lease": null,
             "criteria": { "next": 1, "items": [] },
             "workstream": null,
             "open_blockers": [],
