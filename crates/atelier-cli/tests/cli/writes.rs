@@ -20,7 +20,10 @@ fn a_write_commits_only_its_own_file() {
     let commits = sandbox.commits();
 
     let second = sandbox.add("Second");
-    assert_eq!(sandbox.files_in_last_commit(), [second.path]);
+    assert_eq!(
+        sandbox.files_in_last_commit(),
+        [second.history_path(), second.path]
+    );
     sandbox.succeed(&["ticket", "edit", &ticket.id, "--priority", "low"]);
     assert_eq!(sandbox.files_in_last_commit(), [ticket.path]);
 

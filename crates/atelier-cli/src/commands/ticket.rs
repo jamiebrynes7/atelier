@@ -36,6 +36,8 @@ enum TicketCommand {
     List,
     #[command(about = "Show a ticket")]
     Show { id: TicketId },
+    #[command(about = "Show what happened to a ticket, oldest first")]
+    History { id: TicketId },
     #[command(about = "Change the fields of a ticket")]
     Edit(EditArgs),
 }
@@ -119,6 +121,16 @@ impl TicketArgs {
                 match self.json {
                     true => output::ticket_json(&stored)?,
                     false => output::ticket_text(&stored)?,
+                }
+            }
+            TicketCommand::History { id } => {
+                let stored = studio.history(&id)?;
+                for line in &stored.history.unreadable {
+                    eprintln!("atelier: skipped {}: {line}", stored.path.display());
+                }
+                match self.json {
+                    true => output::history_json(&stored)?,
+                    false => output::history_text(&stored)?,
                 }
             }
             TicketCommand::Edit(EditArgs { id, changes }) => {

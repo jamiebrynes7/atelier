@@ -35,7 +35,7 @@ impl Studio {
             if !root.join(path).try_exists().at_path(path)? {
                 missing.push(FileChange {
                     path: path.to_path_buf(),
-                    content: String::new(),
+                    content: Vec::new(),
                 });
             }
         }

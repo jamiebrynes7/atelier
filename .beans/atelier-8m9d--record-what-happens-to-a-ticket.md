@@ -1,11 +1,11 @@
 ---
 # atelier-8m9d
 title: Record what happens to a ticket
-status: todo
+status: in-progress
 type: task
 priority: high
 created_at: 2026-12-28T12:25:25Z
-updated_at: 2026-12-28T12:25:25Z
+updated_at: 2026-12-28T12:40:16Z
 parent: atelier-s98w
 ---
 

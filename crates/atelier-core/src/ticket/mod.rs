@@ -1,5 +1,6 @@
 pub mod fields;
 pub mod file;
+pub mod history;
 pub mod id;
 
 use std::collections::BTreeSet;
