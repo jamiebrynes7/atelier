@@ -5,7 +5,7 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:01Z
+updated_at: 2026-12-28T12:25:26Z
 parent: atelier-s98w
 blocked_by:
     - atelier-zua1
@@ -29,6 +29,7 @@ The thread holding a ticket's lease starts a worker with one command. The CLI wr
 - [ ] If any step fails, the worktree, branch and agent created so far are removed and the run is recorded as `failed` with the step that failed.
 - [ ] A second dispatch for the same ticket is a new run, and its brief includes what the thread says went wrong before.
 - [ ] On a scratch Paseo daemon, archiving the dispatching thread leaves its worker running.
+- [ ] The ticket's history records a run starting, and ending when its dispatch fails, in the same commit as the change (see `docs/specs/2026-12-28-thread-panel-design.md`).
 
 ## Constraints
 

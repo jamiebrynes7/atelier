@@ -5,10 +5,11 @@ status: todo
 type: task
 priority: high
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:16Z
+updated_at: 2026-12-28T12:25:27Z
 parent: atelier-s98w
 blocked_by:
     - atelier-u9ou
+    - atelier-8m9d
 ---
 
 **Spec:** `docs/specs/2026-12-27-atelier-design.md` — Data: Tickets, Workstreams, Inbox, Archive and scale, Writes
@@ -29,6 +30,7 @@ The full life of a ticket and a workstream without any agents involved. The user
 - [ ] Marking a workstream `done` or `scrapped` is refused while it has open tickets, and names them. Otherwise its remaining folder is archived.
 - [ ] Reopening an archived ticket restores it, and reopens its workstream if that was closed.
 - [ ] A repeatable benchmark lists, searches and looks up by id over 10,000 generated tickets, and its results are recorded in the PR.
+- [ ] The ticket's history records every change of status, including scrapping and reopening, in the same commit as the change (see `docs/specs/2026-12-28-thread-panel-design.md`).
 
 ## Constraints
 

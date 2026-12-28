@@ -5,13 +5,14 @@ status: todo
 type: task
 priority: normal
 created_at: 2026-12-27T23:51:01Z
-updated_at: 2026-12-27T23:51:01Z
+updated_at: 2026-12-28T11:58:15Z
 parent: atelier-s98w
 blocked_by:
     - atelier-tl9y
     - atelier-h9c9
     - atelier-uy5z
     - atelier-os63
+    - atelier-elo0
 ---
 
 **Spec:** `docs/specs/2026-12-27-atelier-design.md` — Architecture; Workflow: Design, A thread's work, Merge policy; Testing seams
@@ -27,7 +28,7 @@ The CLI supplies the instructions that turn a Paseo agent in the orchestrator re
 - [ ] They state which decisions belong to the user: marking tickets `ready`, closing workstreams, merging under `ask`, accepting follow-ups, and what to do after three failed CI fixes.
 - [ ] They tell the thread to check a report's evidence against the criteria while CI runs, and to record decisions and rulings on the ticket as they happen.
 - [ ] On a scratch Paseo daemon with a scratch GitHub project, one thread takes a workstream of at least two tickets, one blocked by the other, to merged PRs and an archived workstream. The user only gives design answers, approvals and reviews.
-- [ ] In the same pass, the thread is archived while a worker is running, and a new thread finishes the workstream from the records alone.
+- [ ] In the same pass, the thread is archived while a worker is running, and the replacement that reconcile starts finishes the workstream.
 
 ## Constraints
 
