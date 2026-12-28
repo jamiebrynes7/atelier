@@ -11,13 +11,21 @@ capture tickets in its inbox and triage them into workstreams:
 ```bash
 atelier studio init ~/studio
 export ATELIER_STUDIO=~/studio
-atelier repository add ~/code/atelier
+mkdir -p ~/studio/hosts/local
+echo 'checkout_root = "~/workspace"' > ~/studio/hosts/local/config.toml
+atelier commit ~/studio/hosts/local/config.toml
+atelier repository add ~/workspace/github.com/jamiebrynes7/atelier
 atelier ticket add "Show stale PRs on the board" --repo atelier --label board
 atelier ticket list
 atelier workstream add "Board"
 atelier ticket move <ticket> <workstream>
 atelier ticket ready <ticket>
 ```
+
+Each host declares its `checkout_root`, an absolute path or one that starts with `~/`, in
+`hosts/local/config.toml`. Every checkout is inside it, where [ghq](https://github.com/x-motemen/ghq)
+would put it: `<root>/github.com/<owner>/<name>`. `repository add` refuses a checkout that is somewhere
+else, and one without a remote on GitHub.
 
 A thread, which is a Paseo agent, runs `atelier ticket claim <ticket>` before working on a ticket and
 `atelier ticket release <ticket>` to give it back. The lease is recorded under the agent's id, and

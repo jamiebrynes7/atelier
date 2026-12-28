@@ -1,4 +1,4 @@
-use crate::checkout::{Checkout, Origin};
+use crate::checkout::Origin;
 use crate::domain::brief::{Brief, Passage};
 use crate::domain::history::{Event, Kind, RunEnd, RunStart};
 use crate::domain::repository::{self, Branch, Commit, Repository};
@@ -54,11 +54,11 @@ impl Studio {
         Plugin::find()?
             .ok_or(Unavailable::NotInstalled)?
             .availability()?;
+        let project = self.checkout_of(&repository)?;
         let refused = |source| StudioError::Checkout {
-            directory: repository.settings.path.clone(),
+            directory: project.path().to_path_buf(),
             source,
         };
-        let project = Checkout::registered(&repository.settings).map_err(refused)?;
         let prefix = run::Id::branch_prefix(&args.ticket);
         let Origin {
             base_commit,

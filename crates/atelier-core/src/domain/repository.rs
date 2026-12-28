@@ -1,5 +1,4 @@
 use std::fmt::{self, Display, Formatter};
-use std::path::PathBuf;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +17,6 @@ pub struct Repository {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub remote: Remote,
-    pub path: PathBuf,
     pub base_branch: Branch,
     pub merge_policy: MergePolicy,
     #[serde(default, skip_serializing_if = "worker::Settings::is_empty")]
@@ -83,6 +81,16 @@ pub struct Remote {
 }
 
 impl Remote {
+    const HOST: &str = "github.com";
+
+    pub fn host(&self) -> &str {
+        Self::HOST
+    }
+
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
     pub fn is_same_project(&self, other: &Self) -> bool {
         self.project.eq_ignore_ascii_case(&other.project)
     }
@@ -98,17 +106,16 @@ impl FromStr for Remote {
     type Err = InvalidRemote;
 
     fn from_str(url: &str) -> Result<Self, Self::Err> {
-        const HOST: &str = "github.com";
         let (user, rest) = match url.split_once("://") {
             Some(("https" | "ssh", rest)) => match rest.split_once('@') {
-                Some((user, rest)) => (user, rest.strip_prefix(HOST).and_then(after_slash)),
-                None => ("", rest.strip_prefix(HOST).and_then(after_slash)),
+                Some((user, rest)) => (user, rest.strip_prefix(Self::HOST).and_then(after_slash)),
+                None => ("", rest.strip_prefix(Self::HOST).and_then(after_slash)),
             },
             Some(_) => ("", None),
             None => match url.split_once('@') {
                 Some((user, rest)) => (
                     user,
-                    rest.strip_prefix(HOST)
+                    rest.strip_prefix(Self::HOST)
                         .and_then(|rest| rest.strip_prefix(':')),
                 ),
                 None => ("", None),

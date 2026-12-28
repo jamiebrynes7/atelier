@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use atelier_core::beans;
-use atelier_core::checkout::Refreshed;
+use atelier_core::checkout::{Refreshed, Root};
 use atelier_core::domain::agent;
 use atelier_core::domain::history::{Event, Holder, Kind, RunEnd, RunStart};
 use atelier_core::domain::review::Reviews;
@@ -81,6 +81,7 @@ struct RepositoryJson<'a> {
     name: &'a repository::Name,
     #[serde(flatten)]
     settings: &'a repository::Settings,
+    path: Option<PathBuf>,
     folder: &'a Path,
 }
 
@@ -88,7 +89,7 @@ struct RepositoryJson<'a> {
 struct ResolvedRepositoryJson<'a> {
     name: &'a repository::Name,
     remote: &'a repository::Remote,
-    path: &'a Path,
+    path: Option<&'a Path>,
     base_branch: &'a repository::Branch,
     merge_policy: repository::MergePolicy,
     worker: &'a worker::Settings,
@@ -480,6 +481,7 @@ pub(crate) fn run_text(stored: &StoredRun) -> io::Result<()> {
 
 pub(crate) fn repository_json(
     stored: &repository_files::Stored,
+    place: Option<&Path>,
     worker: &worker::Settings,
     reviews: &Reviews,
 ) -> io::Result<()> {
@@ -487,7 +489,7 @@ pub(crate) fn repository_json(
     json(&ResolvedRepositoryJson {
         name: &stored.repository.name,
         remote: &settings.remote,
-        path: &settings.path,
+        path: place,
         base_branch: &settings.base_branch,
         merge_policy: settings.merge_policy,
         worker,
@@ -496,7 +498,10 @@ pub(crate) fn repository_json(
     })
 }
 
-pub(crate) fn repositories_json(listing: &repository_files::Listing) -> io::Result<()> {
+pub(crate) fn repositories_json(
+    listing: &repository_files::Listing,
+    root: Option<&Root>,
+) -> io::Result<()> {
     json(&RepositoriesJson {
         repositories: listing
             .repositories
@@ -504,6 +509,7 @@ pub(crate) fn repositories_json(listing: &repository_files::Listing) -> io::Resu
             .map(|stored| RepositoryJson {
                 name: &stored.repository.name,
                 settings: &stored.repository.settings,
+                path: root.map(|root| root.place_of(&stored.repository.settings.remote)),
                 folder: &stored.folder,
             })
             .collect(),
@@ -513,6 +519,7 @@ pub(crate) fn repositories_json(listing: &repository_files::Listing) -> io::Resu
 
 pub(crate) fn repository_text(
     stored: &repository_files::Stored,
+    place: Option<&Path>,
     worker: &worker::Settings,
     reviews: &Reviews,
 ) -> io::Result<()> {
@@ -520,7 +527,9 @@ pub(crate) fn repository_text(
     let mut out = io::stdout().lock();
     writeln!(out, "{}", stored.repository.name)?;
     writeln!(out, "remote:          {}", settings.remote)?;
-    writeln!(out, "path:            {}", settings.path.display())?;
+    if let Some(place) = place {
+        writeln!(out, "path:            {}", place.display())?;
+    }
     writeln!(out, "base branch:     {}", settings.base_branch)?;
     writeln!(out, "merge policy:    {}", settings.merge_policy)?;
     writeln!(out, "provider:        {}", or_not_set(&worker.provider))?;
@@ -546,12 +555,17 @@ fn or_not_set<T: ToString>(value: &Option<T>) -> String {
         .map_or_else(|| "not set".to_owned(), ToString::to_string)
 }
 
-pub(crate) fn repositories_text(listing: &repository_files::Listing) -> io::Result<()> {
+pub(crate) fn repositories_text(
+    listing: &repository_files::Listing,
+    root: Option<&Root>,
+) -> io::Result<()> {
     let mut out = io::stdout().lock();
     for stored in &listing.repositories {
         let repository = &stored.repository;
-        let path = repository.settings.path.display();
-        writeln!(out, "{}  {path}", repository.name)?;
+        match root.map(|root| root.place_of(&repository.settings.remote)) {
+            Some(place) => writeln!(out, "{}  {}", repository.name, place.display())?,
+            None => writeln!(out, "{}", repository.name)?,
+        }
     }
     Ok(())
 }

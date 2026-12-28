@@ -4,7 +4,7 @@ pub mod edits;
 pub mod error;
 mod files;
 pub mod history;
-mod host;
+pub(crate) mod host;
 pub mod init;
 pub mod place;
 pub mod repository;

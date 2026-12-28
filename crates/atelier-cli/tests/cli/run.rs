@@ -6,14 +6,15 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::paseo::{Agent, Fault};
-use crate::support::{Checkout, Sandbox, stderr_of_refused, stdout_of};
+use crate::support::{
+    CHECKOUT_ROOT, Checkout, HOST, Sandbox, checkout_address, stderr_of_refused, stdout_of,
+};
 
 const ALICE: &str = "9a41f4ab-21ec-4eee-b0b1-63dd7261e336";
 const BOB: &str = "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa";
 const STUDIO: &str = "atelier.toml";
 const SITE: &str = "repositories/site/config.toml";
 const SITE_BRIEF: &str = "repositories/site/brief.md";
-const HOST: &str = "hosts/local/config.toml";
 const CONTEXT: &str = "Stale means older than a week.\n\n> Spec: list them oldest first.\n";
 const DEFAULT_CAP: usize = 3;
 const AT_ONCE: usize = 6;
@@ -135,7 +136,8 @@ impl<'a> Dispatcher<'a> {
     }
 
     fn cap_workers_at(&self, cap: usize) {
-        self.sandbox.write(HOST, &format!("worker_cap = {cap}\n"));
+        let settings = format!("worker_cap = {cap}\n{CHECKOUT_ROOT}");
+        self.sandbox.write(HOST, &settings);
         self.sandbox.succeed(&["commit", HOST]);
     }
 }
@@ -506,6 +508,39 @@ fn a_looser_permission_mode_than_the_configured_one_is_refused() {
         assert!(error.contains("not known to be as strict"), "{error}");
     }
     dispatcher.start("change", &["--permission-mode", "auto-review"]);
+}
+
+#[test]
+fn a_dispatch_needs_the_checkout_at_its_place() {
+    let sandbox = sandbox();
+    let mut dispatcher = Dispatcher::ready(&sandbox);
+    let place = sandbox.place("site");
+    let place = place.to_str().unwrap();
+
+    sandbox.write(HOST, "");
+    let error = dispatcher.refused("change", &[]);
+    assert!(
+        error.contains(HOST) && error.contains("`checkout_root`"),
+        "{error}"
+    );
+    sandbox.write(HOST, CHECKOUT_ROOT);
+
+    let other = checkout_address("other");
+    dispatcher
+        .site
+        .git(&["remote", "set-url", "origin", &other]);
+    let error = dispatcher.refused("change", &[]);
+    assert!(
+        error.contains(place) && error.contains("another project"),
+        "{error}"
+    );
+
+    dispatcher.site.move_to(&sandbox.place("elsewhere"));
+    let error = dispatcher.refused("change", &[]);
+    assert!(
+        error.contains(place) && error.contains("does not exist"),
+        "{error}"
+    );
 }
 
 #[test]

@@ -34,8 +34,11 @@ pub(crate) struct Context {
 impl Context {
     fn open_studio(&self) -> Result<Studio, Failure> {
         Ok(match &self.studio {
-            Some(root) => Studio::open(root)?,
-            None => Studio::containing(&env::current_dir().map_err(Failure::CurrentDirectory)?)?,
+            Some(root) => Studio::open(root, env::home_dir())?,
+            None => {
+                let directory = env::current_dir().map_err(Failure::CurrentDirectory)?;
+                Studio::containing(&directory, env::home_dir())?
+            }
         })
     }
 }

@@ -18,22 +18,26 @@ use crate::studio::error::StudioError;
 #[derive(Debug)]
 pub struct Studio {
     storage: Storage,
+    home: Option<PathBuf>,
 }
 
 impl Studio {
-    pub fn init(directory: &Path) -> Result<(Self, Initialised), StudioError> {
+    pub fn init(
+        directory: &Path,
+        home: Option<PathBuf>,
+    ) -> Result<(Self, Initialised), StudioError> {
         let (storage, initialised) = Storage::init(directory)?;
-        Ok((Self { storage }, initialised))
+        Ok((Self { storage, home }, initialised))
     }
 
-    pub fn open(root: &Path) -> Result<Self, StudioError> {
+    pub fn open(root: &Path, home: Option<PathBuf>) -> Result<Self, StudioError> {
         let storage = Storage::open(root)?;
-        Ok(Self { storage })
+        Ok(Self { storage, home })
     }
 
-    pub fn containing(directory: &Path) -> Result<Self, StudioError> {
+    pub fn containing(directory: &Path, home: Option<PathBuf>) -> Result<Self, StudioError> {
         let storage = Storage::containing(directory)?;
-        Ok(Self { storage })
+        Ok(Self { storage, home })
     }
 
     pub fn root(&self) -> &Path {

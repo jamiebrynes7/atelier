@@ -1,9 +1,11 @@
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::domain::repository::{
-    Branch, Commit, InvalidBranch, InvalidCommit, InvalidRemote, Remote, Settings,
+    Branch, Commit, InvalidBranch, InvalidCommit, InvalidRemote, Remote,
 };
 use crate::git::{Git, GitError};
 
@@ -25,12 +27,12 @@ impl Checkout {
         })
     }
 
-    pub(crate) fn registered(settings: &Settings) -> Result<Self, Error> {
-        let checkout = Self::containing(&settings.path)?;
-        let remote = checkout.remote()?;
-        match remote.is_same_project(&settings.remote) {
-            true => Ok(checkout),
-            false => Err(Error::OtherRemote(remote)),
+    fn is_at(&self, place: &Path) -> Result<bool, Error> {
+        let own = fs::canonicalize(&self.path).map_err(Error::Links)?;
+        match fs::canonicalize(place) {
+            Ok(place) => Ok(own == place),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(Error::Links(error)),
         }
     }
 
@@ -48,10 +50,8 @@ impl Checkout {
         Ok(branch.parse()?)
     }
 
-    pub fn refresh(settings: &Settings) -> Result<Refreshed, Error> {
-        let checkout = Self::registered(settings)?;
-        let git = &checkout.git;
-        let base = &settings.base_branch;
+    pub(crate) fn refresh(&self, base: &Branch) -> Result<Refreshed, Error> {
+        let git = &self.git;
         let current = git.current_branch()?;
         if current.as_deref() != Some(base.as_str()) {
             return Err(Error::OtherBranch {
@@ -62,7 +62,7 @@ impl Checkout {
         if git.is_dirty()? {
             return Err(Error::Dirty);
         }
-        let fetched = checkout.fetch(base)?;
+        let fetched = self.fetch(base)?;
         let fetched = fetched.as_str();
         if git.has_commits_beyond(fetched)? {
             return Err(Error::Diverged(base.clone()));
@@ -125,6 +125,40 @@ impl Checkout {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root(PathBuf);
+
+impl Root {
+    pub(crate) fn new(directory: PathBuf) -> Self {
+        Self(directory)
+    }
+
+    pub fn place_of(&self, remote: &Remote) -> PathBuf {
+        self.0.join(remote.host()).join(remote.project())
+    }
+
+    pub(crate) fn checkout_of(&self, project: &Remote) -> Result<Checkout, Error> {
+        let place = self.place_of(project);
+        let checkout = Checkout::containing(&place)?;
+        if !checkout.is_at(&place)? {
+            return Err(Error::Within(checkout.path));
+        }
+        let remote = checkout.remote()?;
+        match remote.is_same_project(project) {
+            true => Ok(checkout),
+            false => Err(Error::OtherRemote(remote)),
+        }
+    }
+
+    pub(crate) fn check_place(&self, checkout: &Checkout, project: &Remote) -> Result<(), Error> {
+        let place = self.place_of(project);
+        match checkout.is_at(&place)? {
+            true => Ok(()),
+            false => Err(Error::Misplaced(place)),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Origin {
     pub(crate) base_commit: Commit,
@@ -141,11 +175,19 @@ pub enum Refreshed {
 pub enum Error {
     #[error("the directory does not exist")]
     Missing,
-    #[error("it has no remote named `origin`; atelier needs one on GitHub")]
+    #[error("it is not a checkout itself, but a directory in the checkout {}", .0.display())]
+    Within(PathBuf),
+    #[error("the checkout of this project belongs at {}", .0.display())]
+    Misplaced(PathBuf),
+    #[error("could not find out where it is: {0}")]
+    Links(io::Error),
+    #[error(
+        "it has no remote named `origin`; if the project has no repository on GitHub yet, create a private one, add it as `origin` and push"
+    )]
     NoOrigin,
     #[error(transparent)]
     Remote(#[from] InvalidRemote),
-    #[error("its `origin` is now {0}, which is another project")]
+    #[error("its `origin` is {0}, which is another project")]
     OtherRemote(Remote),
     #[error("its default branch is not known here; name it with --base")]
     NoDefaultBranch,
@@ -163,4 +205,27 @@ pub enum Error {
     Diverged(Branch),
     #[error(transparent)]
     Git(#[from] GitError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_form_of_an_address_has_the_place_that_ghq_gives_it() {
+        let root = Root::new("/code".into());
+        for url in [
+            "git@github.com:Me/site.com.git",
+            "git@github.com:Me/site.com",
+            "ssh://git@github.com/Me/site.com.git",
+            "https://github.com/Me/site.com.git",
+            "https://github.com/Me/site.com/",
+        ] {
+            assert_eq!(
+                root.place_of(&url.parse().unwrap()),
+                Path::new("/code/github.com/Me/site.com"),
+                "{url}"
+            );
+        }
+    }
 }
