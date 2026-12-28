@@ -1,4 +1,5 @@
 pub mod error;
+pub mod repositories;
 pub mod tickets;
 pub mod triage;
 pub mod workstreams;

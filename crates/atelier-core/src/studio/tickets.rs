@@ -53,6 +53,7 @@ pub enum Edited {
 impl Studio {
     pub fn add_ticket(&self, args: ticket::CreateArgs) -> Result<StoredTicket, StudioError> {
         let mut change = self.storage.begin()?;
+        self.check_registered(&args.repositories)?;
         let id = change.unused_ticket_id()?;
         let created_at = now()?;
         let message = format!("ticket: add {id} {}", args.title);
@@ -72,6 +73,7 @@ impl Studio {
         args: ticket::EditArgs,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: edit {id}"), |ticket| {
+            self.check_registered(&args.repositories.add)?;
             ticket.edit(args);
             Ok(())
         })

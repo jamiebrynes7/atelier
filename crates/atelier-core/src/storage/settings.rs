@@ -1,0 +1,116 @@
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::de::DeserializeOwned;
+use thiserror::Error;
+
+use crate::domain::settings::Settings;
+use crate::storage::document::Malformed;
+use crate::storage::error::{AtPath, Error, Unreadable};
+use crate::storage::{CONFIG, Storage};
+
+impl Storage {
+    pub fn settings(&self) -> Result<Settings, Error> {
+        let path = Path::new(CONFIG);
+        match self.read_settings(path)? {
+            Some(settings) => Ok(settings?),
+            None => Err(Error::NotAStudio(self.root.clone())),
+        }
+    }
+
+    pub(crate) fn read_settings<S: DeserializeOwned>(
+        &self,
+        path: &Path,
+    ) -> Result<Option<Result<S, Unreadable>>, Error> {
+        let content = match fs::read(self.root.join(path)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            content => content.at_path(path)?,
+        };
+        let parsed = String::from_utf8(content)
+            .map_err(|_| Malformed::NotUtf8)
+            .and_then(|content| parse(&content).map_err(Malformed::Setting));
+        Ok(Some(parsed.map_err(|reason| Unreadable {
+            path: path.to_path_buf(),
+            reason,
+        })))
+    }
+}
+
+fn parse<S: DeserializeOwned>(content: &str) -> Result<S, InvalidSetting> {
+    toml::from_str(content).map_err(|error| {
+        let start = error.span().map_or(0, |span| span.start);
+        let before = content.get(..start).unwrap_or_default();
+        let number = before.matches('\n').count() + 1;
+        InvalidSetting {
+            number,
+            line: content
+                .lines()
+                .nth(number - 1)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            message: error.message().replace('\n', ", "),
+        }
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("line {number}, `{line}`: {message}")]
+pub struct InvalidSetting {
+    number: usize,
+    line: String,
+    message: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::repository;
+
+    const VALID: &str = r#"remote = "git@github.com:me/site.git"
+path = "/code/site"
+base_branch = "main"
+merge_policy = "ask"
+
+[worker]
+model = "large"
+"#;
+
+    fn error(content: &str) -> String {
+        parse::<repository::Settings>(content)
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    fn an_invalid_setting_is_named_with_the_reason() {
+        parse::<repository::Settings>(VALID).unwrap();
+        for (from, to, line, reason) in [
+            (
+                "\"ask\"",
+                "\"watch\"",
+                "line 4, `merge_policy",
+                "not supported yet",
+            ),
+            (
+                "\"ask\"",
+                "\"later\"",
+                "line 4, `merge_policy",
+                "`auto` or `ask`",
+            ),
+            ("\"ask\"", "3", "line 4, `merge_policy", "expected a string"),
+            ("model", "modle", "line 7, `modle", "unknown field"),
+            ("github", "gitlab", "line 1, `remote", "not a GitHub"),
+            ("path = \"/code/site\"\n", "", "", "missing field `path`"),
+            ("\"main\"", "\"main", "line 3, `base_branch", ""),
+        ] {
+            let message = error(&VALID.replace(from, to));
+            assert!(
+                message.contains(line) && message.contains(reason),
+                "{message}"
+            );
+            assert_eq!(message.lines().count(), 1, "{message}");
+        }
+    }
+}

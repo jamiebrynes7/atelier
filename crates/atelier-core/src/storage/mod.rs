@@ -6,6 +6,8 @@ mod files;
 pub mod history;
 pub mod init;
 pub mod place;
+pub mod repository;
+pub mod settings;
 pub mod ticket;
 pub mod workstream;
 

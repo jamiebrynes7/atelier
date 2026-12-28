@@ -1,4 +1,5 @@
 pub(crate) mod commit;
+pub(crate) mod repository;
 pub(crate) mod studio;
 pub(crate) mod ticket;
 pub(crate) mod workstream;

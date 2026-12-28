@@ -12,6 +12,8 @@ pub(crate) enum Failure {
     CurrentDirectory(io::Error),
     #[error("could not read the body from stdin: {0}")]
     Body(io::Error),
+    #[error("not every checkout is up to date")]
+    NotRefreshed,
     #[error("could not write the output: {0}")]
     Output(#[from] io::Error),
 }

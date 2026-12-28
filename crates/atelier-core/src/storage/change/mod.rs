@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::domain::history::Event;
+use crate::domain::repository::Repository;
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream::{self, Workstream};
 use crate::storage::error::{AtPath, Error};
@@ -19,6 +20,7 @@ pub struct Change<'a> {
     storage: &'a Storage,
     tickets: Vec<Ticket>,
     workstreams: Vec<Workstream>,
+    repositories: Vec<Repository>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
     _lock: File,
 }
@@ -37,6 +39,7 @@ impl Storage {
             storage: self,
             tickets: Vec::new(),
             workstreams: Vec::new(),
+            repositories: Vec::new(),
             events: BTreeMap::new(),
             _lock: lock,
         })
@@ -68,6 +71,10 @@ impl Change<'_> {
         self.workstreams.push(workstream);
     }
 
+    pub fn add_repository(&mut self, repository: Repository) {
+        self.repositories.push(repository);
+    }
+
     pub fn record(&mut self, id: ticket::Id, event: Event) {
         self.events.entry(id).or_default().push(event);
     }
@@ -79,6 +86,9 @@ impl Change<'_> {
         }
         for workstream in std::mem::take(&mut self.workstreams) {
             files.extend(self.workstream_files(&workstream)?);
+        }
+        for repository in std::mem::take(&mut self.repositories) {
+            files.extend(self.storage.new_repository_files(&repository)?);
         }
         for (id, events) in std::mem::take(&mut self.events) {
             let folder = self.storage.ticket(&id)?.folder().to_path_buf();

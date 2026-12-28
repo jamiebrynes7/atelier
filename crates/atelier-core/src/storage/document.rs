@@ -7,8 +7,10 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 use crate::domain::id;
+use crate::domain::repository::InvalidName;
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error, Unreadable};
+use crate::storage::settings::InvalidSetting;
 
 const FENCE: &str = "---\n";
 
@@ -68,6 +70,10 @@ pub enum Malformed {
     Fields(Box<serde_saphyr::Error>),
     #[error("its folder is not named by an id: {0}")]
     NotNamedById(id::Invalid),
+    #[error("its folder is not named by a repository: {0}")]
+    RepositoryName(InvalidName),
+    #[error(transparent)]
+    Setting(InvalidSetting),
 }
 
 #[cfg(test)]

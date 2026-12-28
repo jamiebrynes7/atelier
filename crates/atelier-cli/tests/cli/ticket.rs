@@ -39,6 +39,8 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
 #[test]
 fn a_ticket_keeps_the_priority_labels_repositories_and_body_it_was_given() {
     let sandbox = Sandbox::studio();
+    sandbox.add_repository("obelus");
+    sandbox.add_repository("atelier");
     let mut adding = sandbox
         .atelier(&[
             "ticket",
@@ -143,6 +145,8 @@ fn tickets_of_equal_priority_are_listed_oldest_first() {
 #[test]
 fn an_edit_changes_only_the_fields_it_names() {
     let sandbox = Sandbox::studio();
+    sandbox.add_repository("obelus");
+    sandbox.add_repository("atelier");
     let added = sandbox.json(&[
         "ticket", "add", "Old", "--label", "bug", "--label", "ui", "--repo", "obelus", "--body",
         "Text",

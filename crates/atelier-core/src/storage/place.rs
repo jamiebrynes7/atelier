@@ -77,16 +77,16 @@ impl Scope {
 }
 
 #[derive(Debug)]
-pub(crate) struct Folder<I> {
+pub(crate) struct Folder<I, E = id::Invalid> {
     pub(crate) path: PathBuf,
-    pub(crate) id: Result<I, id::Invalid>,
+    pub(crate) id: Result<I, E>,
 }
 
 impl Storage {
-    pub(crate) fn folders_in<I: FromStr<Err = id::Invalid>>(
+    pub(crate) fn folders_in<I: FromStr<Err = E>, E>(
         &self,
         parent: &Path,
-    ) -> Result<Vec<Folder<I>>, Error> {
+    ) -> Result<Vec<Folder<I, E>>, Error> {
         let entries = match fs::read_dir(self.root.join(parent)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             entries => entries.at_path(parent)?,

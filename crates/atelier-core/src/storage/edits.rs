@@ -5,20 +5,27 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::domain::{ticket, workstream};
+use crate::domain::settings::Settings;
+use crate::domain::{repository, ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
+use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE};
 use crate::storage::ticket::FILE as TICKET_FILE;
 use crate::storage::workstream::FILE as WORKSTREAM_FILE;
 use crate::storage::{Storage, document};
 
 const SPECS: &str = "specs";
+const ATELIER: &str = ".atelier";
+const STUDIO_CONFIG: &str = "config.toml";
+const REPOSITORIES: &str = "repositories";
 
 #[derive(Debug, Clone, Copy)]
 enum Text {
     Ticket,
     Workstream,
-    Spec,
+    Prose,
+    RepositorySettings,
+    StudioSettings,
 }
 
 impl Text {
@@ -31,7 +38,10 @@ impl Text {
             [INBOX, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, TICKETS, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, WORKSTREAM_FILE] => Some(Self::Workstream),
-            [WORKSTREAMS, _, SPECS, _, ..] => Some(Self::Spec),
+            [WORKSTREAMS, _, SPECS, _, ..] => Some(Self::Prose),
+            [ATELIER, STUDIO_CONFIG] => Some(Self::StudioSettings),
+            [ATELIER, REPOSITORIES, _, CONFIG_FILE] => Some(Self::RepositorySettings),
+            [ATELIER, REPOSITORIES, _, BRIEF_FILE] => Some(Self::Prose),
             _ => None,
         }
     }
@@ -50,8 +60,12 @@ impl Storage {
             match Text::at(path) {
                 Some(Text::Ticket) => self.check_fields::<ticket::Fields>(path)?,
                 Some(Text::Workstream) => self.check_fields::<workstream::Fields>(path)?,
-                Some(Text::Spec) if absolute.is_file() => {}
-                Some(Text::Spec) | None => return Err(Error::NotEditable(file.clone())),
+                Some(Text::StudioSettings) => self.check_settings::<Settings>(path)?,
+                Some(Text::RepositorySettings) => {
+                    self.check_settings::<repository::Settings>(path)?;
+                }
+                Some(Text::Prose) if absolute.is_file() => {}
+                Some(Text::Prose) | None => return Err(Error::NotEditable(file.clone())),
             }
             if self.git.has_uncommitted_changes(path)? {
                 edited.insert(path.to_path_buf());
@@ -62,6 +76,14 @@ impl Storage {
             self.commit_as_written(&edited, &message(&edited))?;
         }
         Ok(edited)
+    }
+
+    fn check_settings<S: DeserializeOwned>(&self, path: &Path) -> Result<(), Error> {
+        self.read_settings::<S>(path)?.transpose()?;
+        match self.git.is_tracked(path)? {
+            true => Ok(()),
+            false => Err(Error::NotCreatedHere(path.to_path_buf())),
+        }
     }
 
     fn check_fields<F: Serialize + DeserializeOwned>(&self, path: &Path) -> Result<(), Error> {

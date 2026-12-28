@@ -1,6 +1,9 @@
+use std::path::PathBuf;
+
 use thiserror::Error;
 
-use crate::domain::{criteria, ticket, workstream};
+use crate::checkout;
+use crate::domain::{criteria, repository, ticket, workstream};
 use crate::storage;
 
 #[derive(Debug, Error)]
@@ -43,6 +46,15 @@ pub enum StudioError {
     OwnBlocker { ticket: ticket::Id },
     #[error(transparent)]
     UnknownCriterion(#[from] criteria::Unknown),
+    #[error("{}: {source}", directory.display())]
+    Checkout {
+        directory: PathBuf,
+        source: checkout::Error,
+    },
+    #[error("that project is already registered, as {0}")]
+    AlreadyRegistered(repository::Name),
+    #[error(transparent)]
+    RepositoryName(#[from] repository::InvalidName),
     #[error("could not read the clock: {0}")]
     Clock(#[from] jiff::Error),
 }

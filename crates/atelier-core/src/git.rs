@@ -59,6 +59,52 @@ impl Git {
         .map(|output| !output.is_empty())
     }
 
+    pub(crate) fn origin_url(&self) -> Result<Option<String>, GitError> {
+        self.line_if_any("config", &["--default", "", "--get", "remote.origin.url"])
+    }
+
+    pub(crate) fn origin_head(&self) -> Result<Option<String>, GitError> {
+        let format = ["--format=%(symref:lstrip=3)", "refs/remotes/origin/HEAD"];
+        self.line_if_any("for-each-ref", &format)
+    }
+
+    pub(crate) fn current_branch(&self) -> Result<Option<String>, GitError> {
+        self.line_if_any("branch", &["--show-current"])
+    }
+
+    pub(crate) fn is_dirty(&self) -> Result<bool, GitError> {
+        self.has_unfinished_work_in(Path::new("."))
+    }
+
+    pub(crate) fn fetch_from_origin(&self, branch: &str) -> Result<(), GitError> {
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+        self.run("fetch", &["--quiet", "origin", &refspec], &[])
+            .map(drop)
+    }
+
+    pub(crate) fn commit_of(&self, reference: &str) -> Result<String, GitError> {
+        let commit = format!("{reference}^{{commit}}");
+        self.run("rev-parse", &["--verify", "--quiet", &commit], &[])
+            .map(|output| output.trim_end().to_owned())
+    }
+
+    pub(crate) fn has_commits_beyond(&self, reference: &str) -> Result<bool, GitError> {
+        let range = format!("{reference}..HEAD");
+        self.line_if_any("rev-list", &["--max-count=1", &range])
+            .map(|commit| commit.is_some())
+    }
+
+    pub(crate) fn fast_forward_to(&self, commit: &str) -> Result<(), GitError> {
+        self.run("merge", &["--ff-only", "--quiet", commit], &[])
+            .map(drop)
+    }
+
+    fn line_if_any(&self, command: &str, options: &[&str]) -> Result<Option<String>, GitError> {
+        let output = self.run(command, options, &[])?;
+        let line = output.trim_end_matches('\n');
+        Ok((!line.is_empty()).then(|| line.to_owned()))
+    }
+
     pub(crate) fn has_unfinished_work_in(&self, folder: &Path) -> Result<bool, GitError> {
         self.run(
             "status",
@@ -117,6 +163,7 @@ impl Git {
             .arg("--literal-pathspecs")
             .arg(command)
             .args(options)
+            .env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::null());
         if !paths.is_empty() {
             git.arg("--").args(paths);
