@@ -8,6 +8,7 @@ use crate::domain::run::{self, FailedDispatch};
 use crate::domain::worker::{Model, PermissionMode, Provider};
 use crate::domain::{agent, criteria, host, repository, ticket, workstream};
 use crate::paseo;
+use crate::paseo::plugin;
 use crate::storage;
 use crate::studio::import;
 use crate::studio::slots::Occupant;
@@ -100,6 +101,8 @@ pub enum StudioError {
     },
     #[error("no permission mode is set, and paseo did not name the default one of {0}")]
     NoDefaultMode(Provider),
+    #[error("a worker asks and reports through Atelier's Paseo plugin, which is not running: {0}")]
+    PluginUnavailable(#[from] plugin::Unavailable),
     #[error("the host {host} is at its cap of {cap}; {}", held(occupants))]
     HostFull {
         host: host::Name,

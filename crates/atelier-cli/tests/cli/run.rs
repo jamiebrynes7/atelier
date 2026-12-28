@@ -175,6 +175,10 @@ fn a_dispatch_records_the_run_and_starts_its_worker() {
     assert_eq!(asked("run", "--provider"), "claude");
     assert_eq!(asked("run", "--title"), title);
     assert_eq!(asked("workspace create", "--title"), title);
+    assert_eq!(
+        asked("run", "--label"),
+        r#"atelier-worker={"criteria":["c1"],"kind":"change"}"#
+    );
     for option in ["--model", "--mode"] {
         assert_eq!(sandbox.paseo.option_of("run", option), None);
     }
@@ -231,8 +235,9 @@ fn a_brief_holds_everything_the_worker_needs() {
         ),
         &dispatcher.branch("01"),
         "Use the review tool `peruse`.",
-        "```atelier-report",
-        &format!("\"run\": \"{}\"", dispatcher.run_id("01")),
+        "`atelier_request`",
+        "`atelier_report`",
+        "`follow_ups`",
         "pull request against `main`",
     ] {
         assert!(brief.contains(part), "{part} is not in: {brief}");
@@ -244,7 +249,7 @@ fn a_brief_holds_everything_the_worker_needs() {
 
     dispatcher.start("probe", &[]);
     let brief = dispatcher.brief("02");
-    assert!(brief.contains("\"recommendation\""), "{brief}");
+    assert!(brief.contains("`atelier_report`"), "{brief}");
     assert!(brief.contains("Don't open a pull request"), "{brief}");
 }
 
@@ -516,6 +521,42 @@ fn a_provider_must_be_set_and_known() {
     sandbox.write(STUDIO, "[worker]\nprovider = \"other\"\n");
     let error = dispatcher.refused("change", &[]);
     assert!(error.contains("Unknown provider: other"), "{error}");
+}
+
+#[test]
+fn a_dispatch_is_refused_while_the_plugin_is_not_running() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let listed = |enabled, status, error| {
+        let plugin = json!({"id": "atelier", "enabled": enabled, "status": status, "error": error});
+        json!([plugin])
+    };
+    for (plugins, explanation) in [
+        (json!([]), "not installed"),
+        (listed(false, "disabled", json!(null)), "it is disabled"),
+        (
+            listed(true, "disabled", json!(null)),
+            "plugins are turned off",
+        ),
+        (listed(true, "failed", json!("boom")), "not loaded (boom)"),
+        (listed(true, "failed", json!(null)), "not loaded"),
+    ] {
+        sandbox.paseo.list_plugins(&plugins);
+        for kind in ["change", "probe"] {
+            let error = dispatcher.refused(kind, &[]);
+            assert!(
+                error.contains("plugin, which is not running") && error.contains(explanation),
+                "{explanation}: {error}"
+            );
+        }
+        dispatcher.assert_nothing_left();
+    }
+    sandbox.paseo.fail_with(Fault::Refusing("plugin ls"));
+    let error = dispatcher.refused("change", &[]);
+    assert!(
+        error.contains("The fake refuses: plugin-ls") && !error.contains("not running"),
+        "{error}"
+    );
 }
 
 #[test]

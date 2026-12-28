@@ -1,3 +1,4 @@
+pub mod plugin;
 pub mod presence;
 pub(crate) mod provider;
 pub(crate) mod workspace;

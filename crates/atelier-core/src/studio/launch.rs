@@ -5,6 +5,7 @@ use crate::domain::repository::{Branch, Commit};
 use crate::domain::run::{FailedDispatch, Leftover, Step, Worker};
 use crate::domain::{agent, worker};
 use crate::paseo;
+use crate::paseo::plugin::WorkerLabel;
 use crate::paseo::workspace::{KeptDirectory, NewAgent, Workspace};
 
 #[derive(Debug)]
@@ -13,6 +14,7 @@ pub(crate) struct Launch<'a> {
     pub(crate) branch: &'a Branch,
     pub(crate) base: &'a Commit,
     pub(crate) title: String,
+    pub(crate) label: WorkerLabel,
     pub(crate) brief: &'a str,
     pub(crate) provider: &'a worker::Provider,
     pub(crate) model: Option<&'a worker::Model>,
@@ -45,6 +47,7 @@ impl Launch<'_> {
             model: self.model,
             permission_mode: self.permission_mode,
             title: &self.title,
+            label: &self.label,
             prompt: self.brief,
         });
         match agent {

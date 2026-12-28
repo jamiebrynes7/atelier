@@ -12,23 +12,10 @@ The commits describe the finished change, and each one is complete by itself. Fo
 
 Work only in this worktree. If you are sent gaps or failures later, fix them on the same branch and end with an updated report.
 
-{{reviews_section}}## Report
+{{reviews_section}}{{requests}}
 
-End your last message with one fenced block tagged `atelier-report`, holding JSON in this form:
+## Report
 
-```atelier-report
-{
-  "run": "{{run}}",
-  "outcome": "completed",
-  "pr": "https://github.com/...",
-  "summary": "...",
-  "criteria": [{{criteria}}],
-  "decisions": ["..."],
-  "follow_ups": [{"title": "...", "why_not_now": "..."}]
-}
-```
+{{report}}
 
-- `outcome` is `completed`, `rejected` if the user turned the design down, or `failed` if you could not deliver. With the last two, `pr` may be `null`.
-- `criteria` has one entry for each criterion above, by its id. One that is met has `"met": true` and `evidence` that can be checked. One that is not has `"met": false` and a `reason` instead.
-- `decisions` lists the choices you made that this brief didn't settle.
-- `follow_ups` lists separate work you propose, each with why it can't be done now. The default is to fix it in this pull request. Leave the list empty if there is none.
+Separate work belongs in `follow_ups` only if it can't be done now. The default is to fix it in this pull request.
