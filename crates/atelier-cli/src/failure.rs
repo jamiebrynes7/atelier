@@ -1,6 +1,7 @@
 use std::io;
 
-use atelier_core::domain::thread;
+use atelier_core::domain::agent;
+use atelier_core::domain::brief;
 use atelier_core::storage::error::Error;
 use atelier_core::studio::error::StudioError;
 use thiserror::Error;
@@ -15,10 +16,14 @@ pub(crate) enum Failure {
     CurrentDirectory(io::Error),
     #[error("could not read the body from stdin: {0}")]
     Body(io::Error),
+    #[error("could not read the context: {0}")]
+    Context(io::Error),
+    #[error("the context is what the worker works from: {0}")]
+    BlankContext(brief::Blank),
     #[error("only a Paseo agent can hold a lease, and {AGENT_ID} is not set")]
     OutsidePaseo,
     #[error("{AGENT_ID}: {0}")]
-    AgentId(#[from] thread::InvalidId),
+    AgentId(#[from] agent::InvalidId),
     #[error("not every checkout is up to date")]
     NotRefreshed,
     #[error("could not write the output: {0}")]
@@ -36,6 +41,9 @@ fn hint(error: &StudioError) -> &'static str {
         StudioError::Storage(Error::NotAStudio(_)) => "; create one with `atelier studio init`",
         StudioError::Storage(Error::OutsideAStudio(_)) => {
             "; name one with --studio or ATELIER_STUDIO"
+        }
+        StudioError::NoProvider(_) => {
+            "; set `provider` under [worker] in the repository's config.toml or the studio's, and commit it"
         }
         _ => "",
     }

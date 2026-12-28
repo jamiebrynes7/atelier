@@ -6,10 +6,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::domain::settings::Settings;
-use crate::domain::{repository, ticket, workstream};
+use crate::domain::{host, repository, ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
 use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE};
+use crate::storage::run::RUNS;
 use crate::storage::ticket::FILE as TICKET_FILE;
 use crate::storage::workstream::FILE as WORKSTREAM_FILE;
 use crate::storage::{Storage, document};
@@ -18,6 +19,7 @@ const SPECS: &str = "specs";
 const ATELIER: &str = ".atelier";
 const STUDIO_CONFIG: &str = "config.toml";
 const REPOSITORIES: &str = "repositories";
+const HOSTS: &str = "hosts";
 
 #[derive(Debug, Clone, Copy)]
 enum Text {
@@ -26,6 +28,8 @@ enum Text {
     Prose,
     RepositorySettings,
     StudioSettings,
+    HostSettings,
+    Run,
 }
 
 impl Text {
@@ -34,12 +38,16 @@ impl Text {
             .iter()
             .map(|part| part.to_str())
             .collect::<Option<_>>()?;
+        let local = host::Name::Local.as_str();
         match parts[..] {
+            [INBOX, _, RUNS, ..] => Some(Self::Run),
+            [WORKSTREAMS, _, TICKETS, _, RUNS, ..] => Some(Self::Run),
             [INBOX, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, TICKETS, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, WORKSTREAM_FILE] => Some(Self::Workstream),
             [WORKSTREAMS, _, SPECS, _, ..] => Some(Self::Prose),
             [ATELIER, STUDIO_CONFIG] => Some(Self::StudioSettings),
+            [ATELIER, HOSTS, host, CONFIG_FILE] if host == local => Some(Self::HostSettings),
             [ATELIER, REPOSITORIES, _, CONFIG_FILE] => Some(Self::RepositorySettings),
             [ATELIER, REPOSITORIES, _, BRIEF_FILE] => Some(Self::Prose),
             _ => None,
@@ -64,6 +72,10 @@ impl Storage {
                 Some(Text::RepositorySettings) => {
                     self.check_settings::<repository::Settings>(path)?;
                 }
+                Some(Text::HostSettings) => {
+                    self.read_settings::<host::Settings>(path)?.transpose()?;
+                }
+                Some(Text::Run) => return Err(Error::RunChangedByHand(path.to_path_buf())),
                 Some(Text::Prose) if absolute.is_file() => {}
                 Some(Text::Prose) | None => return Err(Error::NotEditable(file.clone())),
             }

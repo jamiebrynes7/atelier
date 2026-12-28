@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 
+use crate::domain::agent;
 use crate::domain::history::{Event, Holder, Kind};
-use crate::domain::thread;
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
 use crate::storage;
@@ -104,7 +104,7 @@ impl Studio {
         let lease = &ticket.fields.lease;
         if *lease != before.fields.lease {
             let time = now()?;
-            let holder = |thread: &thread::Id| Holder {
+            let holder = |thread: &agent::Id| Holder {
                 thread: thread.clone(),
             };
             let released = before.fields.lease.as_ref().map(holder).map(Kind::Released);

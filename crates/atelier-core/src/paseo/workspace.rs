@@ -1,0 +1,123 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use crate::domain::agent;
+use crate::domain::repository::{Branch, Commit};
+use crate::domain::run::WorkspaceId;
+use crate::domain::worker::{Model, PermissionMode, Provider};
+use crate::paseo::{Answer, Error};
+
+const PATIENCE: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Workspace {
+    #[serde(rename = "workspaceId")]
+    pub(crate) id: WorkspaceId,
+    #[serde(rename = "cwd")]
+    pub(crate) directory: PathBuf,
+}
+
+impl Workspace {
+    pub(crate) fn create(
+        project: &Path,
+        branch: &Branch,
+        base: &Commit,
+        title: &str,
+    ) -> Result<Self, Error> {
+        let project = project.to_string_lossy();
+        let args = [
+            "workspace",
+            "create",
+            "--json",
+            "--isolation",
+            "worktree",
+            "--mode",
+            "branch-off",
+            "--path",
+            &project,
+            "--new-branch",
+            branch.as_str(),
+            "--base",
+            base.as_str(),
+            "--title",
+            title,
+        ];
+        Answer::to(&args, PATIENCE)?.read()
+    }
+
+    pub(crate) fn all_titled(title: &str) -> Result<Vec<Self>, Error> {
+        let args = ["workspace", "ls", "--background", "--json"];
+        let listed: Vec<Listed> = Answer::to(&args, PATIENCE)?.read()?;
+        Ok(listed
+            .into_iter()
+            .filter(|listed| listed.name == title)
+            .map(|listed| listed.workspace)
+            .collect())
+    }
+
+    pub(crate) fn start(&self, agent: &NewAgent) -> Result<agent::Id, Error> {
+        let NewAgent {
+            provider,
+            model,
+            permission_mode,
+            title,
+            prompt,
+        } = agent;
+        let (id, provider) = (self.id.to_string(), provider.to_string());
+        let model = model.as_ref().map(ToString::to_string);
+        let mode = permission_mode.as_ref().map(ToString::to_string);
+        let mut args = vec!["run", "--no-wait", "--json", "--workspace", &id];
+        args.extend(["--provider", &provider, "--title", title]);
+        for (option, value) in [("--model", &model), ("--mode", &mode)] {
+            if let Some(value) = value {
+                args.extend([option, value]);
+            }
+        }
+        args.extend(["--", prompt]);
+        let Started { agent_id } = Answer::to(&args, PATIENCE)?.read()?;
+        Ok(agent_id)
+    }
+
+    pub(crate) fn archive_with_its_agents(&self) -> Result<Option<KeptDirectory>, Error> {
+        let id = self.id.to_string();
+        let args = ["workspace", "archive", &id, "--force", "--json"];
+        let Archived { kept } = Answer::to(&args, PATIENCE)?.read()?;
+        Ok(kept)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct NewAgent<'a> {
+    pub(crate) provider: &'a Provider,
+    pub(crate) model: Option<&'a Model>,
+    pub(crate) permission_mode: Option<&'a PermissionMode>,
+    pub(crate) title: &'a str,
+    pub(crate) prompt: &'a str,
+}
+
+#[derive(Deserialize)]
+struct Archived {
+    #[serde(default, rename = "directoryLeftBehind")]
+    kept: Option<KeptDirectory>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct KeptDirectory {
+    pub(crate) path: PathBuf,
+    pub(crate) reason: String,
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    name: String,
+    #[serde(flatten)]
+    workspace: Workspace,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Started {
+    agent_id: agent::Id,
+}

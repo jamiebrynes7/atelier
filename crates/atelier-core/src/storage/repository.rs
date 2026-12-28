@@ -1,9 +1,11 @@
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::domain::repository::{InvalidName, Name, Repository};
 use crate::storage::Storage;
 use crate::storage::document::Malformed;
-use crate::storage::error::{Error, Unreadable};
+use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::files::FileChange;
 
 pub(crate) const REPOSITORIES: &str = ".atelier/repositories";
@@ -57,6 +59,14 @@ impl Storage {
             }
         }
         Ok(listing)
+    }
+
+    pub(crate) fn repository_brief(&self, name: &Name) -> Result<String, Error> {
+        let path = folder(name).join(BRIEF_FILE);
+        match fs::read_to_string(self.root.join(&path)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            content => content.at_path(&path),
+        }
     }
 
     pub(crate) fn new_repository_files(

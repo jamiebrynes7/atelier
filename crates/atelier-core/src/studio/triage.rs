@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::domain::history::Event;
 use crate::domain::ticket::{self, Home, Ticket};
-use crate::domain::{criteria, thread, workstream};
+use crate::domain::{agent, criteria, workstream};
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::tickets::{Edited, StoredTicket, now};
@@ -141,7 +141,7 @@ impl Studio {
     pub fn scrap_ticket(
         &self,
         id: &ticket::Id,
-        thread: Option<&thread::Id>,
+        thread: Option<&agent::Id>,
     ) -> Result<StoredTicket, StudioError> {
         let message = format!("ticket: scrap {id}");
         let (stored, _) = self.change_unless_held(id, thread, &message, |ticket| {

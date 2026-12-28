@@ -3,10 +3,14 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::checkout;
-use crate::domain::{criteria, repository, thread, ticket, workstream};
+use crate::domain::repository::Branch;
+use crate::domain::run::{self, FailedDispatch};
+use crate::domain::worker::{Model, PermissionMode, Provider};
+use crate::domain::{agent, criteria, host, repository, ticket, workstream};
 use crate::paseo;
 use crate::storage;
 use crate::studio::import;
+use crate::studio::slots::Occupant;
 
 #[derive(Debug, Error)]
 pub enum StudioError {
@@ -32,13 +36,13 @@ pub enum StudioError {
     )]
     DraftInInbox { id: ticket::Id },
     #[error("{id} is leased by thread {holder}")]
-    Leased { id: ticket::Id, holder: thread::Id },
+    Leased { id: ticket::Id, holder: agent::Id },
     #[error(
         "{id} is leased by thread {holder}, and Paseo could not say whether that thread is gone: {reason}"
     )]
     LeaseUnclear {
         id: ticket::Id,
-        holder: thread::Id,
+        holder: agent::Id,
         reason: paseo::Error,
     },
     #[error("{id} is not leased, so there is nothing to release")]
@@ -71,6 +75,57 @@ pub enum StudioError {
     },
     #[error("that project is already registered, as {0}")]
     AlreadyRegistered(repository::Name),
+    #[error("a run needs the lease on {0}, and this thread does not hold it; claim it first")]
+    LeaseNeeded(ticket::Id),
+    #[error("a {kind} needs a ticket that is {}, and {id} is {status}", dispatchable(*.kind))]
+    NotDispatchable {
+        id: ticket::Id,
+        status: ticket::Status,
+        kind: run::Kind,
+    },
+    #[error("no provider is set for the workers of {0}")]
+    NoProvider(repository::Name),
+    #[error("{provider} has no model {model}; it offers {}", list(offered))]
+    UnknownModel {
+        provider: Provider,
+        model: Model,
+        offered: Vec<Model>,
+    },
+    #[error(
+        "the permission mode {requested} is not known to be as strict as {configured}, the configured one"
+    )]
+    LooserMode {
+        requested: PermissionMode,
+        configured: PermissionMode,
+    },
+    #[error("no permission mode is set, and paseo did not name the default one of {0}")]
+    NoDefaultMode(Provider),
+    #[error("the host {host} is at its cap of {cap}; {}", held(occupants))]
+    HostFull {
+        host: host::Name,
+        cap: usize,
+        occupants: Vec<Occupant>,
+    },
+    #[error("{repository} already has a branch {branch}; delete or rename it first")]
+    BranchTaken {
+        repository: repository::Name,
+        branch: Branch,
+    },
+    #[error("{run} failed: {failure}")]
+    DispatchFailed {
+        run: run::Id,
+        failure: FailedDispatch,
+    },
+    #[error(
+        "{run} failed: {failure}; that could not be recorded either, so the run keeps its slot: {unrecorded}"
+    )]
+    DispatchFailedUnrecorded {
+        run: run::Id,
+        failure: FailedDispatch,
+        unrecorded: Box<StudioError>,
+    },
+    #[error(transparent)]
+    Paseo(#[from] paseo::Error),
     #[error(transparent)]
     RepositoryName(#[from] repository::InvalidName),
     #[error(transparent)]
@@ -79,7 +134,19 @@ pub enum StudioError {
     Clock(#[from] jiff::Error),
 }
 
-fn list(ids: &[ticket::Id]) -> String {
+fn dispatchable(kind: run::Kind) -> String {
+    let statuses: Vec<_> = kind.accepts().iter().map(ToString::to_string).collect();
+    statuses.join(" or ")
+}
+
+fn held(occupants: &[Occupant]) -> String {
+    match occupants {
+        [] => "it takes no workers".to_owned(),
+        occupants => format!("its slots are held by {}", list(occupants)),
+    }
+}
+
+fn list(ids: &[impl ToString]) -> String {
     ids.iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>()

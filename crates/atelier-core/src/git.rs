@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -90,6 +91,50 @@ impl Git {
         let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
         self.run("fetch", &["--quiet", "origin", &refspec], &[])
             .map(drop)
+    }
+
+    pub(crate) fn branches_on_origin(
+        &self,
+        patterns: &[&str],
+    ) -> Result<BTreeMap<String, String>, GitError> {
+        const HEADS: &str = "refs/heads/";
+        let patterns: Vec<_> = patterns
+            .iter()
+            .map(|pattern| format!("{HEADS}{pattern}"))
+            .collect();
+        let mut options = vec!["--quiet", "origin"];
+        options.extend(patterns.iter().map(String::as_str));
+        let output = self.run("ls-remote", &options, &[])?;
+        Ok(output
+            .lines()
+            .filter_map(|line| {
+                let (commit, reference) = line.split_once('\t')?;
+                let name = reference.strip_prefix(HEADS)?;
+                Some((name.to_owned(), commit.to_owned()))
+            })
+            .collect())
+    }
+
+    pub(crate) fn fetch_without_updating_refs(&self, branch: &str) -> Result<(), GitError> {
+        let reference = format!("refs/heads/{branch}");
+        let options = ["--quiet", "--no-write-fetch-head", "--refmap=", "origin"];
+        self.run("fetch", &[&options[..], &[&reference]].concat(), &[])
+            .map(drop)
+    }
+
+    pub(crate) fn move_tracking_branch(&self, branch: &str, commit: &str) -> Result<(), GitError> {
+        let reference = format!("refs/remotes/origin/{branch}");
+        self.run("update-ref", &[&reference, commit], &[]).map(drop)
+    }
+
+    pub(crate) fn has_branch(&self, name: &str) -> Result<bool, GitError> {
+        let reference = format!("refs/heads/{name}");
+        self.line_if_any("for-each-ref", &["--count=1", &reference])
+            .map(|found| found.is_some())
+    }
+
+    pub(crate) fn delete_branch(&self, name: &str) -> Result<(), GitError> {
+        self.run("branch", &["--quiet", "-D", name], &[]).map(drop)
     }
 
     pub(crate) fn commit_of(&self, reference: &str) -> Result<String, GitError> {

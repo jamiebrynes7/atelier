@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::panic;
 
-use crate::domain::thread;
+use crate::domain::agent;
 use crate::domain::ticket::{self, Home, Ticket};
-use crate::paseo::{self, Presence};
+use crate::paseo;
+use crate::paseo::presence::Presence;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::tickets::{Edited, StoredTicket};
@@ -13,7 +13,7 @@ static NOT_ASKED: State = State::Unknown(paseo::Error::NotAsked);
 
 #[derive(Debug, Default)]
 pub struct Leases {
-    states: BTreeMap<thread::Id, State>,
+    states: BTreeMap<agent::Id, State>,
 }
 
 impl Leases {
@@ -22,25 +22,14 @@ impl Leases {
             .into_iter()
             .filter_map(|stored| stored.ticket.fields.lease.as_ref())
             .collect();
-        let states = std::thread::scope(|scope| {
-            let asking: Vec<_> = holders
-                .into_iter()
-                .map(|holder| (holder, scope.spawn(|| State::of(holder))))
-                .collect();
-            asking
-                .into_iter()
-                .map(|(holder, state)| {
-                    let state = state
-                        .join()
-                        .unwrap_or_else(|panic| panic::resume_unwind(panic));
-                    (holder.clone(), state)
-                })
-                .collect()
-        });
+        let states = Presence::of_each(holders)
+            .into_iter()
+            .map(|(holder, presence)| (holder, presence.into()))
+            .collect();
         Self { states }
     }
 
-    pub fn held_by(thread: thread::Id) -> Self {
+    pub fn held_by(thread: agent::Id) -> Self {
         Self {
             states: BTreeMap::from([(thread, State::Held)]),
         }
@@ -55,7 +44,7 @@ impl Leases {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Lease<'a> {
-    pub thread: &'a thread::Id,
+    pub thread: &'a agent::Id,
     pub state: &'a State,
 }
 
@@ -66,9 +55,9 @@ pub enum State {
     Unknown(paseo::Error),
 }
 
-impl State {
-    fn of(holder: &thread::Id) -> Self {
-        match Presence::of(holder) {
+impl From<Result<Presence, paseo::Error>> for State {
+    fn from(presence: Result<Presence, paseo::Error>) -> Self {
+        match presence {
             Ok(Presence::Live) => Self::Held,
             Ok(Presence::Gone) => Self::Dropped,
             Err(reason) => Self::Unknown(reason),
@@ -80,7 +69,7 @@ impl Studio {
     pub fn claim_ticket(
         &self,
         id: &ticket::Id,
-        thread: &thread::Id,
+        thread: &agent::Id,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         let message = format!("ticket: lease {id} to {thread}");
         self.change_unless_held(id, Some(thread), &message, |ticket| {
@@ -96,7 +85,7 @@ impl Studio {
     pub fn release_ticket(
         &self,
         id: &ticket::Id,
-        thread: &thread::Id,
+        thread: &agent::Id,
     ) -> Result<StoredTicket, StudioError> {
         let (stored, _) =
             self.change_ticket(id, &format!("ticket: release {id}"), |ticket| match ticket
@@ -117,7 +106,7 @@ impl Studio {
     pub(crate) fn change_unless_held(
         &self,
         id: &ticket::Id,
-        thread: Option<&thread::Id>,
+        thread: Option<&agent::Id>,
         message: &str,
         edit: impl Fn(&mut Ticket) -> Result<(), StudioError>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
@@ -140,7 +129,7 @@ impl Studio {
                 Err(StudioError::Leased { id, holder }) => (id, holder),
                 changed => return changed,
             };
-            match State::of(&holder) {
+            match State::from(Presence::of(&holder)) {
                 State::Held => return Err(StudioError::Leased { id, holder }),
                 State::Unknown(reason) => {
                     return Err(StudioError::LeaseUnclear { id, holder, reason });

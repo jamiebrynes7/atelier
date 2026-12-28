@@ -4,6 +4,7 @@ mod import;
 mod lease;
 mod paseo;
 mod repository;
+mod run;
 mod studio;
 mod support;
 mod ticket;
