@@ -1,15 +1,17 @@
 use std::fmt::{self, Display, Formatter};
-use std::path::Path;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::domain::document::{self, Document};
 use crate::domain::title::Title;
 
 id_type!(Id, "workstream", "w-");
 
-pub type Workstream = Document<Fields>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Workstream {
+    pub fields: Fields,
+    pub body: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,18 +22,21 @@ pub struct Fields {
     pub created_at: Timestamp,
 }
 
-impl document::Fields for Fields {
-    fn belong_in(&self, folder: &Path) -> bool {
-        self.id.may_name(folder)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Open,
     Done,
     Scrapped,
+}
+
+impl Status {
+    pub fn is_closed(self) -> bool {
+        match self {
+            Self::Open => false,
+            Self::Done | Self::Scrapped => true,
+        }
+    }
 }
 
 impl From<Closing> for Status {

@@ -1,10 +1,7 @@
-use std::path::Path;
-
 use thiserror::Error;
 
 const ALPHABET: &[u8; 31] = b"23456789abcdefghjkmnpqrstuvwxyz";
 const RANDOM_LENGTH: usize = 4;
-const SLUG_LENGTH: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("`{text}` is not a {kind} id, which looks like `{prefix}7k2m`")]
@@ -37,30 +34,6 @@ pub(crate) fn is_valid(text: &str) -> bool {
     text.contains('-') && text.split('-').all(is_word)
 }
 
-pub(crate) fn folder_name(id: &str, title: &str) -> String {
-    let mut name = id.to_owned();
-    for word in title
-        .to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-    {
-        if name.len() + 1 + word.len() > id.len() + 1 + SLUG_LENGTH {
-            break;
-        }
-        name.push('-');
-        name.push_str(word);
-    }
-    name
-}
-
-pub(crate) fn may_name(id: &str, folder: &Path) -> bool {
-    folder
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix(id))
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
-}
-
 macro_rules! id_type {
     ($name:ident, $kind:literal, $prefix:literal) => {
         #[derive(
@@ -74,12 +47,8 @@ macro_rules! id_type {
                 crate::domain::id::random($prefix).map(Self)
             }
 
-            pub(crate) fn folder_name(&self, title: &crate::domain::title::Title) -> String {
-                crate::domain::id::folder_name(&self.0, &title.to_string())
-            }
-
-            pub(crate) fn may_name(&self, folder: &std::path::Path) -> bool {
-                crate::domain::id::may_name(&self.0, folder)
+            pub fn as_str(&self) -> &str {
+                &self.0
             }
         }
 
@@ -122,13 +91,7 @@ macro_rules! id_type {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::domain::ticket::Id;
-
-    fn folder(title: &str) -> String {
-        let id: Id = "t-7k2m".parse().unwrap();
-        id.folder_name(&title.parse().unwrap())
-    }
 
     #[test]
     fn random_ids_parse() {
@@ -145,24 +108,5 @@ mod tests {
         ] {
             assert!(text.parse::<Id>().is_err(), "{text:?}");
         }
-    }
-
-    #[test]
-    fn folder_names_use_the_words_of_the_title() {
-        assert_eq!(
-            folder("Fix the: Board's  JSON!"),
-            "t-7k2m-fix-the-board-s-json"
-        );
-        assert_eq!(folder("日本語"), "t-7k2m");
-        assert_eq!(folder(&"a".repeat(SLUG_LENGTH + 1)), "t-7k2m");
-        assert!(folder(&"word ".repeat(40)).len() <= "t-7k2m-".len() + SLUG_LENGTH);
-    }
-
-    #[test]
-    fn an_id_names_only_folders_it_starts_as_a_whole() {
-        let id: Id = "t-7k2m".parse().unwrap();
-        assert!(id.may_name(Path::new("t-7k2m")));
-        assert!(id.may_name(Path::new("inbox/t-7k2m-title")));
-        assert!(!id.may_name(Path::new("inbox/t-7k2mx-title")));
     }
 }

@@ -1,59 +1,40 @@
-pub mod edits;
 pub mod error;
-pub mod history;
-mod init;
-mod places;
 pub mod tickets;
 pub mod triage;
 pub mod workstreams;
-mod write;
 
 use std::path::{Path, PathBuf};
 
-use crate::git::Git;
+use crate::storage::Storage;
+use crate::storage::init::Initialised;
 use crate::studio::error::StudioError;
-
-const CONFIG: &str = ".atelier/config.toml";
-const INBOX: &str = "inbox";
-const WORKSTREAMS: &str = "workstreams";
-const ARCHIVE: &str = "archive";
 
 #[derive(Debug)]
 pub struct Studio {
-    root: PathBuf,
-    git: Git,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Initialised {
-    Created,
-    AlreadyAStudio,
+    storage: Storage,
 }
 
 impl Studio {
+    pub fn init(directory: &Path) -> Result<(Self, Initialised), StudioError> {
+        let (storage, initialised) = Storage::init(directory)?;
+        Ok((Self { storage }, initialised))
+    }
+
     pub fn open(root: &Path) -> Result<Self, StudioError> {
-        if !root.join(CONFIG).is_file() {
-            return Err(StudioError::NotAStudio(root.to_path_buf()));
-        }
-        Ok(Self::at(root))
+        let storage = Storage::open(root)?;
+        Ok(Self { storage })
     }
 
     pub fn containing(directory: &Path) -> Result<Self, StudioError> {
-        directory
-            .ancestors()
-            .find(|ancestor| ancestor.join(CONFIG).is_file())
-            .map(Self::at)
-            .ok_or_else(|| StudioError::OutsideAStudio(directory.to_path_buf()))
+        let storage = Storage::containing(directory)?;
+        Ok(Self { storage })
     }
 
     pub fn root(&self) -> &Path {
-        &self.root
+        self.storage.root()
     }
 
-    fn at(root: &Path) -> Self {
-        Self {
-            root: root.to_path_buf(),
-            git: Git::in_directory(root),
-        }
+    pub fn commit_edits(&self, files: &[PathBuf]) -> Result<Vec<PathBuf>, StudioError> {
+        Ok(self.storage.commit_edits(files)?)
     }
 }

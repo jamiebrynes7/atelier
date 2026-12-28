@@ -1,5 +1,6 @@
 use std::io;
 
+use atelier_core::storage::error::Error;
 use atelier_core::studio::error::StudioError;
 use thiserror::Error;
 
@@ -23,8 +24,10 @@ impl Failure {
 
 fn hint(error: &StudioError) -> &'static str {
     match error {
-        StudioError::NotAStudio(_) => "; create one with `atelier studio init`",
-        StudioError::OutsideAStudio(_) => "; name one with --studio or ATELIER_STUDIO",
+        StudioError::Storage(Error::NotAStudio(_)) => "; create one with `atelier studio init`",
+        StudioError::Storage(Error::OutsideAStudio(_)) => {
+            "; name one with --studio or ATELIER_STUDIO"
+        }
         _ => "",
     }
 }

@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
-use std::path::Path;
 use std::str::FromStr;
 
 use jiff::Timestamp;
@@ -8,13 +7,16 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::domain::criteria;
-use crate::domain::document::{self, Document};
 use crate::domain::repository;
 use crate::domain::title::Title;
 
 id_type!(Id, "ticket", "t-");
 
-pub type Ticket = Document<Fields>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ticket {
+    pub fields: Fields,
+    pub body: String,
+}
 
 impl Ticket {
     pub(crate) fn draft(id: Id, created_at: Timestamp, args: CreateArgs) -> Self {
@@ -77,12 +79,6 @@ pub struct Fields {
     pub blockers: BTreeSet<Id>,
     #[serde(default)]
     pub criteria: criteria::Criteria,
-}
-
-impl document::Fields for Fields {
-    fn belong_in(&self, folder: &Path) -> bool {
-        self.id.may_name(folder)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

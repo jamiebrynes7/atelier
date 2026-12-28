@@ -2,13 +2,14 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use atelier_core::domain::history;
+use atelier_core::domain::history::{Event, Kind};
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
-use atelier_core::studio::error::UnreadableDocument;
-use atelier_core::studio::history::StoredHistory;
+use atelier_core::storage::error::Unreadable;
+use atelier_core::storage::history;
+use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
-use atelier_core::studio::workstreams::{StoredWorkstream, WorkstreamListing};
+use atelier_core::studio::workstreams::WorkstreamListing;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -60,7 +61,7 @@ struct UnreadableJson<'a> {
 
 #[derive(Serialize)]
 struct HistoryJson<'a> {
-    events: &'a [history::Event],
+    events: &'a [Event],
     unreadable: Vec<UnreadableLineJson>,
 }
 
@@ -102,7 +103,7 @@ impl<'a> WorkstreamJson<'a> {
 }
 
 impl<'a> UnreadableJson<'a> {
-    fn list(unreadable: &'a [UnreadableDocument]) -> Vec<Self> {
+    fn list(unreadable: &'a [Unreadable]) -> Vec<Self> {
         unreadable
             .iter()
             .map(|unreadable| Self {
@@ -113,7 +114,7 @@ impl<'a> UnreadableJson<'a> {
     }
 }
 
-pub(crate) fn skipped(unreadable: &[UnreadableDocument]) {
+pub(crate) fn skipped(unreadable: &[Unreadable]) {
     for unreadable in unreadable {
         eprintln!("atelier: skipped {unreadable}");
     }
@@ -267,11 +268,10 @@ pub(crate) fn listing_text(listing: &TicketListing) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
+pub(crate) fn history_json(stored: &history::Stored) -> io::Result<()> {
     json(&HistoryJson {
-        events: &stored.history.events,
+        events: &stored.events,
         unreadable: stored
-            .history
             .unreadable
             .iter()
             .map(|unreadable| UnreadableLineJson {
@@ -282,16 +282,16 @@ pub(crate) fn history_json(stored: &StoredHistory) -> io::Result<()> {
     })
 }
 
-pub(crate) fn history_text(stored: &StoredHistory) -> io::Result<()> {
+pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    for event in &stored.history.events {
+    for event in &stored.events {
         match &event.kind {
-            history::Kind::StatusChanged(change) => writeln!(
+            Kind::StatusChanged(change) => writeln!(
                 out,
                 "{}  status changed from {} to {}",
                 event.time, change.from, change.to
             )?,
-            kind @ (history::Kind::Created | history::Kind::Unknown { .. }) => {
+            kind @ (Kind::Created | Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;
             }
         }

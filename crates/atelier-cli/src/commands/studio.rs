@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use atelier_core::studio::{Initialised, Studio};
+use atelier_core::storage::init::Initialised;
+use atelier_core::studio::Studio;
 use clap::Subcommand;
 
 use crate::failure::Failure;

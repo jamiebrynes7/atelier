@@ -1,0 +1,91 @@
+use std::io;
+use std::path::{Path, PathBuf};
+
+use thiserror::Error;
+
+use crate::domain::{ticket, workstream};
+use crate::git::GitError;
+use crate::storage::document::Malformed;
+use crate::storage::history::UnreadableLine;
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("{} is not a studio", .0.display())]
+    NotAStudio(PathBuf),
+    #[error("{} is not inside a studio", .0.display())]
+    OutsideAStudio(PathBuf),
+    #[error("{} is inside the git repository {}; a studio must be at its top", directory.display(), top_level.display())]
+    BelowTheTopLevel {
+        directory: PathBuf,
+        top_level: PathBuf,
+    },
+    #[error("no ticket has the id {0}")]
+    UnknownTicket(ticket::Id),
+    #[error("several tickets have the id {id}: {}", list(paths))]
+    DuplicateTicket { id: ticket::Id, paths: Vec<PathBuf> },
+    #[error("no workstream has the id {0}")]
+    UnknownWorkstream(workstream::Id),
+    #[error("several workstreams have the id {id}: {}", list(paths))]
+    DuplicateWorkstream {
+        id: workstream::Id,
+        paths: Vec<PathBuf>,
+    },
+    #[error("{} is missing, so the workstream is unknown", .0.display())]
+    NoWorkstreamFile(PathBuf),
+    #[error("the workstream of {0} cannot be read")]
+    UnreadableHome(ticket::Id),
+    #[error(transparent)]
+    Unreadable(#[from] Unreadable),
+    #[error("{}: {line}", path.display())]
+    UnreadableHistory { path: PathBuf, line: UnreadableLine },
+    #[error("{} already exists", .0.display())]
+    AlreadyExists(PathBuf),
+    #[error("{} has uncommitted changes; commit or discard them first", .0.display())]
+    UncommittedChanges(PathBuf),
+    #[error("{} is not the text of a ticket, a workstream or a spec", .0.display())]
+    NotEditable(PathBuf),
+    #[error("{} was not created by atelier; add tickets and workstreams with its commands", .0.display())]
+    NotCreatedHere(PathBuf),
+    #[error("{}: the field `{field}` was changed by hand; restore it and use a command to change it", path.display())]
+    FieldChangedByHand { path: PathBuf, field: String },
+    #[error("could not write the fields: {0}")]
+    Fields(#[from] serde_saphyr::ser::Error),
+    #[error("could not convert to JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("could not generate an id: {0}")]
+    Random(#[from] getrandom::Error),
+    #[error("{}: {source}", path.display())]
+    File { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Git(#[from] GitError),
+    #[error("{cause}; undoing the change also failed: {undo}")]
+    UndoFailed { cause: Box<Error>, undo: Box<Error> },
+}
+
+#[derive(Debug, Error)]
+#[error("{}: {reason}", path.display())]
+pub struct Unreadable {
+    pub path: PathBuf,
+    pub reason: Malformed,
+}
+
+pub(crate) trait AtPath<T> {
+    fn at_path(self, path: &Path) -> Result<T, Error>;
+}
+
+impl<T> AtPath<T> for io::Result<T> {
+    fn at_path(self, path: &Path) -> Result<T, Error> {
+        self.map_err(|source| Error::File {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+}
+
+fn list(paths: &[PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}

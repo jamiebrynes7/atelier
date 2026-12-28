@@ -41,12 +41,19 @@ and code review holds new code to it.
 ## The domain layer
 
 `atelier-core/src/domain` says what tickets, workstreams and their parts are. It knows nothing of
-where they are stored. `studio` and `git` build on it, never the other way round.
+how or where they are stored.
+
+- **`storage` owns files:** formats, folder names, the archive, locking and commits. It depends on
+  `domain`, and every write to a studio's files goes through a `Change`.
+- **`studio` owns rules:** what may be closed, moved or approved, and which event a change records.
+  It names a ticket's home, never a path.
+- **Serde derives stay on domain types**, so that fields are listed once. The layout of the file
+  around them belongs to `storage`.
 
 - **One file per concept, side by side:** `criteria.rs` is next to `ticket.rs`, not inside it.
 - **Names don't repeat their module:** `ticket::Id`, not `TicketId`. Outside the module, import the
   module and write `ticket::Id`, so that the context shows where the type is used. A type whose name
-  says enough by itself, such as `Title` or `Document`, may be imported directly.
+  says enough by itself, such as `Title` or `Ticket`, may be imported directly.
 
 ## Modules and visibility
 

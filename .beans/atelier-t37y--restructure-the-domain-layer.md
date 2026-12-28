@@ -12,7 +12,8 @@ The user sketched how domain types should be organized, in place of the ticket, 
 
 ## Acceptance criteria
 
-- [ ] Domain types, the document format and ids live in `domain`, one file per concept, side by side.
+- [ ] Domain types live in `domain`, one file per concept, side by side, without knowledge of how or where they are stored.
+- [ ] `storage`, beside `domain`, owns file formats, folders, the archive, locking and commits. Writes go through a `Change`.
 - [ ] Names don't repeat their module: `ticket::Id`, not `TicketId`.
 - [ ] Each type's behaviour sits directly under it, and the main type comes first.
 - [ ] `docs/code-style.md` states these rules.
@@ -20,4 +21,5 @@ The user sketched how domain types should be organized, in place of the ticket, 
 
 ## Notes
 
-- `studio` only follows the new paths. The user wants to revisit its structure afterwards.
+- `studio` keeps the rules and its public methods. The user wants to revisit its structure afterwards.
+- The user plans further structural changes on the same branch.

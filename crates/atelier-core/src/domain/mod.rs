@@ -4,7 +4,6 @@ mod id;
 mod text;
 
 pub mod criteria;
-pub mod document;
 pub mod history;
 pub mod repository;
 pub mod ticket;
