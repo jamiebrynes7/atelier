@@ -74,6 +74,8 @@ pub enum Malformed {
     RepositoryName(InvalidName),
     #[error(transparent)]
     Setting(InvalidSetting),
+    #[error("the record is invalid: {0}")]
+    Record(serde_json::Error),
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::domain::{repository, ticket, workstream};
+use crate::domain::{repository, run, ticket, workstream};
 use crate::git::GitError;
 use crate::storage::document::Malformed;
 use crate::storage::history::UnreadableLine;
@@ -32,6 +32,8 @@ pub enum Error {
     },
     #[error("no repository is registered as {0}")]
     UnknownRepository(repository::Name),
+    #[error("no run has the id {0}")]
+    UnknownRun(run::Id),
     #[error(transparent)]
     Unreadable(#[from] Unreadable),
     #[error("{}: {line}", path.display())]
@@ -44,6 +46,8 @@ pub enum Error {
     NotEditable(PathBuf),
     #[error("{} was not created by atelier; add tickets, workstreams and repositories with its commands", .0.display())]
     NotCreatedHere(PathBuf),
+    #[error("{} is the record of a run, which only atelier writes; restore it", .0.display())]
+    RunChangedByHand(PathBuf),
     #[error("{}: the field `{field}` was changed by hand; restore it and use a command to change it", path.display())]
     FieldChangedByHand { path: PathBuf, field: String },
     #[error("could not write the fields: {0}")]

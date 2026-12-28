@@ -1,3 +1,7 @@
+pub mod presence;
+pub(crate) mod provider;
+pub(crate) mod workspace;
+
 use std::io::{self, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -5,57 +9,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use thiserror::Error;
-
-use crate::domain::agent::Id;
 
 const PROGRAM: &str = "paseo";
 const PATIENCE: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
-const AGENT_NOT_FOUND: &str = "AGENT_NOT_FOUND";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Presence {
-    Live,
-    Gone,
-}
-
-impl Presence {
-    pub(crate) fn of(agent: &Id) -> Result<Self, Error> {
-        let answer = Answer::to(&["inspect", agent.as_str(), "--json"])?;
-        Self::read(agent, &answer)
-    }
-
-    fn read(agent: &Id, answer: &Answer) -> Result<Self, Error> {
-        if answer.status.success() {
-            let inspected: Inspected =
-                serde_json::from_slice(&answer.stdout).map_err(Error::Unexpected)?;
-            return match inspected {
-                Inspected { id, .. } if id != agent.as_str() => Err(Error::OtherAgent(id)),
-                Inspected { archived: true, .. } => Ok(Self::Gone),
-                Inspected {
-                    archived: false, ..
-                } => Ok(Self::Live),
-            };
-        }
-        let Refusal { error } =
-            serde_json::from_slice(&answer.stderr).map_err(Error::Unexpected)?;
-        match error.code.as_str() {
-            AGENT_NOT_FOUND => Ok(Self::Gone),
-            _ => Err(Error::Refused {
-                code: error.code,
-                message: error.message,
-            }),
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Inspected {
-    id: String,
-    archived: bool,
-}
+const CALLER: &str = "PASEO_AGENT_ID";
 
 #[derive(Deserialize)]
 struct Refusal {
@@ -75,8 +35,8 @@ pub enum Error {
     NotAsked,
     #[error("could not run paseo: {0}")]
     Run(#[from] io::Error),
-    #[error("paseo did not answer within {} seconds", PATIENCE.as_secs())]
-    TimedOut,
+    #[error("paseo did not answer within {} seconds", .0.as_secs())]
+    TimedOut(Duration),
     #[error("paseo reported {code}: {message}")]
     Refused { code: String, message: String },
     #[error("paseo gave an unexpected answer: {0}")]
@@ -93,15 +53,16 @@ struct Answer {
 }
 
 impl Answer {
-    fn to(args: &[&str]) -> Result<Self, Error> {
-        let deadline = Instant::now() + PATIENCE;
+    fn to(args: &[&str], patience: Duration) -> Result<Self, Error> {
+        let started = Instant::now();
         let mut child = Command::new(PROGRAM)
             .args(args)
+            .env_remove(CALLER)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let answer = Self::before(deadline, &mut child);
+        let answer = Self::within(patience, started, &mut child);
         if answer.is_err() {
             child.kill().ok();
             child.wait().ok();
@@ -109,22 +70,24 @@ impl Answer {
         answer
     }
 
-    fn before(deadline: Instant, child: &mut Child) -> Result<Self, Error> {
+    fn within(patience: Duration, started: Instant, child: &mut Child) -> Result<Self, Error> {
         let stdout = child.stdout.take().map(read_in_background);
         let stderr = child.stderr.take().map(read_in_background);
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
-            if Instant::now() >= deadline {
-                return Err(Error::TimedOut);
+            if started.elapsed() >= patience {
+                return Err(Error::TimedOut(patience));
             }
             thread::sleep(POLL_INTERVAL);
         };
         let received = |output: Option<Receiver<io::Result<Vec<u8>>>>| match output {
             Some(output) => {
-                let left = deadline.saturating_duration_since(Instant::now());
-                let content = output.recv_timeout(left).map_err(|_| Error::TimedOut)?;
+                let left = patience.saturating_sub(started.elapsed());
+                let content = output
+                    .recv_timeout(left)
+                    .map_err(|_| Error::TimedOut(patience))?;
                 Ok::<_, Error>(content?)
             }
             None => Ok(Vec::new()),
@@ -133,6 +96,24 @@ impl Answer {
             status,
             stdout: received(stdout)?,
             stderr: received(stderr)?,
+        })
+    }
+
+    fn read<T: DeserializeOwned>(&self) -> Result<T, Error> {
+        if self.status.success() {
+            return serde_json::from_slice(&self.stdout).map_err(Error::Unexpected);
+        }
+        let progress = self
+            .stderr
+            .split_inclusive(|&byte| byte == b'\n')
+            .take_while(|line| !line.starts_with(b"{"))
+            .map(<[u8]>::len)
+            .sum();
+        let Refusal { error } =
+            serde_json::from_slice(&self.stderr[progress..]).map_err(Error::Unexpected)?;
+        Err(Error::Refused {
+            code: error.code,
+            message: error.message,
         })
     }
 }
@@ -145,69 +126,4 @@ fn read_in_background(mut stream: impl Read + Send + 'static) -> Receiver<io::Re
         sender.send(read).ok();
     });
     receiver
-}
-
-#[cfg(test)]
-mod tests {
-    use std::os::unix::process::ExitStatusExt;
-
-    use super::*;
-
-    const AGENT: &str = "9a41f4ab-21ec-4eee-b0b1-63dd7261e336";
-
-    fn read(exit_code: i32, stdout: &str, stderr: &str) -> Result<Presence, Error> {
-        let answer = Answer {
-            status: ExitStatus::from_raw(exit_code << 8),
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-        };
-        Presence::read(&AGENT.parse().unwrap(), &answer)
-    }
-
-    fn inspected(id: &str, status: &str, archived: bool) -> String {
-        format!(r#"{{"Id":"{id}","Status":"{status}","Archived":{archived}}}"#)
-    }
-
-    fn refused(code: &str) -> Result<Presence, Error> {
-        let stderr = format!(r#"{{"error":{{"code":"{code}","message":"No"}}}}"#);
-        read(1, "", &stderr)
-    }
-
-    #[test]
-    fn only_an_archived_agent_is_gone_whatever_its_status() {
-        for status in ["running", "idle", "closed", "new to us"] {
-            let live = read(0, &inspected(AGENT, status, false), "");
-            assert_eq!(live.unwrap(), Presence::Live);
-            let gone = read(0, &inspected(AGENT, status, true), "");
-            assert_eq!(gone.unwrap(), Presence::Gone);
-        }
-    }
-
-    #[test]
-    fn only_one_refusal_means_that_an_agent_is_gone() {
-        assert_eq!(refused(AGENT_NOT_FOUND).unwrap(), Presence::Gone);
-        for code in ["DAEMON_UNREACHABLE", "TARGET_AMBIGUOUS", ""] {
-            assert!(matches!(refused(code), Err(Error::Refused { .. })));
-        }
-    }
-
-    #[test]
-    fn an_answer_that_is_not_understood_proves_nothing() {
-        let other = AGENT.replace('9', "8");
-        let not_found = r#"{"error":{"code":"AGENT_NOT_FOUND"}}"#;
-        for (exit_code, stdout, stderr) in [
-            (0, "", ""),
-            (0, "[]", ""),
-            (0, r#"{"Status":"closed"}"#, ""),
-            (0, "", not_found),
-            (0, &inspected(&other, "closed", true), ""),
-            (1, "", ""),
-            (1, "", "Agent not found"),
-            (1, not_found, ""),
-            (1, &inspected(AGENT, "closed", true), ""),
-        ] {
-            let answer = read(exit_code, stdout, stderr);
-            assert!(answer.is_err(), "{stdout:?} {stderr:?}: {answer:?}");
-        }
-    }
 }

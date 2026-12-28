@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::panic;
 
 use crate::domain::agent;
 use crate::domain::ticket::{self, Home, Ticket};
-use crate::paseo::{self, Presence};
+use crate::paseo;
+use crate::paseo::presence::Presence;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::tickets::{Edited, StoredTicket};
@@ -22,21 +22,10 @@ impl Leases {
             .into_iter()
             .filter_map(|stored| stored.ticket.fields.lease.as_ref())
             .collect();
-        let states = std::thread::scope(|scope| {
-            let asking: Vec<_> = holders
-                .into_iter()
-                .map(|holder| (holder, scope.spawn(|| State::of(holder))))
-                .collect();
-            asking
-                .into_iter()
-                .map(|(holder, state)| {
-                    let state = state
-                        .join()
-                        .unwrap_or_else(|panic| panic::resume_unwind(panic));
-                    (holder.clone(), state)
-                })
-                .collect()
-        });
+        let states = Presence::of_each(holders)
+            .into_iter()
+            .map(|(holder, presence)| (holder, presence.into()))
+            .collect();
         Self { states }
     }
 
@@ -66,9 +55,9 @@ pub enum State {
     Unknown(paseo::Error),
 }
 
-impl State {
-    fn of(holder: &agent::Id) -> Self {
-        match Presence::of(holder) {
+impl From<Result<Presence, paseo::Error>> for State {
+    fn from(presence: Result<Presence, paseo::Error>) -> Self {
+        match presence {
             Ok(Presence::Live) => Self::Held,
             Ok(Presence::Gone) => Self::Dropped,
             Err(reason) => Self::Unknown(reason),
@@ -140,7 +129,7 @@ impl Studio {
                 Err(StudioError::Leased { id, holder }) => (id, holder),
                 changed => return changed,
             };
-            match State::of(&holder) {
+            match State::from(Presence::of(&holder)) {
                 State::Held => return Err(StudioError::Leased { id, holder }),
                 State::Unknown(reason) => {
                     return Err(StudioError::LeaseUnclear { id, holder, reason });

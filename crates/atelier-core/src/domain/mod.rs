@@ -4,9 +4,12 @@ pub mod id;
 pub(crate) mod text;
 
 pub mod agent;
+pub mod brief;
 pub mod criteria;
 pub mod history;
+pub mod host;
 pub mod repository;
+pub mod run;
 pub mod settings;
 pub mod ticket;
 pub mod title;

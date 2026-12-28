@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::domain::history::Event;
 use crate::domain::repository::Repository;
+use crate::domain::run::{self, Run};
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream::{self, Workstream};
 use crate::storage::error::{AtPath, Error};
@@ -21,9 +22,17 @@ pub struct Change<'a> {
     tickets: Vec<Ticket>,
     workstreams: Vec<Workstream>,
     repositories: Vec<Repository>,
+    runs: Vec<SavedRun>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
     replaced: Vec<PathBuf>,
     _lock: File,
+}
+
+#[derive(Debug)]
+struct SavedRun {
+    id: run::Id,
+    run: Run,
+    new_brief: Option<String>,
 }
 
 impl Storage {
@@ -41,6 +50,7 @@ impl Storage {
             tickets: Vec::new(),
             workstreams: Vec::new(),
             repositories: Vec::new(),
+            runs: Vec::new(),
             events: BTreeMap::new(),
             replaced: Vec::new(),
             _lock: lock,
@@ -77,6 +87,33 @@ impl Change<'_> {
         self.repositories.push(repository);
     }
 
+    pub(crate) fn unused_run_id(&self, ticket: &ticket::Id) -> Result<run::Id, Error> {
+        Ok(run::Id {
+            ticket: ticket.clone(),
+            number: self.storage.unused_run_number(ticket)?,
+        })
+    }
+
+    pub(crate) fn run(&self, id: &run::Id) -> Result<Run, Error> {
+        Ok(self.storage.run(id)?.run)
+    }
+
+    pub(crate) fn add_run(&mut self, id: run::Id, run: Run, brief: String) {
+        self.runs.push(SavedRun {
+            id,
+            run,
+            new_brief: Some(brief),
+        });
+    }
+
+    pub(crate) fn save_run(&mut self, id: run::Id, run: Run) {
+        self.runs.push(SavedRun {
+            id,
+            run,
+            new_brief: None,
+        });
+    }
+
     pub fn record(&mut self, id: ticket::Id, event: Event) {
         self.events.entry(id).or_default().push(event);
     }
@@ -91,6 +128,9 @@ impl Change<'_> {
         }
         for repository in std::mem::take(&mut self.repositories) {
             files.extend(self.storage.new_repository_files(&repository)?);
+        }
+        for saved in std::mem::take(&mut self.runs) {
+            files.extend(self.run_files(saved)?);
         }
         for (id, events) in std::mem::take(&mut self.events) {
             let folder = self.storage.ticket(&id)?.folder().to_path_buf();
@@ -137,6 +177,27 @@ impl Change<'_> {
         let mut files = self.moves(&current, &target, |file| !file.starts_with(&closed_tickets))?;
         let file = storage::workstream::FILE;
         files.push(self.written(&current, &target, file, fields, body)?);
+        Ok(files)
+    }
+
+    fn run_files(&mut self, saved: SavedRun) -> Result<Vec<FileChange>, Error> {
+        let folder = self.storage.run_folder(&saved.id)?;
+        let path = folder.join(storage::run::FILE);
+        let mut files = Vec::new();
+        match saved.new_brief {
+            Some(_) if self.storage.root().join(&folder).exists() => {
+                return Err(Error::AlreadyExists(folder));
+            }
+            Some(brief) => files.push(FileChange::Write {
+                path: folder.join(storage::run::BRIEF_FILE),
+                content: brief.into_bytes(),
+            }),
+            None => self.replaced.push(path.clone()),
+        }
+        files.push(FileChange::Write {
+            path,
+            content: storage::run::render(&saved.run)?,
+        });
         Ok(files)
     }
 

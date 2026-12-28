@@ -1,5 +1,6 @@
 pub(crate) mod commit;
 pub(crate) mod repository;
+pub(crate) mod run;
 pub(crate) mod studio;
 pub(crate) mod ticket;
 pub(crate) mod workstream;
@@ -49,13 +50,16 @@ fn calling_thread() -> Result<Option<agent::Id>, Failure> {
 fn body_text(argument: String) -> Result<String, Failure> {
     let mut body = argument;
     if body == "-" {
-        body.clear();
-        io::stdin()
-            .read_to_string(&mut body)
-            .map_err(Failure::Body)?;
+        body = stdin_text().map_err(Failure::Body)?;
     }
     if !body.is_empty() && !body.ends_with('\n') {
         body.push('\n');
     }
     Ok(body)
+}
+
+fn stdin_text() -> io::Result<String> {
+    let mut text = String::new();
+    io::stdin().read_to_string(&mut text)?;
+    Ok(text)
 }

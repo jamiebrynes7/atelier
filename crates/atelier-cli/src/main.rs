@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 
 use crate::commands::commit::CommitArgs;
 use crate::commands::repository::RepositoryArgs;
+use crate::commands::run::RunArgs;
 use crate::commands::studio::StudioCommand;
 use crate::commands::ticket::TicketArgs;
 use crate::commands::workstream::WorkstreamArgs;
@@ -37,6 +38,8 @@ enum Command {
     Ticket(TicketArgs),
     #[command(about = "Group tickets into workstreams, and close those")]
     Workstream(WorkstreamArgs),
+    #[command(about = "Start workers and record what they do")]
+    Run(RunArgs),
     #[command(about = "Commit edits to texts and settings")]
     Commit(CommitArgs),
 }
@@ -47,6 +50,7 @@ fn main() -> ExitCode {
         Command::Repository(args) => args.run(),
         Command::Ticket(args) => args.run(),
         Command::Workstream(args) => args.run(),
+        Command::Run(args) => args.run(),
         Command::Commit(args) => args.run(),
     };
     match result {

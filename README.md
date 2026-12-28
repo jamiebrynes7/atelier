@@ -25,6 +25,24 @@ other threads are refused while it stands. It lasts while the agent is idle or c
 is archived or deleted, another thread can take the ticket over. If Paseo can't be reached, atelier
 says so and leaves the lease alone.
 
+The thread that holds a ticket starts a worker for it:
+
+```bash
+atelier run start <ticket> --kind change --repo atelier --context task.md
+```
+
+The worker gets its own worktree, on a new branch from the latest commit of the base branch, and a
+brief that needs no access to the studio. `--context` is what the thread writes for it; atelier adds
+the ticket's title and criteria, the repository's `brief.md` and how to report. A `change` delivers a
+`ready` ticket as a PR. A `probe` answers a question, also for a draft in a workstream, and is never
+merged. The provider, model and permission mode come from `[worker]` in the settings. Each run is
+recorded in the ticket's folder, under `runs/`.
+
+At most three workers run at a time. To change that, set `worker_cap` in
+`.atelier/hosts/local/config.toml`. A run holds its slot until it ends or Paseo says that its worker
+is archived or deleted. If atelier is killed during a dispatch, the run stays without a worker and
+keeps its slot.
+
 Edit the text of tickets, workstreams and specs as files, then run `atelier commit <files>`. The
 same goes for settings: `.atelier/config.toml` holds the studio's, and each repository has a
 `config.toml` and a `brief.md` in `.atelier/repositories/<name>/`.

@@ -163,7 +163,7 @@ pub enum InvalidRemote {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct Branch(String);
+pub struct Branch(pub(in crate::domain) String);
 
 impl Branch {
     pub fn as_str(&self) -> &str {
@@ -210,6 +210,52 @@ impl Display for Branch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("that is not a name git allows for a branch")]
 pub struct InvalidBranch;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Commit(String);
+
+impl Commit {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for Commit {
+    type Err = InvalidCommit;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let is_hash = matches!(text.len(), 40 | 64)
+            && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+        is_hash
+            .then(|| Self(text.to_owned()))
+            .ok_or_else(|| InvalidCommit(text.to_owned()))
+    }
+}
+
+impl TryFrom<String> for Commit {
+    type Error = InvalidCommit;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<Commit> for String {
+    fn from(commit: Commit) -> Self {
+        commit.0
+    }
+}
+
+impl Display for Commit {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("`{0}` is not the full hash of a commit")]
+pub struct InvalidCommit(String);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

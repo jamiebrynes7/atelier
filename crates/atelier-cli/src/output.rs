@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 use atelier_core::beans;
 use atelier_core::checkout::Refreshed;
 use atelier_core::domain::agent;
-use atelier_core::domain::history::{Event, Holder, Kind};
+use atelier_core::domain::history::{Event, Holder, Kind, RunEnd, RunStart};
+use atelier_core::domain::run::{self, Run, Worker};
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
 use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::history;
 use atelier_core::storage::repository as repository_files;
+use atelier_core::storage::run::Stored as StoredRun;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
@@ -63,6 +65,14 @@ struct WorkstreamJson<'a> {
 struct WorkstreamsJson<'a> {
     workstreams: Vec<WorkstreamJson<'a>>,
     unreadable: Vec<UnreadableJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct RunJson<'a> {
+    id: &'a run::Id,
+    #[serde(flatten)]
+    run: &'a Run,
+    folder: &'a Path,
 }
 
 #[derive(Serialize)]
@@ -424,12 +434,46 @@ pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
             Kind::Released(Holder { thread }) => {
                 writeln!(out, "{}  lease of thread {thread} ended", event.time)?;
             }
+            Kind::RunStarted(RunStart {
+                run,
+                run_kind,
+                repository,
+                host,
+            }) => writeln!(
+                out,
+                "{}  run {run} started, a {run_kind} in {repository} on {host}",
+                event.time
+            )?,
+            Kind::RunEnded(RunEnd { run, outcome }) => {
+                writeln!(out, "{}  run {run} ended: {outcome}", event.time)?;
+            }
             kind @ (Kind::Created | Kind::Unknown { .. }) => {
                 writeln!(out, "{}  {kind}", event.time)?;
             }
         }
     }
     Ok(())
+}
+
+pub(crate) fn run_json(stored: &StoredRun) -> io::Result<()> {
+    json(&RunJson {
+        id: &stored.id,
+        run: &stored.run,
+        folder: &stored.folder,
+    })
+}
+
+pub(crate) fn run_text(stored: &StoredRun) -> io::Result<()> {
+    let StoredRun { id, run, folder } = stored;
+    let mut out = io::stdout().lock();
+    writeln!(out, "started {id}, a {} in {}", run.kind, run.repository)?;
+    if let Some(Worker { agent, workspace }) = &run.worker {
+        writeln!(out, "agent:       {agent}")?;
+        writeln!(out, "workspace:   {workspace}")?;
+    }
+    writeln!(out, "branch:      {}", run.branch)?;
+    writeln!(out, "base commit: {}", run.base_commit)?;
+    writeln!(out, "folder:      {}", folder.display())
 }
 
 pub(crate) fn repository_json(

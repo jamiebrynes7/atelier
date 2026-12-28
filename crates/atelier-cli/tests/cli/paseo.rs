@@ -10,20 +10,7 @@ use tempfile::TempDir;
 use crate::support::make_executable;
 
 const PROGRAM: &str = "paseo";
-const SCRIPT: &str = r#"#!/bin/sh
-cd "$(dirname "$0")/.." || exit 70
-echo "$*" >> calls
-refuse() {
-    echo "{\"error\":{\"code\":\"$1\",\"message\":\"$2\"}}" >&2
-    exit 1
-}
-[ -f hanging ] && exec sleep 600
-[ -f garbled ] && echo "what?" && exit 0
-[ -f unreachable ] && refuse DAEMON_UNREACHABLE "Cannot reach the daemon"
-[ "$1 $3" = "inspect --json" ] || refuse UNKNOWN_COMMAND "The fake does not know: $*"
-[ -f "agents/$2" ] || refuse AGENT_NOT_FOUND "Agent not found: $2"
-cat "agents/$2"
-"#;
+const SCRIPT: &str = include_str!("paseo.sh");
 
 #[derive(Debug, Clone, Copy)]
 pub enum Agent {
@@ -36,6 +23,10 @@ pub enum Agent {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Fault {
+    Refusing(&'static str),
+    GarbledAfter(&'static str),
+    MisplacingBranches,
+    KeepingDirectories,
     Unreachable,
     Garbled,
     Hanging,
@@ -51,8 +42,9 @@ impl Paseo {
         let paseo = Self {
             directory: tempfile::tempdir().unwrap(),
         };
-        fs::create_dir(paseo.path("agents")).unwrap();
-        fs::create_dir(paseo.path("bin")).unwrap();
+        for directory in ["agents", "bin", "parents", "workspaces", "worktrees"] {
+            fs::create_dir(paseo.path(directory)).unwrap();
+        }
         let git = search_directories()
             .map(|directory| directory.join("git"))
             .find(|git| git.is_file())
@@ -89,12 +81,57 @@ impl Paseo {
 
     pub fn fail_with(&self, fault: Fault) {
         let marker = match fault {
+            Fault::Refusing(command) => &marker("refusing", command),
+            Fault::GarbledAfter(command) => &marker("garbled-after", command),
+            Fault::MisplacingBranches => "misplacing",
+            Fault::KeepingDirectories => "keeping",
             Fault::Unreachable => "unreachable",
             Fault::Garbled => "garbled",
             Fault::Hanging => "hanging",
             Fault::Missing => return fs::remove_file(self.program()).unwrap(),
         };
         fs::write(self.path(marker), "").unwrap();
+    }
+
+    pub fn pause(&self, command: &str) {
+        fs::write(self.path(&marker("paused", command)), "").unwrap();
+    }
+
+    pub fn resume(&self, command: &str) {
+        fs::remove_file(self.path(&marker("paused", command))).unwrap();
+    }
+
+    pub fn was_asked_to(&self, command: &str) -> bool {
+        fs::read_to_string(self.path("calls"))
+            .is_ok_and(|calls| calls.lines().any(|call| call.starts_with(command)))
+    }
+
+    pub fn option_of(&self, command: &str, option: &str) -> Option<String> {
+        let arguments = self.path(&marker("arguments", command));
+        let arguments = fs::read_to_string(arguments).unwrap();
+        let mut arguments = arguments.split('\0');
+        arguments.find(|argument| *argument == option)?;
+        arguments.next().map(str::to_owned)
+    }
+
+    pub fn workspaces(&self) -> usize {
+        fs::read_dir(self.path("workspaces")).unwrap().count()
+    }
+
+    pub fn parent_of(&self, agent: &str) -> String {
+        fs::read_to_string(self.path("parents").join(agent)).unwrap()
+    }
+
+    pub fn is_archived(&self, agent: &str) -> bool {
+        let inspected = fs::read_to_string(self.path("agents").join(agent)).unwrap();
+        inspected.contains(r#""Archived":true"#)
+    }
+
+    pub fn agents_in_workspaces(&self) -> Vec<String> {
+        fs::read_dir(self.path("parents"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
     }
 
     pub fn calls(&self) -> usize {
@@ -108,6 +145,10 @@ impl Paseo {
     fn path(&self, relative: &str) -> PathBuf {
         self.directory.path().join(relative)
     }
+}
+
+fn marker(kind: &str, command: &str) -> String {
+    format!("{kind}-{}", command.replace(' ', "-"))
 }
 
 fn search_directories() -> impl Iterator<Item = PathBuf> {

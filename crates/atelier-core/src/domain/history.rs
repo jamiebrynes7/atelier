@@ -4,13 +4,15 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::domain::{agent, repository, ticket};
+use crate::domain::{agent, host, repository, run, ticket};
 
 const CREATED: &str = "created";
 const IMPORTED: &str = "imported";
 const STATUS_CHANGED: &str = "status_changed";
 const LEASED: &str = "leased";
 const RELEASED: &str = "released";
+const RUN_STARTED: &str = "run_started";
+const RUN_ENDED: &str = "run_ended";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Record", into = "Record")]
@@ -46,6 +48,10 @@ impl TryFrom<Record> for Event {
                 }
                 LEASED => Kind::Leased(Holder::deserialize(Value::Object(record.details))?),
                 RELEASED => Kind::Released(Holder::deserialize(Value::Object(record.details))?),
+                RUN_STARTED => {
+                    Kind::RunStarted(RunStart::deserialize(Value::Object(record.details))?)
+                }
+                RUN_ENDED => Kind::RunEnded(RunEnd::deserialize(Value::Object(record.details))?),
                 _ => Kind::Unknown {
                     name: record.kind,
                     details: record.details,
@@ -62,6 +68,8 @@ pub enum Kind {
     StatusChanged(StatusChange),
     Leased(Holder),
     Released(Holder),
+    RunStarted(RunStart),
+    RunEnded(RunEnd),
     Unknown {
         name: String,
         details: Map<String, Value>,
@@ -76,6 +84,8 @@ impl Display for Kind {
             Self::StatusChanged(_) => STATUS_CHANGED,
             Self::Leased(_) => LEASED,
             Self::Released(_) => RELEASED,
+            Self::RunStarted(_) => RUN_STARTED,
+            Self::RunEnded(_) => RUN_ENDED,
             Self::Unknown { name, .. } => name,
         })
     }
@@ -95,6 +105,20 @@ pub struct StatusChange {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Holder {
     pub thread: agent::Id,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunStart {
+    pub run: run::Id,
+    pub run_kind: run::Kind,
+    pub repository: repository::Name,
+    pub host: host::Name,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunEnd {
+    pub run: run::Id,
+    pub outcome: run::Outcome,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,6 +144,21 @@ impl From<Event> for Record {
             Kind::Leased(Holder { thread }) | Kind::Released(Holder { thread }) => {
                 Map::from_iter([("thread".to_owned(), thread.to_string().into())])
             }
+            Kind::RunStarted(RunStart {
+                run,
+                run_kind,
+                repository,
+                host,
+            }) => Map::from_iter([
+                ("run".to_owned(), run.to_string().into()),
+                ("run_kind".to_owned(), run_kind.to_string().into()),
+                ("repository".to_owned(), repository.to_string().into()),
+                ("host".to_owned(), host.to_string().into()),
+            ]),
+            Kind::RunEnded(RunEnd { run, outcome }) => Map::from_iter([
+                ("run".to_owned(), run.to_string().into()),
+                ("outcome".to_owned(), outcome.to_string().into()),
+            ]),
             Kind::Unknown { details, .. } => details,
         };
         Self {
@@ -168,6 +207,20 @@ mod tests {
             assert!(!matches!(event(&line).kind, Kind::Unknown { .. }));
             assert_eq!(serde_json::to_string(&event(&line)).unwrap(), line);
             let damaged = line.replace(thread, "");
+            assert!(serde_json::from_str::<Event>(&damaged).is_err());
+        }
+    }
+
+    #[test]
+    fn the_start_and_end_of_a_run_survive_a_round_trip() {
+        for details in [
+            r#""kind":"run_started","host":"local","repository":"site","run":"t-a-01","run_kind":"probe""#,
+            r#""kind":"run_ended","outcome":"failed","run":"t-a-01""#,
+        ] {
+            let line = format!(r#"{{"time":"2026-12-28T10:00:00Z",{details}}}"#);
+            assert!(!matches!(event(&line).kind, Kind::Unknown { .. }));
+            assert_eq!(serde_json::to_string(&event(&line)).unwrap(), line);
+            let damaged = line.replace(r#","run":"t-a-01""#, "");
             assert!(serde_json::from_str::<Event>(&damaged).is_err());
         }
     }
