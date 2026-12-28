@@ -4,6 +4,30 @@ use thiserror::Error;
 #[error("{0} must be one line of text")]
 pub struct Invalid(pub(crate) &'static str);
 
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("line {number}, `{line}`: {message}")]
+pub struct InvalidLine {
+    number: usize,
+    line: String,
+    message: String,
+}
+
+impl InvalidLine {
+    pub(crate) fn new(content: &str, number: usize, message: impl AsRef<str>) -> Self {
+        let line = content.lines().nth(number.saturating_sub(1));
+        Self {
+            number,
+            line: line.unwrap_or_default().trim().to_owned(),
+            message: message.as_ref().replace('\n', ", "),
+        }
+    }
+
+    pub(crate) fn at(content: &str, place: usize, message: impl AsRef<str>) -> Self {
+        let before = content.get(..place).unwrap_or_default();
+        Self::new(content, before.matches('\n').count() + 1, message)
+    }
+}
+
 pub(crate) fn one_line(text: &str) -> Option<String> {
     let text = text.trim();
     let breaks_line = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');

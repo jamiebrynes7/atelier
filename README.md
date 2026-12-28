@@ -41,22 +41,49 @@ atelier run start <ticket> --kind change --repo atelier --context task.md
 
 The worker gets its own worktree, on a new branch from the latest commit of the base branch, and a
 brief that needs no access to the studio. `--context` is what the thread writes for it; atelier adds
-the ticket's title and criteria, the repository's `brief.md` and how to report. A `change` delivers a
+the ticket's title and criteria, the repository's `brief.md`, how to work and how to report. A `change` delivers a
 `ready` ticket as a PR. A `probe` answers a question, also for a draft in a workstream, and is never
 merged. The provider, model and permission mode come from `[worker]` in the settings. Each run is
 recorded in the ticket's folder, under `runs/`.
 
-Before the worker of a `change` asks for your review or opens the PR, it has the change reviewed by
-subagents and applies what they find. Each review is a skill on the worker's machine, named in the
-settings:
+The studio decides how its workers work and how they reach you, in up to three files:
 
-```toml
-[[reviews]]
-skill = "<name of the skill>"
+```
+instructions/
+  change.md            # how to work, for a change
+  probe.md             # how to work, for a probe
+  asking-the-user.md   # how to ask you
 ```
 
-The reviews in a repository's settings replace the studio's. `reviews = []` there, above any
-`[table]`, means none.
+Atelier has a built-in text for each file that is missing. The one for a change has two fresh
+subagents review it, one for bugs and one for design, before the worker asks for your review or opens
+the PR. To write your own, start from the text in use:
+
+```bash
+cd ~/studio
+mkdir -p instructions
+atelier studio instructions change > instructions/change.md
+atelier commit instructions/change.md
+```
+
+To go back to the built-in text, `git rm` the file and commit that.
+
+The files are [Jinja](https://docs.rs/minijinja/latest/minijinja/syntax/) templates with the variables
+`run`, `ticket`, `title`, `repository`, `branch`, `base_branch` and `base_commit`. `change.md` also has
+`review_level`, which is `full` or `light`:
+
+```
+{% if review_level == "full" %}
+Ask the user to review the change.
+{% endif %}
+```
+
+A line that holds only tags or comments leaves no empty line behind. A variable that a file first
+sets inside a condition or loop can't be used after it. Set it before instead: a condition can then
+change it, a loop can't. There are no filters or tests, and a file can't include another.
+
+`atelier commit` and `run start` refuse an empty file, wrong syntax and an unknown variable. The rest
+of the brief, such as the task and how to report, is atelier's own.
 
 A worker asks and reports through three tools: `atelier_request`, `atelier_request_done` and
 `atelier_report`. They come from Atelier's Paseo plugin, which gives them only to the workers that
