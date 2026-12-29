@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use thiserror::Error;
 
@@ -15,6 +16,7 @@ use crate::paseo::{chat, plugin};
 use crate::storage;
 use crate::storage::host::settings_file;
 use crate::studio::import;
+use crate::studio::outside::Source;
 use crate::studio::slots::Occupant;
 
 #[derive(Debug, Error)]
@@ -142,6 +144,8 @@ pub enum StudioError {
     NoWorker(run::Id),
     #[error("{run} ended as {outcome} without a report")]
     EndedWithoutReport { run: run::Id, outcome: run::Outcome },
+    #[error("the worker of {0} has just reported again")]
+    ReportedAgain(run::Id),
     #[error("the worker of {0} has not reported")]
     NotReported(run::Id),
     #[error("could not read the chat of the worker of {run}: {reason}")]
@@ -225,6 +229,16 @@ pub enum StudioError {
     Paseo(#[from] paseo::Error),
     #[error(transparent)]
     Import(#[from] import::Error),
+    #[error(
+        "this thread is already waiting; one wait covers all its runs, also those that start later"
+    )]
+    AlreadyWaiting,
+    #[error("gave up after {} minutes of failures from {origin}: {reason}", lasted.as_secs() / 60)]
+    Unreachable {
+        origin: Source,
+        reason: Box<StudioError>,
+        lasted: Duration,
+    },
     #[error("could not read the clock: {0}")]
     Clock(#[from] jiff::Error),
 }

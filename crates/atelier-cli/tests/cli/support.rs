@@ -150,6 +150,17 @@ impl Sandbox {
             .collect()
     }
 
+    pub fn recorded_events(&self, id: &str) -> Vec<Value> {
+        let path = self.show(id)["path"].as_str().unwrap().to_owned();
+        let history = self.read(&path.replace("ticket.md", "history.jsonl"));
+        let mut events: Vec<Value> = history
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        events.sort_by_key(|event| event["time"].as_str().unwrap().to_owned());
+        events
+    }
+
     pub fn status_changes(&self, id: &str) -> Vec<(String, String)> {
         let history = self.json(&["ticket", "history", id]);
         let events = history["events"].as_array().unwrap();

@@ -9,6 +9,7 @@ use crate::domain::history::Event;
 use crate::domain::ticket;
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error};
+use crate::storage::ticket::Damaged;
 
 pub(crate) const FILE: &str = "history.jsonl";
 
@@ -28,6 +29,11 @@ impl Storage {
             unreadable,
             path,
         })
+    }
+
+    pub(crate) fn history_of_damaged(&self, ticket: &Damaged) -> Result<Vec<Event>, Error> {
+        let path = ticket.reason.path.with_file_name(FILE);
+        Ok(Lines::parse(&self.history_content(&path)?).events)
     }
 
     pub(crate) fn history_content(&self, path: &Path) -> Result<Vec<u8>, Error> {

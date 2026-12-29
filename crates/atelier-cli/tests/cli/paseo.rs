@@ -9,12 +9,16 @@ use tempfile::TempDir;
 
 use crate::support::make_executable;
 
+pub const UPDATED_AT: &str = "2040-01-01T09:00:00Z";
+pub const ARCHIVED_AT: &str = "2040-01-01T11:00:00Z";
+
 const PROGRAM: &str = "paseo";
 const SCRIPT: &str = include_str!("paseo.sh");
 
 #[derive(Debug, Clone, Copy)]
 pub enum Agent {
     Running,
+    Failed,
     Idle,
     Closed,
     Archived,
@@ -77,6 +81,7 @@ impl Paseo {
         let path = self.path("agents").join(id);
         let status = match agent {
             Agent::Running => "running",
+            Agent::Failed => "error",
             Agent::Idle => "idle",
             Agent::Closed | Agent::Archived => "closed",
             Agent::Deleted => return fs::remove_file(path).unwrap(),
@@ -86,16 +91,26 @@ impl Paseo {
             "Id": id,
             "Status": status,
             "Archived": archived,
-            "ArchivedAt": archived.then_some("2026-12-28T10:00:00.000Z"),
+            "ArchivedAt": archived.then_some(ARCHIVED_AT),
+            "id": id,
+            "status": status,
+            "updatedAt": UPDATED_AT,
+            "lastUserMessageAt": UPDATED_AT,
+            "archivedAt": archived.then_some(ARCHIVED_AT),
         });
         fs::write(path, inspected.to_string()).unwrap();
     }
 
     pub fn end_turn(&self, agent: &str) {
+        self.change(agent, &json!({"Status": "idle", "status": "idle"}));
+    }
+
+    pub fn change(&self, agent: &str, changes: &Value) {
         let path = self.path("agents").join(agent);
-        let inspected = fs::read_to_string(&path).unwrap();
-        let ended = inspected.replace(r#""Status":"running""#, r#""Status":"idle""#);
-        fs::write(path, ended).unwrap();
+        let mut known: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let changes = changes.as_object().unwrap().clone();
+        known.as_object_mut().unwrap().extend(changes);
+        fs::write(path, known.to_string()).unwrap();
     }
 
     pub fn log(&self, agent: &str, item: &Value) {
@@ -109,11 +124,7 @@ impl Paseo {
     }
 
     pub fn report_settings(&self, agent: &str, model: &str, mode: &str) {
-        let path = self.path("agents").join(agent);
-        let mut inspected: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        inspected["Model"] = json!(model);
-        inspected["Mode"] = json!(mode);
-        fs::write(path, inspected.to_string()).unwrap();
+        self.change(agent, &json!({"Model": model, "Mode": mode}));
     }
 
     pub fn list_plugins(&self, plugins: &Value) {
@@ -137,6 +148,15 @@ impl Paseo {
             Fault::Missing => return fs::remove_file(self.program()).unwrap(),
         };
         fs::write(self.path(marker), "").unwrap();
+    }
+
+    pub fn recover_from(&self, fault: Fault) {
+        let marker = match fault {
+            Fault::Refusing(command) => marker("refusing", command),
+            Fault::Unreachable => "unreachable".to_owned(),
+            other => panic!("the fake does not recover from {other:?}"),
+        };
+        fs::remove_file(self.path(&marker)).unwrap();
     }
 
     pub fn pause(&self, command: &str) {

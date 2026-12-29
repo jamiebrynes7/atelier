@@ -313,7 +313,7 @@ impl Display for Branch {
 #[error("that is not a name git allows for a branch")]
 pub struct InvalidBranch;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Commit(String);
 

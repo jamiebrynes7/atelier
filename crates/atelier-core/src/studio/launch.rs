@@ -115,6 +115,7 @@ impl Launch<'_> {
             paseo::Error::TimedOut(_)
             | paseo::Error::Unexpected(_)
             | paseo::Error::Failed(_)
+            | paseo::Error::NotListed
             | paseo::Error::OtherAgent(_) => Some(unknown(error)),
         };
         self.undo_branch(self.branch)

@@ -9,6 +9,7 @@ use crate::support::make_executable;
 const SCRIPT: &str = include_str!("gh.sh");
 
 pub const MERGED_AT: &str = "2041-01-01T10:00:00Z";
+pub const OPENED_AT: &str = "2040-01-01T09:30:00Z";
 pub const HEAD: &str = "1e36698bc421c0d3fcce19d287afb10c4cef5397";
 pub const NEWER: &str = "2f47709cd532d1e4addf2ae398b0c21d5df064a8";
 
@@ -55,8 +56,11 @@ impl GitHub {
             "isDraft": false,
             "headRefOid": head,
             "baseRefName": "main",
+            "createdAt": OPENED_AT,
             "mergedAt": null,
+            "closedAt": null,
             "mergeStateStatus": "CLEAN",
+            "mergeable": "MERGEABLE",
             "statusCheckRollup": [],
         });
         let changes = changes.as_object().unwrap().clone();
@@ -89,6 +93,10 @@ impl GitHub {
             Fault::Undecided { times } => ("undecided", "\n".repeat(times)),
         };
         fs::write(self.path(marker), content).unwrap();
+    }
+
+    pub fn recover(&self) {
+        fs::remove_file(self.path("unreachable")).unwrap();
     }
 
     pub fn merges(&self) -> Vec<String> {

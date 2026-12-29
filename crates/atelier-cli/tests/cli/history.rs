@@ -14,8 +14,9 @@ fn a_new_ticket_starts_its_history_when_it_was_created() {
     assert_eq!(
         sandbox.json(&["ticket", "history", id]),
         json!({
-            "events": [{ "time": created_at, "kind": "created" }],
+            "events": [{ "time": created_at, "kind": "created", "recorded": true }],
             "unreadable": [],
+            "unreachable": [],
         })
     );
     assert_eq!(
@@ -46,7 +47,10 @@ fn a_ticket_from_before_histories_has_an_empty_one() {
     sandbox.git(&["commit", "--quiet", "-m", "as it used to be"]);
 
     let history = sandbox.json(&["ticket", "history", &ticket.id]);
-    assert_eq!(history, json!({ "events": [], "unreadable": [] }));
+    assert_eq!(
+        history,
+        json!({ "events": [], "unreadable": [], "unreachable": [] })
+    );
     sandbox.succeed(&["ticket", "edit", &ticket.id, "--priority", "low"]);
 }
 

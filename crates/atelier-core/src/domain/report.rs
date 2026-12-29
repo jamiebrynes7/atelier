@@ -344,6 +344,12 @@ impl Display for ProbeOutcome {
 #[error("{}", .0.iter().map(|problem| format!("\n- {problem}")).collect::<String>())]
 pub struct Problems(Vec<Problem>);
 
+impl Problems {
+    pub fn list(&self) -> &[Problem] {
+        &self.0
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Error)]
 #[error("{at}: {reason}")]
 pub struct Problem {

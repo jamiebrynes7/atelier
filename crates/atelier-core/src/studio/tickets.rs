@@ -7,7 +7,6 @@ use crate::domain::agent;
 use crate::domain::history::{Event, Holder, Kind};
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
-use crate::storage;
 use crate::storage::change::Change;
 use crate::storage::error::Unreadable;
 use crate::storage::place::Scope;
@@ -99,10 +98,6 @@ impl Studio {
         Ok((self.ticket(id)?, Edited::Changed))
     }
 
-    pub fn history(&self, id: &ticket::Id) -> Result<storage::history::Stored, StudioError> {
-        Ok(self.storage.history(id)?)
-    }
-
     pub fn ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {
         let stored = self.storage.ticket(id)?;
         let mut open_blockers = BTreeSet::new();
@@ -154,7 +149,11 @@ impl Studio {
         });
         Ok(TicketListing {
             tickets,
-            unreadable: listing.unreadable,
+            unreadable: listing
+                .damaged
+                .into_iter()
+                .map(|damaged| damaged.reason)
+                .collect(),
         })
     }
 }

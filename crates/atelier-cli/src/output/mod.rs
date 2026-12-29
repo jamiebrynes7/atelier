@@ -1,5 +1,7 @@
+pub(crate) mod history;
 pub(crate) mod merging;
 pub(crate) mod run;
+pub(crate) mod wait;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
@@ -8,19 +10,16 @@ use std::path::{Path, PathBuf};
 use atelier_core::beans;
 use atelier_core::checkout::{Refreshed, Root};
 use atelier_core::domain::agent;
-use atelier_core::domain::history::{
-    ChangeReported, Event, Holder, Kind, ProbeAnswered, RunEnd, RunStart,
-};
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
 use atelier_core::storage::error::Unreadable;
-use atelier_core::storage::history;
 use atelier_core::storage::instructions::{self, Origin};
 use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
+use atelier_core::studio::outside::Failure;
 use atelier_core::studio::repositories::{Refresh, RefreshReport};
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::WorkstreamListing;
@@ -158,18 +157,6 @@ struct UnreadableJson<'a> {
     reason: String,
 }
 
-#[derive(Serialize)]
-struct HistoryJson<'a> {
-    events: &'a [Event],
-    unreadable: Vec<UnreadableLineJson>,
-}
-
-#[derive(Serialize)]
-struct UnreadableLineJson {
-    line: usize,
-    reason: String,
-}
-
 impl<'a> TicketJson<'a> {
     fn list(listing: &'a TicketListing, leases: &'a Leases) -> Vec<Self> {
         let summary = |stored| Self::summary(stored, leases);
@@ -235,6 +222,12 @@ impl<'a> UnreadableJson<'a> {
                 reason: unreadable.reason.to_string(),
             })
             .collect()
+    }
+}
+
+pub(crate) fn unreachable(failures: &[Failure]) {
+    for Failure { source, reason } in failures {
+        eprintln!("atelier: newer events may be missing, from {source}: {reason}");
     }
 }
 
@@ -437,72 +430,6 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
             "{:id_width$}  {:6}  {:8}  {}{leased}{blocked}",
             stored.ticket.id, fields.priority, fields.status, fields.title
         )?;
-    }
-    Ok(())
-}
-
-pub(crate) fn history_json(stored: &history::Stored) -> io::Result<()> {
-    json(&HistoryJson {
-        events: &stored.events,
-        unreadable: stored
-            .unreadable
-            .iter()
-            .map(|unreadable| UnreadableLineJson {
-                line: unreadable.number,
-                reason: unreadable.reason.to_string(),
-            })
-            .collect(),
-    })
-}
-
-pub(crate) fn history_text(stored: &history::Stored) -> io::Result<()> {
-    let mut out = io::stdout().lock();
-    for event in &stored.events {
-        match &event.kind {
-            Kind::StatusChanged(change) => writeln!(
-                out,
-                "{}  status changed from {} to {}",
-                event.time, change.from, change.to
-            )?,
-            Kind::Imported(import) => {
-                writeln!(out, "{}  imported from {}", event.time, import.repository)?
-            }
-            Kind::Leased(Holder { thread }) => {
-                writeln!(out, "{}  leased to thread {thread}", event.time)?;
-            }
-            Kind::Released(Holder { thread }) => {
-                writeln!(out, "{}  lease of thread {thread} ended", event.time)?;
-            }
-            Kind::RunStarted(RunStart {
-                run,
-                run_kind,
-                repository,
-                host,
-            }) => writeln!(
-                out,
-                "{}  run {run} started, a {run_kind} in {repository} on {host}",
-                event.time
-            )?,
-            Kind::Reported(ChangeReported {
-                run,
-                outcome,
-                met,
-                total,
-            }) => writeln!(
-                out,
-                "{}  run {run} reported: {outcome}, {met} of {total} criteria met",
-                event.time
-            )?,
-            Kind::Answered(ProbeAnswered { run, answer }) => {
-                writeln!(out, "{}  run {run} answered: {answer}", event.time)?;
-            }
-            Kind::RunEnded(RunEnd { run, outcome }) => {
-                writeln!(out, "{}  run {run} ended: {outcome}", event.time)?;
-            }
-            kind @ (Kind::Created | Kind::Unknown { .. }) => {
-                writeln!(out, "{}  {kind}", event.time)?;
-            }
-        }
     }
     Ok(())
 }

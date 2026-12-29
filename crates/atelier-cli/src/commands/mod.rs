@@ -3,6 +3,7 @@ pub(crate) mod repository;
 pub(crate) mod run;
 pub(crate) mod studio;
 pub(crate) mod ticket;
+pub(crate) mod wait;
 pub(crate) mod workstream;
 
 use std::env;

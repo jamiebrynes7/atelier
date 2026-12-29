@@ -16,6 +16,8 @@ mod support;
 mod ticket;
 mod triage;
 mod version;
+mod wait;
+mod waiter;
 mod worker;
 mod workstream;
 mod writes;

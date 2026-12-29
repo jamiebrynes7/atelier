@@ -7,6 +7,23 @@ are never stored) and "Layout" (one more file per ticket)
 Every ticket gets a recorded history of what happened to it. A panel beside a thread's chat shows
 the tickets that thread holds and, for each, its history. The board shows the same history.
 
+> **Changed on 2026-12-29, with `atelier wait`:**
+>
+> - Outside events have no separate key. Their kind, run and time identify them, which is why the time is
+>   always the source's own. Only a deleted worker has no such time, so the first one noticed is kept.
+> - Paseo also moves the time of an idle agent when its chat is opened or it is renamed. A worker that did
+>   nothing since its recorded `worker_failed` or `worker_stopped` has therefore not stopped again. That
+>   it was seen working is known only to the thread whose wait saw it, so `ticket history` can miss that
+>   it worked in between.
+> - A worker that was archived or deleted counts as `worker_stopped`.
+> - PR events name the PR by its address, without a number of its own. CI events also have the PR and
+>   the commit.
+> - `atelier wait` also returns three events that are not recorded: a report with problems, a worker at a
+>   permission prompt, and a conflict.
+> - `atelier ticket merge` records no `pr_merged`. Its `run_ended` with `landed` says it.
+> - What was returned to a thread is stored in the studio's git directory, in a file for each thread, and is
+>   never committed.
+
 ## Problem
 
 A thread with several tickets in flight gives no overview of them, short of asking it. What happened

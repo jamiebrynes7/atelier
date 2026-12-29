@@ -13,7 +13,8 @@ case "$1 $2" in
     [ -f "$pull" ] || refuse "GraphQL: Could not resolve to a PullRequest"
     if [ -s undecided ]; then
         sed -i.old 1d undecided
-        sed 's/"mergeStateStatus":"[A-Z_]*"/"mergeStateStatus":"UNKNOWN"/' "$pull"
+        sed -e 's/"mergeStateStatus":"[A-Z_]*"/"mergeStateStatus":"UNKNOWN"/' \
+            -e 's/"mergeable":"[A-Z]*"/"mergeable":"UNKNOWN"/' "$pull"
     else
         cat "$pull"
     fi

@@ -39,6 +39,15 @@ while [ -f "paused-$command" ]; do sleep 0.02; done
     cat "chats/$2"
     exit 0
 }
+[ "$*" = "ls -a -g --json" ] && {
+    separator='['
+    for agent in agents/*; do
+        [ -f "$agent" ] && printf '%s' "$separator" && cat "$agent"
+        separator=,
+    done
+    echo ']'
+    exit 0
+}
 printf '%s\0' "$@" > "arguments-$command"
 id=$(printf '%08x' $$)
 case $command in
@@ -93,7 +102,8 @@ workspace-archive)
     fi
     rm "workspaces/$3"
     for agent in $(grep -l "\"$3\"" agents/* 2>/dev/null); do
-        sed 's/"Archived":false/"Archived":true/' "$agent" > "$agent.new"
+        sed -e 's/"Archived":false/"Archived":true/' \
+            -e 's/"archivedAt":null/"archivedAt":"2040-01-01T11:00:00Z"/' "$agent" > "$agent.new"
         mv "$agent.new" "$agent"
     done
     answer "{\"status\":\"archived\"$kept}"
@@ -111,7 +121,8 @@ run)
     done
     [ -f "workspaces/$workspace" ] || refuse WORKSPACE_NOT_FOUND "Workspace not found: $workspace"
     agent="$id-0000-4000-8000-000000000000"
-    echo "{\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" > "agents/$agent"
+    listed="\"id\":\"$agent\",\"status\":\"running\",\"updatedAt\":\"2040-01-01T09:00:00Z\",\"lastUserMessageAt\":\"2040-01-01T09:00:00Z\",\"archivedAt\":null"
+    echo "{$listed,\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" > "agents/$agent"
     printf '%s' "$PASEO_AGENT_ID" > "parents/$agent"
     echo "Using workspace $workspace" >&2
     answer "{\"agentId\":\"$agent\",\"status\":\"running\"}"

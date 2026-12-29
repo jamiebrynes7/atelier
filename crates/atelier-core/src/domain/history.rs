@@ -2,11 +2,12 @@ use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::domain::passage::Passage;
 use crate::domain::report::{ChangeOutcome, Findings};
-use crate::domain::{agent, host, repository, run, ticket};
+use crate::domain::request::{Ask, Link, Need};
+use crate::domain::{agent, host, repository, request, run, ticket};
 
 const CREATED: &str = "created";
 const IMPORTED: &str = "imported";
@@ -17,6 +18,15 @@ const RUN_STARTED: &str = "run_started";
 const REPORTED: &str = "reported";
 const ANSWERED: &str = "answered";
 const RUN_ENDED: &str = "run_ended";
+const REQUEST_OPENED: &str = "request_opened";
+const REQUEST_CLOSED: &str = "request_closed";
+const WORKER_FAILED: &str = "worker_failed";
+const WORKER_STOPPED: &str = "worker_stopped";
+const PR_OPENED: &str = "pr_opened";
+const PR_MERGED: &str = "pr_merged";
+const PR_CLOSED: &str = "pr_closed";
+const CI_PASSED: &str = "ci_passed";
+const CI_FAILED: &str = "ci_failed";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Record", into = "Record")]
@@ -26,6 +36,18 @@ pub struct Event {
 }
 
 impl Event {
+    pub(crate) fn key(&self) -> Key {
+        Key {
+            kind: self.kind.to_string(),
+            run: self.kind.run().cloned(),
+            time: self.time,
+        }
+    }
+
+    pub(crate) fn is_in(&self, events: &[Self]) -> bool {
+        events.iter().any(|event| event.key() == self.key())
+    }
+
     pub(crate) fn status_changed(
         time: Timestamp,
         from: ticket::Status,
@@ -62,6 +84,23 @@ impl TryFrom<Record> for Event {
                     Kind::Answered(ProbeAnswered::deserialize(Value::Object(record.details))?)
                 }
                 RUN_ENDED => Kind::RunEnded(RunEnd::deserialize(Value::Object(record.details))?),
+                REQUEST_OPENED => {
+                    Kind::RequestOpened(Requested::deserialize(Value::Object(record.details))?)
+                }
+                REQUEST_CLOSED => {
+                    Kind::RequestClosed(Requested::deserialize(Value::Object(record.details))?)
+                }
+                WORKER_FAILED => {
+                    Kind::WorkerFailed(WorkerOf::deserialize(Value::Object(record.details))?)
+                }
+                WORKER_STOPPED => {
+                    Kind::WorkerStopped(WorkerOf::deserialize(Value::Object(record.details))?)
+                }
+                PR_OPENED => Kind::PrOpened(Proposal::deserialize(Value::Object(record.details))?),
+                PR_MERGED => Kind::PrMerged(Proposal::deserialize(Value::Object(record.details))?),
+                PR_CLOSED => Kind::PrClosed(Proposal::deserialize(Value::Object(record.details))?),
+                CI_PASSED => Kind::CiPassed(CiResult::deserialize(Value::Object(record.details))?),
+                CI_FAILED => Kind::CiFailed(CiResult::deserialize(Value::Object(record.details))?),
                 _ => Kind::Unknown {
                     name: record.kind,
                     details: record.details,
@@ -69,6 +108,22 @@ impl TryFrom<Record> for Event {
             },
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(crate) struct Key {
+    kind: String,
+    pub(crate) run: Option<run::Id>,
+    time: Timestamp,
+}
+
+pub(crate) fn last_holder(events: &[Event]) -> Option<&agent::Id> {
+    let mut newest_first = events.iter().rev();
+    newest_first.find_map(|event| match &event.kind {
+        Kind::Leased(Holder { thread }) => Some(Some(thread)),
+        Kind::Released(_) => Some(None),
+        _ => None,
+    })?
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +137,15 @@ pub enum Kind {
     Reported(ChangeReported),
     Answered(ProbeAnswered),
     RunEnded(RunEnd),
+    RequestOpened(Requested),
+    RequestClosed(Requested),
+    WorkerFailed(WorkerOf),
+    WorkerStopped(WorkerOf),
+    PrOpened(Proposal),
+    PrMerged(Proposal),
+    PrClosed(Proposal),
+    CiPassed(CiResult),
+    CiFailed(CiResult),
     Unknown {
         name: String,
         details: Map<String, Value>,
@@ -104,6 +168,30 @@ impl Kind {
             }),
         }
     }
+
+    pub fn run(&self) -> Option<&run::Id> {
+        match self {
+            Self::RunStarted(RunStart { run, .. })
+            | Self::Reported(ChangeReported { run, .. })
+            | Self::Answered(ProbeAnswered { run, .. })
+            | Self::RunEnded(RunEnd { run, .. })
+            | Self::RequestOpened(Requested { run, .. })
+            | Self::RequestClosed(Requested { run, .. })
+            | Self::WorkerFailed(WorkerOf { run })
+            | Self::WorkerStopped(WorkerOf { run })
+            | Self::PrOpened(Proposal { run, .. })
+            | Self::PrMerged(Proposal { run, .. })
+            | Self::PrClosed(Proposal { run, .. })
+            | Self::CiPassed(CiResult { run, .. })
+            | Self::CiFailed(CiResult { run, .. }) => Some(run),
+            Self::Created
+            | Self::Imported(_)
+            | Self::StatusChanged(_)
+            | Self::Leased(_)
+            | Self::Released(_)
+            | Self::Unknown { .. } => None,
+        }
+    }
 }
 
 impl Display for Kind {
@@ -118,6 +206,15 @@ impl Display for Kind {
             Self::Reported(_) => REPORTED,
             Self::Answered(_) => ANSWERED,
             Self::RunEnded(_) => RUN_ENDED,
+            Self::RequestOpened(_) => REQUEST_OPENED,
+            Self::RequestClosed(_) => REQUEST_CLOSED,
+            Self::WorkerFailed(_) => WORKER_FAILED,
+            Self::WorkerStopped(_) => WORKER_STOPPED,
+            Self::PrOpened(_) => PR_OPENED,
+            Self::PrMerged(_) => PR_MERGED,
+            Self::PrClosed(_) => PR_CLOSED,
+            Self::CiPassed(_) => CI_PASSED,
+            Self::CiFailed(_) => CI_FAILED,
             Self::Unknown { name, .. } => name,
         })
     }
@@ -165,6 +262,45 @@ pub struct ProbeAnswered {
 pub struct RunEnd {
     pub run: run::Id,
     pub outcome: run::Outcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Requested {
+    pub run: run::Id,
+    pub request: request::Kind,
+    pub ask: Ask,
+    #[serde(default)]
+    pub link: Option<Link>,
+}
+
+impl Requested {
+    pub(crate) fn by(run: &run::Id, need: Need) -> Self {
+        Self {
+            run: run.clone(),
+            request: need.kind,
+            ask: need.ask,
+            link: need.link,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WorkerOf {
+    pub run: run::Id,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Proposal {
+    pub run: run::Id,
+    pub pr: repository::PullRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CiResult {
+    pub run: run::Id,
+    pub pr: repository::PullRequest,
+    pub commit: repository::Commit,
+    pub link: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -219,6 +355,52 @@ impl From<Event> for Record {
             Kind::RunEnded(RunEnd { run, outcome }) => Map::from_iter([
                 ("run".to_owned(), run.to_string().into()),
                 ("outcome".to_owned(), outcome.to_string().into()),
+            ]),
+            Kind::RequestOpened(Requested {
+                run,
+                request,
+                ask,
+                link,
+            })
+            | Kind::RequestClosed(Requested {
+                run,
+                request,
+                ask,
+                link,
+            }) => {
+                let link = link.map(|link| ("link".to_owned(), link.to_string().into()));
+                let details = [
+                    ("run".to_owned(), run.to_string().into()),
+                    ("request".to_owned(), json!(request)),
+                    ("ask".to_owned(), ask.to_string().into()),
+                ];
+                details.into_iter().chain(link).collect()
+            }
+            Kind::WorkerFailed(WorkerOf { run }) | Kind::WorkerStopped(WorkerOf { run }) => {
+                Map::from_iter([("run".to_owned(), run.to_string().into())])
+            }
+            Kind::PrOpened(Proposal { run, pr })
+            | Kind::PrMerged(Proposal { run, pr })
+            | Kind::PrClosed(Proposal { run, pr }) => Map::from_iter([
+                ("run".to_owned(), run.to_string().into()),
+                ("pr".to_owned(), pr.to_string().into()),
+            ]),
+            Kind::CiPassed(CiResult {
+                run,
+                pr,
+                commit,
+                link,
+            })
+            | Kind::CiFailed(CiResult {
+                run,
+                pr,
+                commit,
+                link,
+            }) => Map::from_iter([
+                ("run".to_owned(), run.to_string().into()),
+                ("pr".to_owned(), pr.to_string().into()),
+                ("commit".to_owned(), commit.to_string().into()),
+                ("link".to_owned(), link.into()),
             ]),
             Kind::Unknown { details, .. } => details,
         };
@@ -279,6 +461,15 @@ mod tests {
             r#""kind":"reported","met":2,"outcome":"completed","run":"t-a-01","total":3"#,
             r#""kind":"answered","answer":"Yes\nBut slowly","run":"t-a-01""#,
             r#""kind":"run_ended","outcome":"failed","run":"t-a-01""#,
+            r#""kind":"request_opened","ask":"Look","link":"obelus://session/1","request":"ui_check","run":"t-a-01""#,
+            r#""kind":"request_closed","ask":"Which?","request":"question","run":"t-a-01""#,
+            r#""kind":"worker_failed","run":"t-a-01""#,
+            r#""kind":"worker_stopped","run":"t-a-01""#,
+            r#""kind":"pr_opened","pr":"https://github.com/me/site/pull/41","run":"t-a-01""#,
+            r#""kind":"pr_merged","pr":"https://github.com/me/site/pull/41","run":"t-a-01""#,
+            r#""kind":"pr_closed","pr":"https://github.com/me/site/pull/41","run":"t-a-01""#,
+            r#""kind":"ci_passed","commit":"1e36698bc421c0d3fcce19d287afb10c4cef5397","link":"https://github.com/me/site/pull/41/checks","pr":"https://github.com/me/site/pull/41","run":"t-a-01""#,
+            r#""kind":"ci_failed","commit":"1e36698bc421c0d3fcce19d287afb10c4cef5397","link":"https://github.com/me/site/runs/1","pr":"https://github.com/me/site/pull/41","run":"t-a-01""#,
         ] {
             let line = format!(r#"{{"time":"2026-12-28T10:00:00Z",{details}}}"#);
             assert!(!matches!(event(&line).kind, Kind::Unknown { .. }));
