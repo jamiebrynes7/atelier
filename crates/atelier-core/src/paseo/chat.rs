@@ -256,6 +256,26 @@ mod tests {
     }
 
     #[test]
+    fn a_request_that_the_plugin_accepts_is_read_whole() {
+        #[derive(Deserialize)]
+        struct Contract {
+            requests: Vec<Value>,
+        }
+        let contract = include_str!("../../../../plugin/contract.json");
+        let Contract { requests } = serde_json::from_str(contract).unwrap();
+        assert!(!requests.is_empty());
+        for input in requests {
+            let chat = chat(&[call("atelier_request", &input, &accepted())]);
+            let Need { kind, ask, link } = chat.open_request().unwrap().unwrap().need;
+            let mut read = json!({"kind": kind, "ask": ask});
+            if let Some(link) = link {
+                read["link"] = json!(link);
+            }
+            assert_eq!(read, input);
+        }
+    }
+
+    #[test]
     fn a_call_is_recognised_as_each_provider_shows_it() {
         let text = format!("{ACCEPTED}{TIME}");
         let content = json!({"content": [{"type": "text", "text": text}], "isError": false});

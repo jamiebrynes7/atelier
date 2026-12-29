@@ -509,6 +509,24 @@ mod tests {
         }
     }
 
+    #[derive(Deserialize)]
+    struct Contract {
+        reports: Vec<Sample>,
+    }
+
+    #[derive(Deserialize)]
+    struct Sample {
+        kind: Kind,
+        criteria: Vec<String>,
+        input: Value,
+    }
+
+    fn samples() -> Vec<Sample> {
+        let contract = include_str!("../../../../plugin/contract.json");
+        let Contract { reports } = serde_json::from_str(contract).unwrap();
+        reports
+    }
+
     fn change() -> Value {
         json!({
             "outcome": "completed",
@@ -528,12 +546,12 @@ mod tests {
     }
 
     fn check(kind: Kind, input: &Value) -> Result<Checked, Problems> {
+        check_in(&run(kind, &["c1", "c3"]), input)
+    }
+
+    fn check_in(run: &Run, input: &Value) -> Result<Checked, Problems> {
         let remote = "git@github.com:me/site.git".parse().unwrap();
-        Findings::check(
-            input.as_object().unwrap(),
-            &run(kind, &["c1", "c3"]),
-            &remote,
-        )
+        Findings::check(input.as_object().unwrap(), run, &remote)
     }
 
     fn problems(kind: Kind, input: &Value) -> Vec<String> {
@@ -547,17 +565,18 @@ mod tests {
     }
 
     #[test]
-    fn a_complete_report_is_kept_as_it_was_given() {
-        let undelivered = with(change(), "/outcome", json!("rejected"));
-        for (kind, report) in [
-            (Kind::Change, change()),
-            (Kind::Change, with(undelivered.clone(), "/pr", json!(null))),
-            (Kind::Change, undelivered),
-            (Kind::Probe, probe()),
-            (Kind::Probe, with(probe(), "/outcome", json!("failed"))),
-        ] {
-            let Checked { findings, ignored } = check(kind, &report).unwrap();
-            assert_eq!(serde_json::to_value(&findings).unwrap(), report);
+    fn a_report_that_the_plugin_accepts_is_kept_as_it_was_given() {
+        let samples = samples();
+        assert!(!samples.is_empty());
+        for Sample {
+            kind,
+            criteria,
+            input,
+        } in samples
+        {
+            let criteria: Vec<_> = criteria.iter().map(String::as_str).collect();
+            let Checked { findings, ignored } = check_in(&run(kind, &criteria), &input).unwrap();
+            assert_eq!(serde_json::to_value(&findings).unwrap(), input);
             assert!(ignored.is_empty(), "{ignored:?}");
             let reported_at = "2026-12-28T17:13:58.898Z".parse().unwrap();
             let report = Report {

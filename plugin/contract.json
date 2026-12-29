@@ -6,5 +6,72 @@
   "workers": [
     { "value": "{\"criteria\":[\"c1\",\"c3\"],\"kind\":\"change\"}", "kind": "change", "criteria": ["c1", "c3"] },
     { "value": "{\"criteria\":[\"c2\"],\"kind\":\"probe\"}", "kind": "probe", "criteria": ["c2"] }
+  ],
+  "reports": [
+    {
+      "kind": "change",
+      "criteria": ["c1", "c3"],
+      "input": {
+        "outcome": "completed",
+        "pr": "https://github.com/me/site/pull/41",
+        "summary": "Done",
+        "criteria": [
+          { "id": "c1", "met": true, "evidence": "A test" },
+          { "id": "c3", "met": false, "reason": "No time" }
+        ],
+        "decisions": ["Kept it small"],
+        "follow_ups": [{ "title": "Icons", "why_not_now": "They need a designer" }]
+      }
+    },
+    {
+      "kind": "change",
+      "criteria": ["c1"],
+      "input": {
+        "outcome": "rejected",
+        "pr": "https://github.com/me/site/pull/42",
+        "summary": "The user wants another design",
+        "criteria": [{ "id": "c1", "met": false, "reason": "The design changes" }],
+        "decisions": [],
+        "follow_ups": []
+      }
+    },
+    {
+      "kind": "change",
+      "criteria": [],
+      "input": {
+        "outcome": "failed",
+        "pr": null,
+        "summary": "The build is broken",
+        "criteria": [],
+        "decisions": [],
+        "follow_ups": []
+      }
+    },
+    {
+      "kind": "probe",
+      "criteria": ["c2"],
+      "input": {
+        "outcome": "answered",
+        "answer": "Yes",
+        "evidence": "I ran it",
+        "recommendation": "Build it"
+      }
+    },
+    {
+      "kind": "probe",
+      "criteria": [],
+      "input": {
+        "outcome": "failed",
+        "answer": "Unknown, because the service was down",
+        "evidence": "Every call timed out",
+        "recommendation": "Try again later"
+      }
+    }
+  ],
+  "requests": [
+    { "kind": "review", "ask": "Review the change", "link": "obelus://session/ob-4k2m9x" },
+    { "kind": "ui_check", "ask": "Look at the list", "link": "https://example.com/list" },
+    { "kind": "decision", "ask": "Which layout?", "link": "obelus://session/ob-7h3n2p" },
+    { "kind": "question", "ask": "Which one?" }
   ]
 }

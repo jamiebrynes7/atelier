@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import contract from "../../contract.json" with { type: "json" };
 import { report } from "./report.ts";
 import { MAX_INPUT_LENGTH } from "./checked-tool.ts";
-import { problems } from "./testing.ts";
+import { problems, untested } from "./testing.ts";
+import type { Worker } from "./worker.ts";
 
 const change = report({ kind: "change", criteria: ["c1", "c3"] });
 const probe = report({ kind: "probe", criteria: ["c1"] });
@@ -19,12 +21,21 @@ const CHANGE = {
 };
 const PROBE = { outcome: "answered", answer: "Yes", evidence: "I ran it", recommendation: "Build it" };
 
-test("a complete report is accepted", async () => {
-  assert.deepEqual(await problems(change, CHANGE), []);
-  assert.deepEqual(await problems(change, { ...CHANGE, criteria: [UNMET, MET], decisions: [], follow_ups: [] }), []);
-  assert.deepEqual(await problems(probe, PROBE), []);
-  assert.deepEqual(await problems(probe, { ...PROBE, outcome: "failed" }), []);
-  assert.deepEqual(await problems(report({ kind: "change", criteria: [] }), { ...CHANGE, criteria: [] }), []);
+test("a report that the CLI reads is accepted", async () => {
+  for (const { kind, criteria, input } of contract.reports) {
+    assert.deepEqual(await problems(report({ kind: kind as Worker["kind"], criteria }), input), []);
+  }
+});
+
+test("the CLI is tested with every field and value of a report", () => {
+  for (const [kind, tool] of [["change", change], ["probe", probe]] as const) {
+    const samples = contract.reports.filter((sample) => sample.kind === kind);
+    assert.deepEqual(untested(tool, samples.map(({ input }) => input)), []);
+  }
+});
+
+test("the criteria may come in any order", async () => {
+  assert.deepEqual(await problems(change, { ...CHANGE, criteria: [UNMET, MET] }), []);
 });
 
 test("every field is required and none may be blank", async () => {
@@ -37,6 +48,17 @@ test("every field is required and none may be blank", async () => {
       assert.deepEqual(await problems(tool, { ...complete, [field]: " " }), [`${field}: must not be blank`]);
     }
   }
+});
+
+test("every field of a criterion and a follow-up is required", async () => {
+  const missing = await problems(change, { ...CHANGE, criteria: [MET, UNMET, {}], follow_ups: [{}] });
+  assert.deepEqual(missing.map((problem) => problem.split(":")[0]), [
+    "criteria[2].id",
+    "criteria[2].met",
+    "follow_ups[0].title",
+    "follow_ups[0].why_not_now",
+    "criteria[2]",
+  ]);
 });
 
 test("only a completed change needs a pull request", async () => {
