@@ -18,7 +18,7 @@ fn a_dispatch_records_the_run_and_starts_its_worker() {
     let dispatcher = Dispatcher::ready(&sandbox);
     let commits = sandbox.commits();
 
-    let started = dispatcher.start("change", &[]);
+    let started = dispatcher.start(&[]);
 
     let base = dispatcher.site.head();
     let recorded = dispatcher.recorded("01");
@@ -74,7 +74,7 @@ fn a_dispatch_records_the_run_and_starts_its_worker() {
 fn the_start_of_a_run_is_in_the_history_and_the_same_commit() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    dispatcher.start("change", &[]);
+    dispatcher.start(&[]);
 
     let event = json!({
         "time": dispatcher.recorded("01")["dispatched_at"],
@@ -100,7 +100,7 @@ fn a_brief_holds_everything_the_worker_needs() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     sandbox.write(SITE_BRIEF, "Use the review tool `peruse`.\n");
-    let started = dispatcher.start("change", &[]);
+    let started = dispatcher.start(&[]);
 
     let brief = dispatcher.brief("01");
     for part in [
@@ -125,8 +125,9 @@ fn a_brief_holds_everything_the_worker_needs() {
         assert!(!brief.contains(absent), "{absent} is in: {brief}");
     }
 
-    dispatcher.start_in(&dispatcher.other_repository(), "probe");
-    let brief = dispatcher.brief("02");
+    let probing = dispatcher.another_of("probe");
+    probing.start(&[]);
+    let brief = probing.brief("01");
     assert!(brief.contains("`atelier_report`"), "{brief}");
     assert!(brief.contains("Don't open a pull request"), "{brief}");
 }
@@ -136,7 +137,7 @@ fn the_context_can_come_from_stdin_and_must_say_something() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let args: Vec<_> = dispatcher
-        .args("change", &[])
+        .args(&[])
         .into_iter()
         .map(|arg| if arg == "context.md" { "-" } else { arg })
         .collect();
@@ -146,10 +147,10 @@ fn the_context_can_come_from_stdin_and_must_say_something() {
     assert!(dispatcher.brief("01").contains(CONTEXT.trim()));
 
     sandbox.write("context.md", " \n");
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.fail(&[]);
     assert!(error.contains("no text"), "{error}");
     fs::remove_file(sandbox.path("context.md")).unwrap();
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.fail(&[]);
     assert!(error.contains("could not read the context"), "{error}");
 }
 
@@ -162,7 +163,7 @@ fn the_base_is_the_latest_remote_commit_and_the_checkout_stays_behind() {
     let before = dispatcher.site.state();
     assert_ne!(dispatcher.site.head(), pushed);
 
-    let started = dispatcher.start("change", &[]);
+    let started = dispatcher.start(&[]);
 
     assert_eq!(started["base_commit"], *pushed);
     let tip = dispatcher
@@ -183,28 +184,38 @@ fn a_locked_tracking_branch_does_not_stop_a_dispatch() {
         .site
         .write(".git/refs/remotes/origin/main.lock", "");
 
-    let started = dispatcher.start("change", &[]);
+    let started = dispatcher.start(&[]);
 
     assert_eq!(started["base_commit"], *pushed);
 }
 
 #[test]
-fn a_change_needs_a_ready_ticket_and_a_probe_a_draft_in_a_workstream() {
+fn a_run_is_of_the_kind_of_its_ticket_which_has_to_be_ready() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::in_workstream(&sandbox);
-    let error = dispatcher.refused("change", &[]);
-    assert!(
-        error.contains("needs a ticket that is ready") && error.contains("is draft"),
-        "{error}"
-    );
-    assert_eq!(dispatcher.start("probe", &[])["kind"], "probe");
+    for kind in ["change", "probe"] {
+        sandbox.succeed(&["ticket", "edit", &dispatcher.ticket, "--kind", kind]);
+        let error = dispatcher.refused(&[]);
+        let expected = format!("a {kind} needs a ticket that is ready");
+        assert!(
+            error.contains(&expected) && error.contains("is draft"),
+            "{error}"
+        );
+    }
+    for kind in ["change", "probe"] {
+        assert_eq!(dispatcher.another_of(kind).start(&[])["kind"], kind);
+    }
+
+    let args = [dispatcher.args(&[]), vec!["--kind", "probe"]].concat();
+    let output = sandbox.atelier_as(ALICE, &args).output().unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 
 #[test]
 fn a_dispatch_without_the_lease_is_refused() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let args = dispatcher.args("change", &[]);
+    let args = dispatcher.args(&[]);
     let error = sandbox.fail_as(BOB, &args);
     let holder = format!("leased by thread {ALICE}");
     assert!(error.contains(&holder), "{error}");
@@ -212,7 +223,7 @@ fn a_dispatch_without_the_lease_is_refused() {
     assert!(error.contains("PASEO_AGENT_ID is not set"), "{error}");
 
     sandbox.succeed_as(ALICE, &["ticket", "release", &dispatcher.ticket]);
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(error.contains("claim it first"), "{error}");
 }
 
@@ -220,16 +231,14 @@ fn a_dispatch_without_the_lease_is_refused() {
 fn a_host_at_its_cap_refuses_and_names_the_runs_with_slots() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let kinds = ["change", "probe", "change"];
-    assert_eq!(kinds.len(), DEFAULT_CAP);
-    let agents = kinds.map(|kind| {
-        let started = dispatcher.start_in(&dispatcher.other_repository(), kind);
+    let agents = [(); DEFAULT_CAP].map(|()| {
+        let started = dispatcher.start_in(&dispatcher.other_repository());
         started["worker"]["agent"].as_str().unwrap().to_owned()
     });
 
     let another = dispatcher.another();
     let commits = sandbox.commits();
-    let error = another.fail("probe", &[]);
+    let error = another.fail(&[]);
     for (number, agent) in ["01", "02", "03"].iter().zip(&agents) {
         let occupant = format!("{} (agent {agent})", dispatcher.run_id(number));
         assert!(error.contains(&occupant), "{error}");
@@ -237,8 +246,8 @@ fn a_host_at_its_cap_refuses_and_names_the_runs_with_slots() {
     assert_eq!(sandbox.commits(), commits);
 
     dispatcher.cap_workers_at(DEFAULT_CAP + 1);
-    dispatcher.start("probe", &[]);
-    let error = dispatcher.another().fail("probe", &[]);
+    dispatcher.start(&[]);
+    let error = dispatcher.another().fail(&[]);
     assert!(error.contains("at its cap of 4"), "{error}");
 }
 
@@ -247,7 +256,7 @@ fn a_host_with_a_cap_of_zero_takes_no_workers() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(0);
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(error.contains("it takes no workers"), "{error}");
 }
 
@@ -258,18 +267,18 @@ fn a_slot_is_free_only_once_its_worker_is_known_to_be_gone() {
     dispatcher.cap_workers_at(1);
     let next = dispatcher.another();
     let is_full = || {
-        let error = next.fail("probe", &[]);
+        let error = next.fail(&[]);
         assert!(error.contains("at its cap of 1"), "{error}");
         error
     };
     for gone in [Agent::Archived, Agent::Deleted] {
-        let started = dispatcher.another().start("probe", &[]);
+        let started = dispatcher.another().start(&[]);
         let agent = started["worker"]["agent"].as_str().unwrap();
         sandbox.paseo.set(agent, Agent::Closed);
         is_full();
         sandbox.paseo.set(agent, gone);
     }
-    dispatcher.start("probe", &[]);
+    dispatcher.start(&[]);
 
     let run = format!("{}/runs/01", dispatcher.folder);
     let content = sandbox.read(&format!("{run}/run.json"));
@@ -278,7 +287,7 @@ fn a_slot_is_free_only_once_its_worker_is_known_to_be_gone() {
     assert!(error.contains("01 (unreadable"), "{error}");
     sandbox.write(&format!("{run}/run.json"), &content);
     sandbox.write(&format!("{run}/report.json"), "{}");
-    next.start("probe", &[]);
+    next.start(&[]);
 }
 
 #[test]
@@ -286,13 +295,13 @@ fn a_worker_of_a_closed_ticket_still_holds_its_slot() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(1);
-    dispatcher.start("change", &[]);
+    dispatcher.start(&[]);
     sandbox.succeed_as(ALICE, &["ticket", "scrap", &dispatcher.ticket]);
 
     let other = sandbox.add("Next").id;
     sandbox.succeed(&["ticket", "ready", &other]);
     sandbox.succeed_as(ALICE, &["ticket", "claim", &other]);
-    let args = ["run", "start", &other, "--kind", "change", "--repo", "site"];
+    let args = ["run", "start", &other, "--repo", "site"];
     let args = [&args[..], &["--context", "context.md"]].concat();
     let error = sandbox.fail_as(ALICE, &args);
     assert!(error.contains(&dispatcher.run_id("01")), "{error}");
@@ -306,7 +315,7 @@ fn dispatches_at_the_same_time_do_not_exceed_the_cap() {
     let dispatchers: Vec<_> = (0..AT_ONCE).map(|_| dispatcher.another()).collect();
     let starts: Vec<_> = dispatchers
         .iter()
-        .map(|dispatcher| dispatcher.spawn("probe"))
+        .map(|dispatcher| dispatcher.spawn())
         .collect();
     let (started, refused): (Vec<_>, Vec<_>) = starts
         .into_iter()
@@ -336,19 +345,19 @@ fn a_model_can_be_chosen_from_those_the_provider_has() {
     let worker = "\n[worker]\nmodel = \"large\"\npermission_mode = \"auto\"\n";
     sandbox.write(SITE, &(sandbox.read(SITE) + worker));
     sandbox.succeed(&["commit", SITE]);
-    let error = dispatcher.refused("change", &["--model", "tiny"]);
+    let error = dispatcher.refused(&["--model", "tiny"]);
     assert!(
         error.contains("no model tiny") && error.contains("large, small"),
         "{error}"
     );
 
     let asked = |option| sandbox.paseo.option_of("run", option).unwrap();
-    Worker::start(&dispatcher, "change").abandon();
+    Worker::start(&dispatcher).abandon();
     assert_eq!(
         (asked("--model"), asked("--mode")),
         ("large".into(), "auto".into())
     );
-    dispatcher.start("change", &["--model", "small", "--permission-mode", "plan"]);
+    dispatcher.start(&["--model", "small", "--permission-mode", "plan"]);
     assert_eq!(
         (asked("--model"), asked("--mode")),
         ("small".into(), "plan".into())
@@ -359,7 +368,7 @@ fn a_model_can_be_chosen_from_those_the_provider_has() {
 fn a_looser_permission_mode_than_the_configured_one_is_refused() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let error = dispatcher.refused("change", &["--permission-mode", "bypassPermissions"]);
+    let error = dispatcher.refused(&["--permission-mode", "bypassPermissions"]);
     assert!(error.contains("as strict as auto"), "{error}");
 
     for (provider, mode, requested) in [
@@ -368,10 +377,10 @@ fn a_looser_permission_mode_than_the_configured_one_is_refused() {
     ] {
         let settings = format!("[worker]\nprovider = \"{provider}\"\n{mode}");
         sandbox.write(STUDIO, &settings);
-        let error = dispatcher.refused("change", &["--permission-mode", requested]);
+        let error = dispatcher.refused(&["--permission-mode", requested]);
         assert!(error.contains("not known to be as strict"), "{error}");
     }
-    dispatcher.start("change", &["--permission-mode", "auto-review"]);
+    dispatcher.start(&["--permission-mode", "auto-review"]);
 }
 
 #[test]
@@ -382,7 +391,7 @@ fn a_dispatch_needs_the_checkout_at_its_place() {
     let place = place.to_str().unwrap();
 
     sandbox.write(HOST, "");
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(
         error.contains(HOST) && error.contains("`checkout_root`"),
         "{error}"
@@ -393,14 +402,14 @@ fn a_dispatch_needs_the_checkout_at_its_place() {
     dispatcher
         .site
         .git(&["remote", "set-url", "origin", &other]);
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(
         error.contains(place) && error.contains("another project"),
         "{error}"
     );
 
     dispatcher.site.move_to(&sandbox.place("elsewhere"));
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(
         error.contains(place) && error.contains("does not exist"),
         "{error}"
@@ -412,13 +421,13 @@ fn a_provider_must_be_set_and_known() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     sandbox.write(STUDIO, "");
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(
         error.contains("no provider is set") && error.contains("atelier.toml"),
         "{error}"
     );
     sandbox.write(STUDIO, "[worker]\nprovider = \"other\"\n");
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(error.contains("Unknown provider: other"), "{error}");
 }
 
@@ -426,6 +435,7 @@ fn a_provider_must_be_set_and_known() {
 fn a_dispatch_is_refused_while_the_plugin_is_not_running() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
+    let probing = dispatcher.another_of("probe");
     let listed = |enabled, status, error| {
         let plugin = json!({"id": "atelier", "enabled": enabled, "status": status, "error": error});
         json!([plugin])
@@ -441,8 +451,8 @@ fn a_dispatch_is_refused_while_the_plugin_is_not_running() {
         (listed(true, "failed", json!(null)), "not loaded"),
     ] {
         sandbox.paseo.list_plugins(&plugins);
-        for kind in ["change", "probe"] {
-            let error = dispatcher.refused(kind, &[]);
+        for dispatcher in [&dispatcher, &probing] {
+            let error = dispatcher.refused(&[]);
             assert!(
                 error.contains("plugin, which is not running") && error.contains(explanation),
                 "{explanation}: {error}"
@@ -451,7 +461,7 @@ fn a_dispatch_is_refused_while_the_plugin_is_not_running() {
         dispatcher.assert_nothing_left();
     }
     sandbox.paseo.fail_with(Fault::Refusing("plugin ls"));
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(
         error.contains("The fake refuses: plugin-ls") && !error.contains("not running"),
         "{error}"
@@ -471,7 +481,7 @@ fn a_failed_step_is_undone_and_recorded() {
         let dispatcher = Dispatcher::ready(&sandbox);
         sandbox.paseo.fail_with(fault);
 
-        let error = dispatcher.fail("change", &[]);
+        let error = dispatcher.fail(&[]);
 
         assert!(error.contains("could not"), "{fault:?}: {error}");
         assert!(!error.contains("left behind"), "{fault:?}: {error}");
@@ -504,7 +514,7 @@ fn a_worker_that_cannot_be_recorded_is_removed() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     sandbox.paseo.pause("run");
-    let start = dispatcher.spawn("change");
+    let start = dispatcher.spawn();
     wait_until(|| sandbox.paseo.was_asked_to("run"));
     sandbox.refuse_commits();
     sandbox.paseo.resume("run");
@@ -527,7 +537,7 @@ fn what_could_not_be_removed_is_named() {
     sandbox
         .paseo
         .fail_with(Fault::Refusing("workspace archive"));
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.fail(&[]);
     let branch = dispatcher.branch("01");
     assert!(
         error.contains("left behind: the workspace wks_") && error.contains(&branch),
@@ -546,7 +556,7 @@ fn a_directory_that_paseo_kept_is_named() {
     let dispatcher = Dispatcher::ready(&sandbox);
     sandbox.paseo.fail_with(Fault::Refusing("run"));
     sandbox.paseo.fail_with(Fault::KeepingDirectories);
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.fail(&[]);
     assert!(error.contains("left behind: the directory"), "{error}");
     let left = &dispatcher.recorded("01")["end"]["failed_dispatch"]["left_behind"];
     assert_eq!(left[0]["what"], "directory");
@@ -559,7 +569,7 @@ fn a_branch_from_before_is_refused_and_kept() {
     let dispatcher = Dispatcher::ready(&sandbox);
     let branch = dispatcher.branch("01");
     dispatcher.site.git(&["branch", &branch]);
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(error.contains(&branch), "{error}");
     assert!(dispatcher.branches().contains(&branch));
 
@@ -568,7 +578,7 @@ fn a_branch_from_before_is_refused_and_kept() {
     dispatcher
         .site
         .git(&["update-ref", "-d", &format!("refs/remotes/origin/{branch}")]);
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(error.contains(&branch), "{error}");
 }
 
@@ -576,12 +586,12 @@ fn a_branch_from_before_is_refused_and_kept() {
 fn a_second_dispatch_is_a_new_run_told_what_went_wrong() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    Worker::start(&dispatcher, "change").abandon();
+    Worker::start(&dispatcher).abandon();
     let first = dispatcher.brief("01");
     sandbox.succeed(&["ticket", "edit", &dispatcher.ticket, "--title", "Hide PRs"]);
 
     let wrong = "- It listed drafts.\n- Leave them out.";
-    let started = dispatcher.start("change", &["--previous", wrong]);
+    let started = dispatcher.start(&["--previous", wrong]);
 
     assert_eq!(started["id"], dispatcher.run_id("02"));
     let branch = format!("{}-hide-prs", dispatcher.run_id("02"));
@@ -604,7 +614,7 @@ fn a_dispatch_blocks_no_other_writer_and_is_incomplete_when_killed() {
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(1);
     sandbox.paseo.pause("workspace create");
-    let mut start = dispatcher.spawn("change");
+    let mut start = dispatcher.spawn();
     wait_until(|| sandbox.paseo.was_asked_to("workspace create"));
 
     sandbox.succeed(&["ticket", "add", "Meanwhile"]);
@@ -618,7 +628,7 @@ fn a_dispatch_blocks_no_other_writer_and_is_incomplete_when_killed() {
         (&recorded["worker"], &recorded["end"]),
         (&json!(null), &json!(null))
     );
-    let error = dispatcher.another().fail("change", &[]);
+    let error = dispatcher.another().fail(&[]);
     assert!(
         error.contains("01 (its dispatch has not finished)"),
         "{error}"
@@ -629,7 +639,7 @@ fn a_dispatch_blocks_no_other_writer_and_is_incomplete_when_killed() {
 fn the_files_of_a_run_are_not_edited_by_hand() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    dispatcher.start("change", &[]);
+    dispatcher.start(&[]);
     for file in ["run.json", "brief.md"] {
         let path = format!("{}/runs/01/{file}", dispatcher.folder);
         sandbox.write(&path, &(sandbox.read(&path) + " "));

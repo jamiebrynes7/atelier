@@ -9,7 +9,7 @@ use crate::support::stderr_of_refused;
 use crate::worker::{PR, Worker, change, time};
 
 fn delivered<'a>(dispatcher: &'a Dispatcher<'a>) -> Worker<'a> {
-    let worker = Worker::start(dispatcher, "change");
+    let worker = Worker::start(dispatcher);
     worker.reports(1, &change("completed"));
     worker.collect();
     let sandbox = dispatcher.sandbox;
@@ -107,7 +107,7 @@ fn a_rejected_run_makes_its_ticket_a_draft_by_hand_or_by_report() {
 fn a_report_that_rejects_leaves_a_closed_ticket_closed() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     sandbox.succeed_as(ALICE, &["ticket", "scrap", &dispatcher.ticket]);
     worker.reports(1, &change("rejected"));
     assert_eq!(worker.collect()["end"]["at"], time(1));
@@ -118,7 +118,7 @@ fn a_report_that_rejects_leaves_a_closed_ticket_closed() {
 fn a_run_is_ended_only_by_its_thread_and_between_turns() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     let error = refused(&worker, ALICE);
     assert!(
         error.contains("has not ended") && error.contains(&worker.agent),
@@ -165,7 +165,7 @@ fn an_older_run_of_a_line_is_not_ended_or_continued_while_a_later_one_is_open() 
 fn a_report_that_is_not_saved_is_collected_before_the_run_is_ended() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     worker.reports(1, &change("rejected"));
     sandbox.paseo.end_turn(&worker.agent);
     let error = refused(&worker, ALICE);

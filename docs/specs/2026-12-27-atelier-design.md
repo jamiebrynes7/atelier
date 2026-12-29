@@ -20,6 +20,18 @@ Status: approved
 > - Workspaces are archived when the ticket closes, and not when a run ends. An earlier worker is archived
 >   alone, once the next one in its workspace has started.
 
+> **Changed on 2026-12-29, with tickets for probes:**
+>
+> - A ticket has a `kind`, `change` or `probe`, and its runs are of that kind. Without the field it is a
+>   change. "One kind" under Tickets is about bug, feature and chore, which are still labels.
+> - A probe no longer runs on the ticket that needs its answer, but on one of its own that blocks it. That
+>   ticket has to be `ready`, so nothing runs on a `draft`. It has no review level.
+> - A probe's ticket ends with a short `outcome.md` beside `ticket.md`: the answer, what the user decided
+>   because of it, what is still uncertain, and the branch if one was pushed. Accepting the ticket saves
+>   it and closes the ticket as `done`, without passing through `accepted`.
+> - A brief also holds the outcome of each `done` probe that directly blocks the ticket.
+> - Tickets from before this can have runs of both kinds. They count as changes.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

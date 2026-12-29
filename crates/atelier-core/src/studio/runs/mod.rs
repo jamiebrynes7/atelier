@@ -196,6 +196,7 @@ impl Studio {
         if let brief::Start::Continuing(handover) = &start {
             run.continues = Some(handover.continuation.clone());
         }
+        let probes = self.answered_blockers(&ticket)?;
         let repository = &prepared.repository;
         let values = Values {
             id: &id,
@@ -209,6 +210,7 @@ impl Studio {
             values: &values,
             context,
             start,
+            probes: &probes,
             about_repository: about.parse().ok().as_ref(),
             instructions: &prepared.templates.fill(&values)?,
         }
@@ -342,14 +344,13 @@ impl Studio {
 }
 
 fn new_run(
-    kind: run::Kind,
     repository: &Repository,
     ticket: &Ticket,
     branch: Branch,
     base_commit: Commit,
 ) -> Result<Run, StudioError> {
     Ok(Run {
-        kind,
+        kind: ticket.fields.kind,
         repository: repository.name.clone(),
         host: host::Name::Local,
         branch,

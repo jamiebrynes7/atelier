@@ -85,6 +85,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::domain::run::Kind;
     use crate::domain::ticket::{CreateArgs, Home, Priority, Ticket};
 
     fn ticket(title: &str, label: &str, body: &str) -> Ticket {
@@ -93,6 +94,7 @@ mod tests {
             "2026-12-28T10:00:00Z".parse().unwrap(),
             CreateArgs {
                 title: title.parse().unwrap(),
+                kind: Kind::Change,
                 priority: Priority::Normal,
                 labels: BTreeSet::from([label.parse().unwrap()]),
                 repositories: BTreeSet::from(["1.0".parse().unwrap()]),

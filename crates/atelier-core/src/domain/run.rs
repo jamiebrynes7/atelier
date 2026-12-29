@@ -156,19 +156,21 @@ impl Display for Number {
 #[error("a run is numbered from `01`")]
 pub struct InvalidNumber;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
+    #[default]
     Change,
     Probe,
 }
 
 impl Kind {
-    pub fn accepts(self) -> &'static [ticket::Status] {
-        match self {
-            Self::Change => &[ticket::Status::Ready],
-            Self::Probe => &[ticket::Status::Draft, ticket::Status::Ready],
-        }
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes fields by reference"
+    )]
+    pub(crate) fn is_change(&self) -> bool {
+        *self == Self::Change
     }
 }
 
@@ -194,7 +196,7 @@ impl Display for Kind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("a run is a `change` or a `probe`")]
+#[error("a ticket is a `change` or a `probe`")]
 pub struct InvalidKind;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

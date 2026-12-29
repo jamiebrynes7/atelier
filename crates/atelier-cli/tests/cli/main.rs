@@ -9,6 +9,7 @@ mod import;
 mod instructions;
 mod lease;
 mod merge;
+mod outcome;
 mod paseo;
 mod report;
 mod repository;

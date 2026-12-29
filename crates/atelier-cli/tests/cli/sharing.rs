@@ -14,10 +14,10 @@ fn head(worker: &Worker) -> [String; 2] {
     ]
 }
 
-fn refused(dispatcher: &Dispatcher, kind: &str) -> String {
+fn refused(dispatcher: &Dispatcher) -> String {
     let sandbox = dispatcher.sandbox;
     let before = (sandbox.commits(), dispatcher.branches());
-    let error = dispatcher.fail(kind, &[]);
+    let error = dispatcher.fail(&[]);
     assert_eq!((sandbox.commits(), dispatcher.branches()), before);
     error
 }
@@ -26,12 +26,12 @@ fn refused(dispatcher: &Dispatcher, kind: &str) -> String {
 fn a_later_run_works_in_the_same_workspace_on_a_branch_of_its_own() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     let commit = first.commit();
     first.abandon();
     let pushed = dispatcher.site.push_from_elsewhere();
 
-    let second = Worker::start(&dispatcher, "probe");
+    let second = Worker::start(&dispatcher);
 
     assert_eq!(second.workspace(), first.workspace());
     assert_eq!(sandbox.paseo.workspaces(), 1);
@@ -56,21 +56,23 @@ fn a_later_run_works_in_the_same_workspace_on_a_branch_of_its_own() {
 fn a_run_is_refused_while_an_earlier_one_in_the_repository_is_open() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
-    let error = refused(&dispatcher, "probe");
+    let worker = Worker::start(&dispatcher);
+    let error = refused(&dispatcher);
     assert!(error.contains(&worker.id()), "{error}");
     assert!(error.contains("continue it, or end it"), "{error}");
 
     worker.reports(1, &change("completed"));
     worker.collect();
     sandbox.paseo.end_turn(&worker.agent);
-    assert!(refused(&dispatcher, "change").contains(&worker.id()));
+    assert!(refused(&dispatcher).contains(&worker.id()));
 
-    let elsewhere = Worker::start_elsewhere(&dispatcher, "change");
+    let elsewhere = Worker::start_elsewhere(&dispatcher);
     assert_ne!(elsewhere.workspace(), worker.workspace());
     dispatcher.end("01", "abandoned");
-    let probing = Worker::start(&dispatcher, "probe");
-    let error = refused(&dispatcher, "change");
+
+    let neighbour = dispatcher.another_of("probe");
+    let probing = Worker::start(&neighbour);
+    let error = refused(&neighbour);
     assert!(error.contains(&probing.id()), "{error}");
     assert!(error.contains("collect its report"), "{error}");
 }
@@ -79,7 +81,7 @@ fn a_run_is_refused_while_an_earlier_one_in_the_repository_is_open() {
 fn of_two_starts_at_the_same_time_one_is_refused() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let starts = [(); 2].map(|()| dispatcher.spawn("probe"));
+    let starts = [(); 2].map(|()| dispatcher.spawn());
     let outputs = starts.map(|start| start.wait_with_output().unwrap());
     let (started, refused): (Vec<_>, Vec<_>) = outputs
         .into_iter()
@@ -96,13 +98,13 @@ fn of_two_starts_at_the_same_time_one_is_refused() {
 fn uncommitted_changes_are_named_and_never_touched() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     let worktree = first.worktree();
     let note = format!("{worktree}/note.md");
     fs::write(&note, "unsaved\n").unwrap();
 
-    let error = refused(&dispatcher, "change");
+    let error = refused(&dispatcher);
 
     assert!(
         error.contains(worktree.trim_start_matches("/private")) && error.contains("uncommitted"),
@@ -111,35 +113,35 @@ fn uncommitted_changes_are_named_and_never_touched() {
     assert_eq!(fs::read_to_string(&note).unwrap(), "unsaved\n");
     assert_eq!(first.git(&["stash", "list"]), "");
     fs::remove_file(note).unwrap();
-    dispatcher.start("change", &[]);
+    dispatcher.start(&[]);
 }
 
 #[test]
 fn a_worktree_on_no_branch_is_refused_because_its_commits_would_be_lost() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "probe");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     first.git(&["switch", "--quiet", "--detach"]);
-    let error = refused(&dispatcher, "change");
+    let error = refused(&dispatcher);
     assert!(error.contains("is on no branch"), "{error}");
 }
 
 #[test]
 fn a_run_is_refused_while_an_earlier_worker_is_still_at_work() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "probe");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let first = Worker::start(&dispatcher);
     first.reports(1, &probe("answered"));
     first.collect();
-    let error = refused(&dispatcher, "change");
+    let error = refused(&dispatcher);
     assert!(
         error.contains(&first.id()) && error.contains("has not ended"),
         "{error}"
     );
     sandbox.paseo.fail_with(Fault::Refusing("inspect"));
     sandbox.paseo.end_turn(&first.agent);
-    let error = refused(&dispatcher, "change");
+    let error = refused(&dispatcher);
     assert!(error.contains("The fake refuses"), "{error}");
 }
 
@@ -147,10 +149,10 @@ fn a_run_is_refused_while_an_earlier_worker_is_still_at_work() {
 fn a_workspace_that_is_gone_is_replaced_by_a_new_one() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "probe");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     sandbox.paseo.lose_workspace(&first.workspace());
-    let second = Worker::start(&dispatcher, "probe");
+    let second = Worker::start(&dispatcher);
     assert_ne!(second.workspace(), first.workspace());
     assert!(dispatcher.brief("02").contains("made for this run"));
 
@@ -159,7 +161,7 @@ fn a_workspace_that_is_gone_is_replaced_by_a_new_one() {
     let line = gone.lines().find(|line| line.contains(&second.branch()));
     let path = line.unwrap().split_whitespace().next().unwrap();
     fs::remove_dir_all(path).unwrap();
-    let third = Worker::start(&dispatcher, "probe");
+    let third = Worker::start(&dispatcher);
     assert_ne!(third.workspace(), second.workspace());
 }
 
@@ -167,10 +169,10 @@ fn a_workspace_that_is_gone_is_replaced_by_a_new_one() {
 fn of_several_workspaces_the_newest_that_is_still_there_is_used() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "probe");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     let neighbour = dispatcher.another();
-    let other = Worker::start(&neighbour, "probe");
+    let other = Worker::start(&neighbour);
     other.abandon();
     let mut second = dispatcher.recorded("01");
     second["worker"]["workspace"] = json!(other.workspace());
@@ -179,14 +181,11 @@ fn of_several_workspaces_the_newest_that_is_still_there_is_used() {
     sandbox.git(&["add", &record]);
     sandbox.git(&["commit", "--quiet", "-m", "as it used to be"]);
 
-    let third = Worker::start(&dispatcher, "probe");
+    let third = Worker::start(&dispatcher);
     assert_eq!(third.workspace(), other.workspace());
     third.abandon();
     sandbox.paseo.lose_workspace(&other.workspace());
-    assert_eq!(
-        Worker::start(&dispatcher, "probe").workspace(),
-        first.workspace()
-    );
+    assert_eq!(Worker::start(&dispatcher).workspace(), first.workspace());
 }
 
 #[test]
@@ -197,14 +196,14 @@ fn a_start_that_fails_leaves_the_worktree_as_it_was() {
     ] {
         let sandbox = sandbox();
         let dispatcher = Dispatcher::ready(&sandbox);
-        let first = Worker::start(&dispatcher, "change");
+        let first = Worker::start(&dispatcher);
         first.commit();
         first.abandon();
         let before = (head(&first), dispatcher.branches());
         dispatcher.site.push_from_elsewhere();
         sandbox.paseo.fail_with(fault);
 
-        let error = dispatcher.fail("change", &[]);
+        let error = dispatcher.fail(&[]);
 
         assert!(error.contains("could not start the worker"), "{error}");
         assert_eq!((head(&first), dispatcher.branches()), before);
@@ -224,7 +223,7 @@ fn a_start_that_fails_leaves_the_worktree_as_it_was() {
         for agent in sandbox.paseo.agents_in_workspaces() {
             sandbox.paseo.end_turn(&agent);
         }
-        let third = Worker::start(&dispatcher, "change");
+        let third = Worker::start(&dispatcher);
         assert_eq!(third.workspace(), first.workspace());
     }
 }
@@ -233,7 +232,7 @@ fn a_start_that_fails_leaves_the_worktree_as_it_was() {
 fn a_worktree_that_cannot_be_switched_stays_where_it_is() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     let before = head(&first);
     let lock = first.git(&[
@@ -244,7 +243,7 @@ fn a_worktree_that_cannot_be_switched_stays_where_it_is() {
     ]);
     fs::write(lock.trim(), "").unwrap();
 
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.fail(&[]);
 
     assert!(error.contains("could not switch the worktree"), "{error}");
     fs::remove_file(lock.trim()).unwrap();
@@ -258,12 +257,12 @@ fn a_worktree_that_cannot_be_switched_stays_where_it_is() {
 fn a_start_that_was_ended_does_not_switch_the_worktree_of_a_newer_run() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    Worker::start(&dispatcher, "change").abandon();
+    Worker::start(&dispatcher).abandon();
     sandbox.paseo.hold_next("run");
-    let late = dispatcher.spawn("change");
+    let late = dispatcher.spawn();
     wait_until(|| sandbox.paseo.is_holding("run"));
     dispatcher.end("02", "abandoned");
-    let third = Worker::start(&dispatcher, "change");
+    let third = Worker::start(&dispatcher);
     let before = head(&third);
     sandbox.paseo.let_go("run");
 
@@ -280,7 +279,7 @@ fn a_start_that_was_ended_does_not_switch_the_worktree_of_a_newer_run() {
 fn a_file_that_git_ignores_is_not_overwritten() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     let local = format!("{}/local.txt", first.worktree());
     fs::write(&local, "theirs\n").unwrap();
     first.git(&["add", "local.txt"]);
@@ -293,7 +292,7 @@ fn a_file_that_git_ignores_is_not_overwritten() {
     first.abandon();
     fs::write(&local, "mine\n").unwrap();
 
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.fail(&[]);
 
     assert!(error.contains("could not switch the worktree"), "{error}");
     assert_eq!(fs::read_to_string(&local).unwrap(), "mine\n");
@@ -304,11 +303,11 @@ fn a_file_that_git_ignores_is_not_overwritten() {
 fn a_worker_that_cannot_be_recorded_is_stopped_and_its_branch_is_removed() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     let before = (head(&first), dispatcher.branches());
     sandbox.paseo.pause("run");
-    let start = dispatcher.spawn("change");
+    let start = dispatcher.spawn();
     wait_until(|| dispatcher.branches().contains(&dispatcher.branch("02")));
     sandbox.refuse_commits();
     sandbox.paseo.resume("run");
@@ -329,10 +328,10 @@ fn a_worker_that_cannot_be_recorded_is_stopped_and_its_branch_is_removed() {
 fn an_earlier_worker_that_cannot_be_archived_is_named_and_the_run_goes_on() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "probe");
+    let first = Worker::start(&dispatcher);
     first.abandon();
     sandbox.paseo.fail_with(Fault::Refusing("archive"));
-    let started: Value = dispatcher.start("probe", &[]);
+    let started: Value = dispatcher.start(&[]);
     let kept = &started["kept_agents"];
     assert_eq!(kept[0]["run"], first.id());
     assert_eq!(kept[0]["agent"], *first.agent);
@@ -340,7 +339,7 @@ fn an_earlier_worker_that_cannot_be_archived_is_named_and_the_run_goes_on() {
     assert_eq!(dispatcher.recorded("02").get("end"), None);
 
     Worker::of(&dispatcher, &started).abandon();
-    let args = dispatcher.args("probe", &[]);
+    let args = dispatcher.args(&[]);
     let text = stdout_of(sandbox.atelier_as(ALICE, &args).output().unwrap());
     let named = format!(
         "could not archive the agent {} of {}",

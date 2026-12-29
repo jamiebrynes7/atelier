@@ -10,7 +10,7 @@ use crate::domain::history::{self, Event, Kind};
 use crate::domain::repository::Name;
 use crate::domain::ticket::{self, Home, Label, Ticket};
 use crate::domain::workstream::{self, Workstream};
-use crate::domain::{id, text};
+use crate::domain::{id, run, text};
 use crate::storage;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
@@ -397,6 +397,7 @@ impl Plan {
                 labels,
                 repositories: BTreeSet::from([repository.clone()]),
                 review: None,
+                kind: run::Kind::Change,
                 blockers,
                 lease: None,
                 criteria,

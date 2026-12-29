@@ -37,8 +37,8 @@ fn kept_reason(worker: &Worker, workspace: &str) -> String {
     reason(&cleaning["kept"], worker, workspace)
 }
 
-fn ended<'a>(dispatcher: &'a Dispatcher<'a>, kind: &str, report: &Value) -> Worker<'a> {
-    let worker = Worker::start(dispatcher, kind);
+fn ended<'a>(dispatcher: &'a Dispatcher<'a>, report: &Value) -> Worker<'a> {
+    let worker = Worker::start(dispatcher);
     worker.reports(1, report);
     dispatcher.sandbox.paseo.end_turn(&worker.agent);
     assert_eq!(worker.collect().get("kept"), None);
@@ -56,8 +56,8 @@ fn a_workspace_stays_when_its_run_ends_and_goes_when_the_ticket_closes() {
         ("change", change("failed")),
         ("change", change("completed")),
     ] {
-        let dispatcher = first.another();
-        let worker = ended(&dispatcher, kind, &report);
+        let dispatcher = first.another_of(kind);
+        let worker = ended(&dispatcher, &report);
         assert_eq!(clean(&sandbox), nothing);
         assert!(!sandbox.paseo.is_archived(&worker.agent));
 
@@ -72,13 +72,14 @@ fn a_workspace_stays_when_its_run_ends_and_goes_when_the_ticket_closes() {
 #[test]
 fn a_ticket_that_is_done_without_a_pr_names_the_workspace_it_kept() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = Worker::start(&dispatcher);
     worker.reports(1, &probe("answered"));
     worker.collect();
     let workspace = worker.workspace();
 
     let accept = ["ticket", "accept", &dispatcher.ticket, "--json"];
+    let accept = [&accept[..], &["--outcome", "context.md"]].concat();
     let accepted: Value = serde_json::from_str(&sandbox.succeed_as(ALICE, &accept)).unwrap();
 
     assert_eq!(accepted["status"], "done");
@@ -97,8 +98,8 @@ fn a_ticket_that_is_done_without_a_pr_names_the_workspace_it_kept() {
 #[test]
 fn the_text_of_a_scrap_names_what_was_kept() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = Worker::start(&dispatcher);
     let text = sandbox.succeed_as(ALICE, &["ticket", "scrap", &dispatcher.ticket]);
     let kept = format!(
         "kept the workspace {} of {}",
@@ -112,7 +113,7 @@ fn the_text_of_a_scrap_names_what_was_kept() {
 fn a_change_that_is_not_on_github_is_kept_until_it_is() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = ended(&dispatcher, "change", &change("failed"));
+    let worker = ended(&dispatcher, &change("failed"));
     let workspace = worker.workspace();
     let first = worker.commit();
     let kept = reason(&scrap(&dispatcher), &worker, &workspace);
@@ -139,8 +140,8 @@ fn a_change_that_is_not_on_github_is_kept_until_it_is() {
 #[test]
 fn a_probe_leaves_its_commits_on_the_local_branch() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = ended(&dispatcher, "probe", &probe("answered"));
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = ended(&dispatcher, &probe("answered"));
     let commit = worker.commit();
     let note = format!("{}/note.md", worker.worktree());
     fs::write(&note, "unsaved\n").unwrap();
@@ -158,7 +159,7 @@ fn a_probe_leaves_its_commits_on_the_local_branch() {
 fn a_workspace_whose_directory_is_gone_is_kept_because_its_work_cannot_be_checked() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = ended(&dispatcher, "change", &change("failed"));
+    let worker = ended(&dispatcher, &change("failed"));
     fs::remove_dir_all(worker.worktree()).unwrap();
     let kept = reason(&scrap(&dispatcher), &worker, &worker.workspace());
     assert!(kept.contains("does not exist"), "{kept}");
@@ -168,7 +169,7 @@ fn a_workspace_whose_directory_is_gone_is_kept_because_its_work_cannot_be_checke
 fn a_commit_counts_as_pushed_if_a_branch_that_was_never_fetched_contains_it() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = ended(&dispatcher, "change", &change("failed"));
+    let worker = ended(&dispatcher, &change("failed"));
     worker.commit();
     worker.git(&["push", "--quiet", "origin", "HEAD:side"]);
     let elsewhere = tempfile::tempdir().unwrap();
@@ -196,8 +197,8 @@ fn trouble_with_paseo_keeps_the_workspace_but_never_the_ticket_open() {
         (Fault::Refusing("workspace archive"), "The fake refuses"),
         (Fault::Refusing("workspace ls"), "The fake refuses"),
     ] {
-        let dispatcher = first.another();
-        ended(&dispatcher, "probe", &probe("answered"));
+        let dispatcher = first.another_of("probe");
+        ended(&dispatcher, &probe("answered"));
         sandbox.paseo.fail_with(fault);
         let kept = scrap(&dispatcher)[0]["reason"].to_string();
         assert!(kept.contains(expected), "{kept}");
@@ -209,8 +210,8 @@ fn trouble_with_paseo_keeps_the_workspace_but_never_the_ticket_open() {
 #[test]
 fn a_workspace_without_its_agent_is_archived_and_an_unreadable_run_is_named() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let [gone, damaged] = ["probe", "probe"].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let [gone, damaged] = [(); 2].map(|()| Worker::start_elsewhere(&dispatcher));
     scrap(&dispatcher);
     sandbox.paseo.set(&gone.agent, Agent::Deleted);
     let record = format!("archive/{}", damaged.path("run.json"));
@@ -225,12 +226,12 @@ fn a_workspace_without_its_agent_is_archived_and_an_unreadable_run_is_named() {
 #[test]
 fn a_shared_workspace_is_archived_once_and_not_while_any_worker_in_it_is_busy() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let first = Worker::start(&dispatcher);
     first.abandon();
-    let second = ended(&dispatcher, "probe", &probe("answered"));
+    let second = ended(&dispatcher, &probe("answered"));
     let workspace = second.workspace();
-    let elsewhere = Worker::start_elsewhere(&dispatcher, "probe");
+    let elsewhere = Worker::start_elsewhere(&dispatcher);
     sandbox.paseo.end_turn(&elsewhere.agent);
     let other = elsewhere.workspace();
     sandbox.paseo.set(&first.agent, Agent::Running);

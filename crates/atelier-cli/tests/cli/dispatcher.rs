@@ -30,12 +30,17 @@ pub fn sandbox() -> Sandbox {
 
 impl<'a> Dispatcher<'a> {
     pub fn in_workstream(sandbox: &'a Sandbox) -> Self {
+        Self::draft(sandbox, "change")
+    }
+
+    fn draft(sandbox: &'a Sandbox, kind: &str) -> Self {
         let site = sandbox.add_repository("site");
         sandbox.write(STUDIO, "[worker]\nprovider = \"claude\"\n");
         sandbox.succeed(&["commit", STUDIO]);
         let workstream = sandbox.add_workstream("Board");
         let ticket = sandbox.add("Show stale PRs").id;
         sandbox.succeed(&["ticket", "criterion", "add", &ticket, "They are listed"]);
+        sandbox.succeed(&["ticket", "edit", &ticket, "--kind", kind]);
         sandbox.succeed(&["ticket", "move", &ticket, &workstream.id]);
         sandbox.succeed_as(ALICE, &["ticket", "claim", &ticket]);
         sandbox.write("context.md", CONTEXT);
@@ -48,15 +53,27 @@ impl<'a> Dispatcher<'a> {
     }
 
     pub fn ready(sandbox: &'a Sandbox) -> Self {
-        let dispatcher = Self::in_workstream(sandbox);
-        sandbox.succeed(&["ticket", "ready", &dispatcher.ticket]);
-        dispatcher
+        Self::in_workstream(sandbox).approved()
+    }
+
+    pub fn ready_probe(sandbox: &'a Sandbox) -> Self {
+        Self::draft(sandbox, "probe").approved()
+    }
+
+    fn approved(self) -> Self {
+        self.sandbox.succeed(&["ticket", "ready", &self.ticket]);
+        self
     }
 
     pub fn another(&self) -> Self {
+        self.another_of("change")
+    }
+
+    pub fn another_of(&self, kind: &str) -> Self {
         let sandbox = self.sandbox;
         let ticket = sandbox.add("Show stale PRs").id;
         sandbox.succeed(&["ticket", "criterion", "add", &ticket, "They are listed"]);
+        sandbox.succeed(&["ticket", "edit", &ticket, "--kind", kind]);
         sandbox.succeed(&["ticket", "ready", &ticket]);
         sandbox.succeed_as(ALICE, &["ticket", "claim", &ticket]);
         Self {
@@ -65,6 +82,18 @@ impl<'a> Dispatcher<'a> {
             folder: format!("inbox/{ticket}"),
             ticket,
         }
+    }
+
+    pub fn forget_kind(&self) {
+        let path = format!("{}/ticket.md", self.folder);
+        let content = self.sandbox.read(&path);
+        let as_before = content
+            .replace("kind: probe\n", "")
+            .replace("review: null", "review: full");
+        assert!(!as_before.contains("kind") && as_before.contains("review: full"));
+        self.sandbox.write(&path, &as_before);
+        let commit = ["commit", "--quiet", "--all", "-m", "as it used to be"];
+        self.sandbox.git(&commit);
     }
 
     pub fn other_repository(&self) -> String {
@@ -76,36 +105,36 @@ impl<'a> Dispatcher<'a> {
         name
     }
 
-    pub fn args<'b>(&'b self, kind: &'b str, options: &[&'b str]) -> Vec<&'b str> {
-        [self.args_in("site", kind), options.to_vec()].concat()
+    pub fn args<'b>(&'b self, options: &[&'b str]) -> Vec<&'b str> {
+        [self.args_in("site"), options.to_vec()].concat()
     }
 
-    fn args_in<'b>(&'b self, repository: &'b str, kind: &'b str) -> Vec<&'b str> {
-        let mut args = vec!["run", "start", &self.ticket, "--kind", kind];
+    fn args_in<'b>(&'b self, repository: &'b str) -> Vec<&'b str> {
+        let mut args = vec!["run", "start", &self.ticket];
         args.extend(["--repo", repository, "--context", "context.md"]);
         args
     }
 
-    pub fn start_in(&self, repository: &str, kind: &str) -> Value {
-        let args = [self.args_in(repository, kind), vec!["--json"]].concat();
+    pub fn start_in(&self, repository: &str) -> Value {
+        let args = [self.args_in(repository), vec!["--json"]].concat();
         serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
     }
 
-    pub fn start(&self, kind: &str, options: &[&str]) -> Value {
-        let args = [self.args(kind, options), vec!["--json"]].concat();
+    pub fn start(&self, options: &[&str]) -> Value {
+        let args = [self.args(options), vec!["--json"]].concat();
         serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
     }
 
-    pub fn refused(&self, kind: &str, options: &[&str]) -> String {
+    pub fn refused(&self, options: &[&str]) -> String {
         let commits = self.sandbox.commits();
-        let error = self.fail(kind, options);
+        let error = self.fail(options);
         assert_eq!(self.sandbox.commits(), commits);
         assert!(!self.sandbox.paseo.was_asked_to("workspace create"));
         error
     }
 
-    pub fn fail(&self, kind: &str, options: &[&str]) -> String {
-        self.sandbox.fail_as(ALICE, &self.args(kind, options))
+    pub fn fail(&self, options: &[&str]) -> String {
+        self.sandbox.fail_as(ALICE, &self.args(options))
     }
 
     pub fn continuing<'b>(&self, run: &'b str, because: &'b str) -> Vec<&'b str> {
@@ -128,9 +157,9 @@ impl<'a> Dispatcher<'a> {
         shown["status"].as_str().unwrap().to_owned()
     }
 
-    pub fn spawn(&self, kind: &str) -> Child {
+    pub fn spawn(&self) -> Child {
         self.sandbox
-            .atelier_as(ALICE, &self.args(kind, &[]))
+            .atelier_as(ALICE, &self.args(&[]))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

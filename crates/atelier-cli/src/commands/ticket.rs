@@ -1,16 +1,19 @@
 use std::collections::BTreeSet;
 
 use atelier_core::domain::criteria;
+use atelier_core::domain::passage::Passage;
 use atelier_core::domain::repository;
+use atelier_core::domain::run;
 use atelier_core::domain::ticket;
 use atelier_core::domain::title::Title;
 use atelier_core::domain::workstream;
+use atelier_core::studio::acceptance::AcceptArgs;
 use atelier_core::studio::leases::Leases;
 use atelier_core::studio::merging::Approval;
 use atelier_core::studio::tickets::{Edited, StoredTicket, TicketFilter};
 use clap::{Args, Subcommand};
 
-use crate::commands::{Context, body_text, calling_thread};
+use crate::commands::{Context, body_text, calling_thread, file_text};
 use crate::failure::Failure;
 use crate::output;
 
@@ -58,16 +61,15 @@ enum TicketCommand {
     },
     #[command(
         about = "Approve a ticket for work; only the user decides that",
-        long_about = "Approve a ticket for work. Only the user decides that a ticket is ready. On a ticket that is already ready, this changes its review level."
+        long_about = "Approve a ticket for work. Only the user decides that a ticket is ready. On a ticket that is already ready, this changes its review level. A probe has none, because there is no code to review."
     )]
     Ready {
         id: ticket::Id,
         #[arg(
             long,
-            default_value_t,
-            help = "full, or light for mechanical changes covered by tests"
+            help = "full, which is the default, or light for mechanical changes covered by tests; not for a probe"
         )]
-        review: ticket::ReviewLevel,
+        review: Option<ticket::ReviewLevel>,
     },
     #[command(
         about = "Lease a ticket to the calling thread, before working on it",
@@ -78,7 +80,7 @@ enum TicketCommand {
     Release { id: ticket::Id },
     #[command(
         about = "Accept what a ticket's runs delivered, after checking it",
-        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. A ticket without a PR to merge is done with this, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
+        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. A ticket without a PR to merge is done with this, and the workspaces of its runs are archived as by `atelier run clean`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome and the ticket is done. Only the thread that holds the ticket can accept it."
     )]
     Accept {
         id: ticket::Id,
@@ -88,6 +90,12 @@ enum TicketCommand {
             help = "The full hash of the commit that was checked; repeat for each PR"
         )]
         checked: Vec<repository::Commit>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "Only for a probe. Markdown, or - for stdin. A file has to be outside the ticket's folder. It holds the answer in short, what the user decided because of it, what is still uncertain, and the branch if one was pushed. It becomes part of briefs, so use no headings above ####"
+        )]
+        outcome: Option<String>,
     },
     #[command(
         about = "Merge the PRs of an accepted ticket, and close it",
@@ -147,6 +155,12 @@ enum CriterionCommand {
 #[derive(Args)]
 struct AddArgs {
     title: Title,
+    #[arg(
+        long,
+        default_value_t,
+        help = "change delivers a PR; probe answers a question, and its code is never merged"
+    )]
+    kind: run::Kind,
     #[arg(long, default_value_t, help = "high, normal or low")]
     priority: ticket::Priority,
     #[arg(long = "label", value_name = "LABEL", help = "Repeat for several")]
@@ -178,6 +192,8 @@ struct EditArgs {
 struct ChangeArgs {
     #[arg(long)]
     title: Option<Title>,
+    #[arg(long, help = "change or probe; only for a draft that has no runs")]
+    kind: Option<run::Kind>,
     #[arg(long, help = "high, normal or low")]
     priority: Option<ticket::Priority>,
     #[arg(long = "add-label", value_name = "LABEL")]
@@ -215,11 +231,11 @@ impl TicketArgs {
                 Ok(())
             }
             TicketCommand::Show { id } => {
-                let stored = studio.ticket(&id)?;
-                let leases = Leases::of([&stored]);
+                let shown = studio.show_ticket(&id)?;
+                let leases = Leases::of([&shown.stored]);
                 match json {
-                    true => output::ticket_json(&stored, &leases)?,
-                    false => output::ticket_text(&stored, &leases)?,
+                    true => output::shown_ticket_json(&shown, &leases)?,
+                    false => output::ticket_text(&shown, &leases)?,
                 }
                 Ok(())
             }
@@ -272,9 +288,12 @@ impl TicketArgs {
             }
             TicketCommand::Ready { id, review } => {
                 let (stored, edited) = studio.mark_ready(&id, review)?;
+                let review = stored.ticket.fields.review;
+                let review =
+                    review.map_or_else(String::new, |level| format!(", with {level} review"));
                 let text = match edited {
-                    Edited::Changed => format!("{id} is ready, with {review} review"),
-                    Edited::Unchanged => format!("{id} was already ready, with {review} review"),
+                    Edited::Changed => format!("{id} is ready{review}"),
+                    Edited::Unchanged => format!("{id} was already ready{review}"),
                 };
                 report(json, &stored, &text)
             }
@@ -296,9 +315,15 @@ impl TicketArgs {
                 let stored = studio.release_ticket(&id, &thread)?;
                 report(json, &stored, &format!("released {id}"))
             }
-            TicketCommand::Accept { id, checked } => {
+            TicketCommand::Accept {
+                id,
+                checked,
+                outcome,
+            } => {
                 let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
-                let accepted = studio.accept_ticket(&id, &thread, &checked)?;
+                let outcome = outcome.as_deref().map(outcome_text).transpose()?;
+                let args = AcceptArgs { checked, outcome };
+                let accepted = studio.accept_ticket(&id, &thread, args)?;
                 output::merging::unmet(&accepted.unmet);
                 output::unfinished(&accepted.cleaning);
                 match json {
@@ -350,6 +375,13 @@ impl TicketArgs {
     }
 }
 
+fn outcome_text(file: &str) -> Result<Passage, Failure> {
+    file_text(file)
+        .map_err(Failure::Outcome)?
+        .parse()
+        .map_err(Failure::BlankOutcome)
+}
+
 fn report(json: bool, stored: &StoredTicket, text: &str) -> Result<(), Failure> {
     match json {
         true => output::ticket_json(stored, &Leases::of([stored]))?,
@@ -381,6 +413,7 @@ impl AddArgs {
     fn into_create_args(self) -> Result<ticket::CreateArgs, Failure> {
         Ok(ticket::CreateArgs {
             title: self.title,
+            kind: self.kind,
             priority: self.priority,
             labels: self.labels.into_iter().collect(),
             repositories: self.repositories.into_iter().collect(),
@@ -393,6 +426,7 @@ impl From<ChangeArgs> for ticket::EditArgs {
     fn from(args: ChangeArgs) -> Self {
         Self {
             title: args.title,
+            kind: args.kind,
             priority: args.priority,
             labels: ticket::Diff {
                 add: args.add_labels,

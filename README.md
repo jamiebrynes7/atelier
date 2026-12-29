@@ -36,15 +36,40 @@ says so and leaves the lease alone.
 The thread that holds a ticket starts a worker for it:
 
 ```bash
-atelier run start <ticket> --kind change --repo atelier --context task.md
+atelier run start <ticket> --repo atelier --context task.md
 ```
 
 The worker gets a worktree of the project, on a new branch from the latest commit of the base branch,
 and a brief that needs no access to the studio. `--context` is what the thread writes for it; atelier adds
-the ticket's title and criteria, the repository's `brief.md`, how to work and how to report. A `change` delivers a
-`ready` ticket as a PR. A `probe` answers a question, also for a draft in a workstream, and is never
-merged. The provider, model and permission mode come from `[worker]` in the settings. Each run is
-recorded in the ticket's folder, under `runs/`.
+the ticket's title and criteria, the outcomes of the probes that blocked it, the repository's
+`brief.md`, how to work and how to report. The ticket has to be `ready`, and its kind decides what the
+run is: a change delivers a PR, and a probe answers a question and is never merged. The provider, model
+and permission mode come from `[worker]` in the settings. Each run is recorded in the ticket's folder,
+under `runs/`.
+
+A ticket is a change unless you say that it is a probe:
+
+```bash
+atelier ticket add "Is SQLite fast enough?" --kind probe
+atelier ticket block <change> --on <probe>
+atelier ticket ready <probe>
+atelier run start <probe> --repo atelier --context question.md
+atelier run collect <run>
+atelier ticket accept <probe> --outcome found.md
+```
+
+`ticket edit --kind` can change the kind while the ticket is a `draft` without runs. A probe is approved
+without a review level. It ends with an outcome, in Markdown that the thread writes: the answer in
+short, what you decided because of it, what is still uncertain, and the branch if one was pushed. It
+becomes part of briefs, so it has no headings above `####`. It is written outside the ticket's folder:
+`ticket accept --outcome`, with a file or `-` for stdin, saves it as `outcome.md` beside `ticket.md` and
+closes the ticket as `done`. That needs a run that answered, and is refused while a run of the ticket is
+open. A probe that failed leaves its ticket `ready` for another run.
+
+`run start` and `run continue` put the outcome of each `done` probe that directly blocks the ticket in
+the brief, and are refused if its `outcome.md` is missing or empty. `ticket show` prints it. Correct it
+later in the file, and commit that with `atelier commit`. A reopened probe keeps its outcome, but it is
+in no brief until the probe is accepted again, with a new one.
 
 All runs of a ticket in one repository share one workspace in Paseo, with its worktree. The first run
 creates it, and a later one switches it to a branch of its own; the earlier branches stay. `run start`
@@ -62,10 +87,11 @@ atelier run continue <run> --because ci --context failure.md
 The reason is `ci` (CI failed), `conflict` (the PR conflicts with its base branch), `gap` (a criterion
 isn't really met), `user` (you want something changed after approving) or `gone` (the worker stopped or
 disappeared before it reported). The new run has a brief of its own, with the reason, `--context`, the
-criteria, the PR and the last report. If the earlier run has reported, it stays open and both land with
-the PR. If not, it ends as `abandoned`, and the new run takes over its slot. An `accepted` ticket is
-`ready` again. After three runs for a failed CI on the same PR, another one needs `--approved`, with
-which the thread says that you agreed. Only a change can be continued, and only the last run in a line.
+criteria, the outcomes of probes, the PR and the last report. If the earlier run has reported, it stays
+open and both land with the PR. If not, it ends as `abandoned`, and the new run takes over its slot. An
+`accepted` ticket is `ready` again. After three runs for a failed CI on the same PR, another one needs
+`--approved`, with which the thread says that you agreed. Only a change can be continued, and only the
+last run in a line.
 
 A run that will never finish is ended by hand:
 
@@ -191,7 +217,7 @@ atelier ticket merge <ticket>
 `accept` needs a saved report from every run that wasn't rejected, failed or abandoned. `--checked` is
 the full hash of the commit that was checked, once for each PR. It must be the PR's newest commit, and
 GitHub must consider the PR ready to merge, into the repository's `base_branch`. A ticket without a PR
-to merge is `done` with that.
+to merge is `done` with that. A probe is accepted with `--outcome` instead, as described above.
 
 `merge` merges only the accepted commits, then marks the runs as `landed`, and closes and archives the
 ticket once all its PRs have merged. After a new push, accept again. It can be run again at any time: a
@@ -219,7 +245,7 @@ A run holds its slot until its report is saved, it ends, or Paseo says that its 
 or deleted. If atelier is killed during a dispatch, the run stays without a worker and keeps its
 slot.
 
-Edit the text of tickets, workstreams and specs as files, then run `atelier commit <files>`. The
+Edit the text of tickets, outcomes, workstreams and specs as files, then run `atelier commit <files>`. The
 same goes for settings: `atelier.toml` holds the studio's, and each repository has a
 `config.toml` and a `brief.md` in `repositories/<name>/`.
 

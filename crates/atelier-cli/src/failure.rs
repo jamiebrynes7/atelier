@@ -20,6 +20,10 @@ pub(crate) enum Failure {
     Context(io::Error),
     #[error("the context is what the worker works from: {0}")]
     BlankContext(passage::Blank),
+    #[error("could not read the outcome: {0}")]
+    Outcome(io::Error),
+    #[error("the outcome is what other tickets build on: {0}")]
+    BlankOutcome(passage::Blank),
     #[error("only a Paseo agent can hold a lease, and {AGENT_ID} is not set")]
     OutsidePaseo,
     #[error("{AGENT_ID}: {0}")]
@@ -49,6 +53,7 @@ fn hint(error: &StudioError) -> &'static str {
         StudioError::NoProvider(_) => {
             "; set `provider` under [worker] in the repository's config.toml or the studio's atelier.toml, and commit it"
         }
+        StudioError::OutcomeNeeded(_) => "; name the file that holds it with --outcome",
         StudioError::CiKeepsFailing { .. } => "; once they agreed, continue again with --approved",
         StudioError::ApprovalNeeded(_) => "; once they agreed, merge again with --approved",
         _ => "",

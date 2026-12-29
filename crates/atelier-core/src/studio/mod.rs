@@ -6,6 +6,7 @@ pub mod import;
 pub mod instructions;
 pub mod leases;
 pub mod merging;
+pub mod outcomes;
 pub mod outside;
 pub mod reports;
 pub mod repositories;

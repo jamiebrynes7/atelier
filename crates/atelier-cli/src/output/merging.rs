@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use atelier_core::domain::repository::{Commit, PullRequest};
-use atelier_core::domain::run::{self, WorkspaceId};
+use atelier_core::domain::run::{self, Kind, WorkspaceId};
 use atelier_core::domain::ticket;
 use atelier_core::studio::acceptance::{Accepted, Unmet};
 use atelier_core::studio::cleanup::{Archived, Cleaning, Kept};
@@ -104,6 +104,9 @@ pub(crate) fn accepted_text(accepted: &Accepted) -> io::Result<()> {
     let id = &ticket.id;
     let mut out = io::stdout().lock();
     let text = match (ticket.fields.status, accepted.edited) {
+        (ticket::Status::Done, _) if ticket.fields.kind == Kind::Probe => {
+            format!("accepted {id} and saved its outcome, so it is done")
+        }
         (ticket::Status::Done, _) => format!("accepted {id}; it has no PR to merge, so it is done"),
         (_, Edited::Changed) => format!("accepted {id}; it can be merged"),
         (_, Edited::Unchanged) => format!("{id} was already accepted; nothing changed"),

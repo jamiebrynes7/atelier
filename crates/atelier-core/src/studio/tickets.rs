@@ -5,6 +5,7 @@ use jiff::Timestamp;
 
 use crate::domain::agent;
 use crate::domain::history::{Event, Holder, Kind};
+use crate::domain::run;
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
 use crate::storage::change::Change;
@@ -75,9 +76,25 @@ impl Studio {
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: edit {id}"), |ticket| {
             self.check_registered(&args.repositories.add)?;
+            if let Some(kind) = args.kind {
+                self.check_kind(ticket, kind)?;
+            }
             ticket.edit(args);
             Ok(())
         })
+    }
+
+    fn check_kind(&self, ticket: &Ticket, kind: run::Kind) -> Result<(), StudioError> {
+        let Ticket { id, fields, .. } = ticket;
+        let is_settled =
+            fields.status != ticket::Status::Draft || !self.storage.entries_of(id)?.is_empty();
+        match kind != fields.kind && is_settled {
+            true => Err(StudioError::KindSettled {
+                id: id.clone(),
+                kind: fields.kind,
+            }),
+            false => Ok(()),
+        }
     }
 
     pub(crate) fn change_ticket(

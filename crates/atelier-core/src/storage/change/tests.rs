@@ -41,6 +41,7 @@ impl Fixture {
         let id: ticket::Id = "t-test".parse().unwrap();
         let args = ticket::CreateArgs {
             title: "Contended".parse().unwrap(),
+            kind: run::Kind::Change,
             priority: ticket::Priority::Normal,
             labels: BTreeSet::new(),
             repositories: BTreeSet::new(),

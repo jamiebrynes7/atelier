@@ -18,7 +18,7 @@ fn deliver(worker: &Worker, minute: u8, pr: &str) {
 }
 
 fn delivered<'a>(dispatcher: &'a Dispatcher<'a>) -> Worker<'a> {
-    let worker = Worker::start(dispatcher, "change");
+    let worker = Worker::start(dispatcher);
     deliver(&worker, 1, PR);
     dispatcher.sandbox.github.open(PR, HEAD);
     worker
@@ -28,7 +28,7 @@ fn delivered_twice<'a>(dispatcher: &'a Dispatcher<'a>) -> [Worker<'a>; 2] {
     let sandbox = dispatcher.sandbox;
     let other = sandbox.checkout("other");
     sandbox.succeed(&["repository", "add", other.path(), "--merge", "auto"]);
-    let second = Worker::start_in(dispatcher, "other", "change");
+    let second = Worker::start_in(dispatcher, "other");
     deliver(&second, 1, OTHER_PR);
     sandbox.github.open(OTHER_PR, NEWER);
     [delivered(dispatcher), second]
@@ -183,14 +183,16 @@ fn accepting_needs_a_saved_report_from_every_run_that_counts() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     delivered(&dispatcher);
-    let probing = Worker::start_elsewhere(&dispatcher, "probe");
+    let second = Worker::start_elsewhere(&dispatcher);
     let error = dispatcher.accept_refused(&[HEAD]);
     assert!(
-        error.contains(&probing.id()) && error.contains("no saved report"),
+        error.contains(&second.id()) && error.contains("no saved report"),
         "{error}"
     );
-    probing.reports(1, &probe("answered"));
-    probing.collect();
+    let mut report = change("failed");
+    report["pr"] = Value::Null;
+    second.reports(1, &report);
+    second.collect();
     assert_eq!(dispatcher.accept(&[HEAD])["status"], "accepted");
 }
 
@@ -369,7 +371,7 @@ fn only_the_thread_that_holds_a_ready_ticket_accepts_and_merges_it() {
 fn accepting_names_the_criteria_that_the_latest_report_says_are_not_met() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let earlier = Worker::start(&dispatcher, "change");
+    let earlier = Worker::start(&dispatcher);
     deliver(&earlier, 1, PR);
     sandbox.paseo.end_turn(&earlier.agent);
     let latest = earlier.continued("gap", &[]);
@@ -453,7 +455,7 @@ fn a_run_that_delivered_nothing_does_not_keep_the_ticket_open() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     for outcome in ["rejected", "failed", "failed"] {
-        let worker = Worker::start(&dispatcher, "change");
+        let worker = Worker::start(&dispatcher);
         worker.reports(1, &change(outcome));
         worker.collect();
         sandbox.paseo.end_turn(&worker.agent);
@@ -464,9 +466,6 @@ fn a_run_that_delivered_nothing_does_not_keep_the_ticket_open() {
     let record = format!("{}/runs/03/run.json", dispatcher.folder);
     sandbox.write(&record, &abandoned.to_string());
     sandbox.git(&["commit", "--quiet", "--all", "-m", "abandon"]);
-    let answered = Worker::start(&dispatcher, "probe");
-    answered.reports(1, &probe("answered"));
-    answered.collect();
     let commits = sandbox.commits();
 
     let accepted = dispatcher.accept(&[]);
@@ -478,6 +477,21 @@ fn a_run_that_delivered_nothing_does_not_keep_the_ticket_open() {
     let changes = sandbox.status_changes(&dispatcher.ticket);
     let last: Vec<_> = changes.iter().map(|(_, to)| to.as_str()).collect();
     assert_eq!(last, ["ready", "draft", "ready", "accepted", "done"]);
+}
+
+#[test]
+fn a_ticket_from_before_that_also_had_a_probe_is_merged_like_any_other() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let answered = Worker::start(&dispatcher);
+    answered.reports(1, &probe("answered"));
+    answered.collect();
+    sandbox.paseo.end_turn(&answered.agent);
+    dispatcher.forget_kind();
+    delivered(&dispatcher);
+    assert_eq!(dispatcher.accept(&[HEAD])["status"], "accepted");
+    assert_eq!(dispatcher.merge()["status"], "done");
+    assert_eq!(dispatcher.end_of(&answered)["outcome"], "answered");
 }
 
 #[test]
@@ -634,7 +648,7 @@ fn the_merge_method_of_the_repository_is_used_if_github_allows_it() {
 fn a_worker_whose_commit_was_merged_is_archived_after_its_branch_is_gone() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     let list = dispatcher.site.git(&["worktree", "list"]);
     let line = list.lines().find(|line| line.contains(&worker.branch()));
     let path = line.unwrap().split_whitespace().next().unwrap();
@@ -654,7 +668,7 @@ fn a_worker_whose_commit_was_merged_is_archived_after_its_branch_is_gone() {
 fn a_run_is_shown_with_what_github_says_about_its_pr() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     assert_eq!(worker.show()["pull_request"], Value::Null);
     deliver(&worker, 1, PR);
     let checks = json!([

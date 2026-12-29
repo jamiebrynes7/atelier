@@ -18,6 +18,7 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
         json!({
             "id": id,
             "title": "Fix the board",
+            "kind": "change",
             "status": "draft",
             "priority": "normal",
             "created_at": ticket["created_at"],

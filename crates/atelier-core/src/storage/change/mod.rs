@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::domain::history::Event;
+use crate::domain::passage::Passage;
 use crate::domain::report::Report;
 use crate::domain::repository::Repository;
 use crate::domain::run::{self, Run};
@@ -25,6 +26,7 @@ pub struct Change<'a> {
     repositories: Vec<Repository>,
     runs: Vec<SavedRun>,
     reports: Vec<(run::Id, Report)>,
+    outcomes: BTreeMap<ticket::Id, Passage>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
     replaced: Vec<PathBuf>,
     _lock: File,
@@ -60,6 +62,7 @@ impl Storage {
             repositories: Vec::new(),
             runs: Vec::new(),
             reports: Vec::new(),
+            outcomes: BTreeMap::new(),
             events: BTreeMap::new(),
             replaced: Vec::new(),
             _lock: lock,
@@ -128,6 +131,19 @@ impl Change<'_> {
         self.reports.push((id, report));
     }
 
+    pub(crate) fn save_outcome(&mut self, id: ticket::Id, outcome: Passage) -> Result<(), Error> {
+        let path = self
+            .storage
+            .ticket(&id)?
+            .folder()
+            .join(storage::outcome::FILE);
+        if let Some(path) = self.storage.git.first_uncommitted_of(&[&path])? {
+            return Err(Error::UncommittedOutcome(path));
+        }
+        self.outcomes.insert(id, outcome);
+        Ok(())
+    }
+
     pub fn record(&mut self, id: ticket::Id, event: Event) {
         self.events.entry(id).or_default().push(event);
     }
@@ -167,6 +183,15 @@ impl Change<'_> {
                 path: place.target.join(storage::run::REPORT_FILE),
                 content: storage::run::render(&report)?,
             });
+        }
+        for (id, outcome) in std::mem::take(&mut self.outcomes) {
+            let current = self.storage.ticket(&id)?.folder().to_path_buf();
+            let target = moved.get(&id).unwrap_or(&current);
+            files.push(FileChange::Write {
+                path: target.join(storage::outcome::FILE),
+                content: storage::outcome::render(&outcome),
+            });
+            self.replaced.push(current.join(storage::outcome::FILE));
         }
         for (id, events) in std::mem::take(&mut self.events) {
             let folder = self.storage.ticket(&id)?.folder().to_path_buf();

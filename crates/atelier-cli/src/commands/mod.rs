@@ -7,6 +7,7 @@ pub(crate) mod wait;
 pub(crate) mod workstream;
 
 use std::env;
+use std::fs;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
@@ -60,6 +61,13 @@ fn body_text(argument: String) -> Result<String, Failure> {
         body.push('\n');
     }
     Ok(body)
+}
+
+fn file_text(file: &str) -> io::Result<String> {
+    match file {
+        "-" => stdin_text(),
+        file => fs::read_to_string(file),
+    }
 }
 
 fn stdin_text() -> io::Result<String> {

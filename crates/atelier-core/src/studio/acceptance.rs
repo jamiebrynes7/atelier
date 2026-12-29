@@ -1,7 +1,7 @@
 use crate::domain::passage::Passage;
 use crate::domain::report::{Judged, Verdict};
 use crate::domain::repository::Commit;
-use crate::domain::run::{self, Acceptance};
+use crate::domain::run::{self, Acceptance, Kind};
 use crate::domain::ticket::{self, Status, Ticket};
 use crate::domain::{agent, criteria};
 use crate::github::pull_request::{PullRequest, Readiness, Target};
@@ -14,6 +14,12 @@ use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
 use crate::studio::tickets::{Edited, StoredTicket, now, save_edited};
 use crate::studio::triage::refuse_closed;
+
+#[derive(Debug, Clone)]
+pub struct AcceptArgs {
+    pub checked: Vec<Commit>,
+    pub outcome: Option<Passage>,
+}
 
 #[derive(Debug)]
 pub struct Accepted {
@@ -52,13 +58,20 @@ impl Studio {
         &self,
         id: &ticket::Id,
         thread: &agent::Id,
-        checked: &[Commit],
+        args: AcceptArgs,
     ) -> Result<Accepted, StudioError> {
         let mut seen = Seen::default();
         let (mut change, before, deliveries) = loop {
             let change = self.storage.begin()?;
             let ticket = change.ticket(id)?.ticket;
             check_acceptable(&ticket, thread)?;
+            match ticket.fields.kind {
+                Kind::Probe => return self.accept_probe(change, ticket, args),
+                Kind::Change if args.outcome.is_some() => {
+                    return Err(StudioError::OutcomeOfChange(id.clone()));
+                }
+                Kind::Change => {}
+            }
             let deliveries = self.deliveries(id)?;
             let pending = deliveries.pending.iter();
             let missing = pending.filter(|delivery| seen.of(delivery).is_none());
@@ -71,6 +84,7 @@ impl Studio {
             drop(change);
             seen.look_up(missing)?;
         };
+        let checked = &args.checked;
         let unmet = unmet(&before, &deliveries.pending);
         let mut accepted = Vec::new();
         for delivery in &deliveries.pending {

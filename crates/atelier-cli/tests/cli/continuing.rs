@@ -11,7 +11,7 @@ use crate::waiter::Waiter;
 use crate::worker::{PR, Worker, change};
 
 fn delivered<'a>(dispatcher: &'a Dispatcher<'a>) -> Worker<'a> {
-    let worker = Worker::start(dispatcher, "change");
+    let worker = Worker::start(dispatcher);
     deliver(&worker, 1);
     dispatcher.sandbox.github.open(PR, HEAD);
     worker
@@ -110,7 +110,7 @@ fn a_new_worker_goes_on_in_the_same_workspace_and_both_runs_land_with_the_pr() {
 fn the_start_is_in_the_same_commit_as_the_run_and_the_takeover_in_that_of_its_worker() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     sandbox.paseo.end_turn(&first.agent);
     first.continued("gone", &[]);
     let folder = &dispatcher.folder;
@@ -128,7 +128,7 @@ fn a_run_that_never_reported_ends_as_abandoned_and_hands_over_its_slot() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(1);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     sandbox.paseo.end_turn(&first.agent);
     let second = first.continued("gone", &[]);
     assert_eq!(dispatcher.recorded("01")["end"]["outcome"], "abandoned");
@@ -137,7 +137,7 @@ fn a_run_that_never_reported_ends_as_abandoned_and_hands_over_its_slot() {
     dispatcher.cap_workers_at(0);
     sandbox.paseo.set(&second.agent, Agent::Idle);
     let third = second.continued("gone", &[]);
-    let error = dispatcher.another().fail("probe", &[]);
+    let error = dispatcher.another().fail(&[]);
     assert!(error.contains(&third.id()), "{error}");
     assert!(!error.contains(&second.id()), "{error}");
 }
@@ -149,7 +149,7 @@ fn on_a_full_host_a_run_that_has_no_slot_is_not_continued() {
     dispatcher.cap_workers_at(1);
     let first = delivered(&dispatcher);
     let neighbour = dispatcher.another();
-    let busy = Worker::start(&neighbour, "probe");
+    let busy = Worker::start(&neighbour);
     let error = refused(&first, "ci");
     assert!(
         error.contains("at its cap of 1") && error.contains(&busy.id()),
@@ -162,7 +162,7 @@ fn on_a_full_host_a_run_that_has_no_slot_is_not_continued() {
 fn what_cannot_go_on_is_refused_and_nothing_changes() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let busy = Worker::start(&dispatcher, "change");
+    let busy = Worker::start(&dispatcher);
     let error = refused(&busy, "gap");
     assert!(
         error.contains("has not ended") && error.contains(&busy.agent),
@@ -188,7 +188,8 @@ fn what_cannot_go_on_is_refused_and_nothing_changes() {
     busy.abandon();
     let error = refused(&busy, "gap");
     assert!(error.contains("already ended, as abandoned"), "{error}");
-    let probing = Worker::start(&dispatcher, "probe");
+    let neighbour = dispatcher.another_of("probe");
+    let probing = Worker::start(&neighbour);
     sandbox.paseo.end_turn(&probing.agent);
     let error = refused(&probing, "gap");
     assert!(error.contains("is a probe"), "{error}");
@@ -198,7 +199,7 @@ fn what_cannot_go_on_is_refused_and_nothing_changes() {
 fn a_report_that_is_not_saved_is_collected_first() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     first.reports(1, &json!({"outcome": "completed"}));
     first.reports(2, &change("completed"));
     sandbox.paseo.end_turn(&first.agent);
@@ -311,7 +312,7 @@ fn after_three_runs_for_a_failed_ci_the_user_has_to_approve_another() {
 fn the_brief_hands_over_what_the_earlier_run_knew() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     first.commit();
     let base = dispatcher.site.push_from_elsewhere();
     first.git(&["fetch", "--quiet", "origin", "main"]);
@@ -367,7 +368,7 @@ fn the_brief_hands_over_what_the_earlier_run_knew() {
 fn a_run_that_reported_nothing_is_handed_over_without_a_pr() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     sandbox.paseo.set(&first.agent, Agent::Deleted);
     first.continued("gone", &[]);
     let brief = dispatcher.brief("02");
@@ -421,7 +422,7 @@ fn a_worker_that_is_replaced_while_it_is_looked_at_has_not_stopped() {
 fn the_reason_is_one_of_five() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     let id = worker.id();
     let args = dispatcher.continuing(&id, "boredom");
     let output = sandbox.atelier_as(ALICE, &args).output().unwrap();
