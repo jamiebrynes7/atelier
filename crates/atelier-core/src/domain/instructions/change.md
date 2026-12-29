@@ -6,16 +6,16 @@
 {% else %}
 4. Ask the user to review the change and wait for their answer. Address every comment, and ask again until the user approves.
 {% endif %}
-5. Push the branch and open a pull request against `{{ base_branch }}`. Don't wait for CI and don't merge. The agent that sent you this brief watches CI, sends you any failure to fix, and has the pull request merged.
+5. Push the branch and open a pull request against `{{ base_branch }}`. Don't wait for CI and don't merge. The agent that sent you this brief watches CI and has the pull request merged. If the pull request needs more work later, a new worker takes over in this worktree.
 6. End with the report described below.
 
 "Asking the user" below says where and how to ask, for a review as for a question.
 
 A review is not the place for decisions. Ask the user about each choice that is theirs when it comes up, including one that a reviewer raises, then settle it and build the answer before you ask for the user's review. Neither the request for that review nor your final report holds an open question.
 
-The commits describe the finished change, and each one is complete by itself. Fold a fix that comes from a review, the user's comments or CI into the commit it corrects, by amending it or with a fixup commit and an autosquash rebase. Don't add a follow-up commit for it. If the branch is already pushed, update it with `git push --force-with-lease`.
+The commits describe the finished change, and each one is complete by itself. Fold a fix that comes from a review or the user's comments into the commit it corrects, by amending it or with a fixup commit and an autosquash rebase. Don't add a follow-up commit for it. If the branch is already pushed, update it with `git push --force-with-lease`.
 
-Work only in this worktree. If you are sent gaps or failures later, fix them on the same branch and end with an updated report.
+Work only in this worktree.
 
 ### Reviews by subagents
 
@@ -34,4 +34,4 @@ They run in rounds, at most three. Take in no newer base until they are over. In
 
 A review is missing if you can't start a subagent for it, or if its subagent ends without a review. Never do it yourself instead. Leave it out of the rounds that are left and finish those with the other review. Then stop before you ask the user for a review or open the pull request: end your turn with a message that says which review is missing and why, and wait for the answer. The agent that sent you this brief reads it, not the user, so call neither `atelier_report` nor `atelier_request` for it. If the answer is to run the review, give it rounds of its own, starting with the whole change.
 
-Say what the reviews found, which one didn't run, and what you declined and why, in the pull request's description and in the request for the user's review if there is one. Changes that the user asks for and fixes for CI don't start the reviews again.
+Say what the reviews found, which one didn't run, and what you declined and why, in the pull request's description and in the request for the user's review if there is one. Changes that the user asks for don't start the reviews again.

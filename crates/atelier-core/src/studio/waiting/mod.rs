@@ -10,7 +10,6 @@ use crate::clock::Clock;
 use crate::domain::{agent, run};
 use crate::storage::error::Unreadable;
 use crate::studio::Studio;
-use crate::studio::cleanup::Kept;
 use crate::studio::error::StudioError;
 use crate::studio::outside::Failure;
 use crate::studio::outside::pull_request::CI_SETTLED;
@@ -22,7 +21,6 @@ pub const INTERVAL: Duration = CI_SETTLED.unsigned_abs();
 #[derive(Debug)]
 pub struct Waited<'a> {
     pub end: End,
-    pub kept: Vec<Kept>,
     pub ignored: Vec<IgnoredFields>,
     pub unreadable: Vec<Unreadable>,
     pub unreachable: Vec<Failure>,
@@ -87,7 +85,6 @@ impl Studio {
         };
         Ok(Waited {
             end,
-            kept: std::mem::take(&mut watch.kept),
             ignored: std::mem::take(&mut watch.ignored),
             unreadable: std::mem::take(&mut watch.unreadable),
             unreachable,

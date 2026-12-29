@@ -53,6 +53,29 @@ impl<'a> Dispatcher<'a> {
         dispatcher
     }
 
+    pub fn another(&self) -> Self {
+        let sandbox = self.sandbox;
+        let ticket = sandbox.add("Show stale PRs").id;
+        sandbox.succeed(&["ticket", "criterion", "add", &ticket, "They are listed"]);
+        sandbox.succeed(&["ticket", "ready", &ticket]);
+        sandbox.succeed_as(ALICE, &["ticket", "claim", &ticket]);
+        Self {
+            sandbox,
+            site: self.site.clone(),
+            folder: format!("inbox/{ticket}"),
+            ticket,
+        }
+    }
+
+    pub fn other_repository(&self) -> String {
+        let mut names = (1..).map(|number| format!("other-{number}"));
+        let name = names
+            .find(|name| !self.sandbox.place(name).exists())
+            .unwrap();
+        self.sandbox.add_repository(&name);
+        name
+    }
+
     pub fn args<'b>(&'b self, kind: &'b str, options: &[&'b str]) -> Vec<&'b str> {
         [self.args_in("site", kind), options.to_vec()].concat()
     }
@@ -83,6 +106,26 @@ impl<'a> Dispatcher<'a> {
 
     pub fn fail(&self, kind: &str, options: &[&str]) -> String {
         self.sandbox.fail_as(ALICE, &self.args(kind, options))
+    }
+
+    pub fn continuing<'b>(&self, run: &'b str, because: &'b str) -> Vec<&'b str> {
+        let mut args = vec!["run", "continue", run, "--because", because];
+        args.extend(["--context", "context.md"]);
+        args
+    }
+
+    pub fn end(&self, number: &str, verdict: &str) -> Value {
+        let run = self.run_id(number);
+        let args = ["run", "end", &run, "--as", verdict, "--reason", "Enough"];
+        let ended = self
+            .sandbox
+            .succeed_as(ALICE, &[&args[..], &["--json"]].concat());
+        serde_json::from_str(&ended).unwrap()
+    }
+
+    pub fn status(&self) -> String {
+        let shown = self.sandbox.show(&self.ticket);
+        shown["status"].as_str().unwrap().to_owned()
     }
 
     pub fn spawn(&self, kind: &str) -> Child {

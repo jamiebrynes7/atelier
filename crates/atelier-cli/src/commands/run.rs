@@ -1,12 +1,14 @@
 use std::fs;
 use std::path::Path;
 
+use atelier_core::domain::continuation::Cause;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::worker::{Model, PermissionMode};
 use atelier_core::domain::{repository, run, ticket};
-use atelier_core::studio::cleanup::UnreadableRecord;
+use atelier_core::studio::merging::Approval;
 use atelier_core::studio::reports::UnreadableRun;
-use atelier_core::studio::runs;
+use atelier_core::studio::runs::ending::Verdict;
+use atelier_core::studio::runs::{WorkerChoice, continuing, ending, starting};
 use clap::{Args, Subcommand};
 
 use crate::commands::{Context, calling_thread, stdin_text};
@@ -25,12 +27,22 @@ pub(crate) struct RunArgs {
 enum RunCommand {
     #[command(
         about = "Start a worker for a ticket that the calling thread has leased",
-        long_about = "Start a worker for a ticket that the calling thread has leased, in its own worktree of the project, from the latest commit of the base branch. The worker gets a brief made of --context, the ticket's title and criteria, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
+        long_about = "Start a worker for a ticket that the calling thread has leased, on a new branch from the latest commit of the base branch. The runs of a ticket in one repository share a workspace, with a worktree of the project: the first run creates it, and later ones switch it to their own branch. So it is refused while an earlier run of the ticket in that repository is open, while the turn of an earlier worker there has not ended, or if the worktree has uncommitted changes. The earlier workers are archived once the new one has started. The worker gets a brief made of --context, the ticket's title and criteria, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
     )]
     Start(StartArgs),
     #[command(
+        about = "Start a new worker that goes on with the work of an earlier run",
+        long_about = "Start a new worker that goes on with the work of an earlier run, in its workspace and on its branch and PR. It is a run of its own, with a brief and a report. If the earlier run has reported, it stays open and lands together with this one; if not, it ends as abandoned. Its worker is archived once the new one has started. An accepted ticket is ready again, because the accepted commit will be replaced. Refused if the earlier run has ended, if its worker's turn has not ended, or if its workspace is gone."
+    )]
+    Continue(ContinueArgs),
+    #[command(
+        about = "End a run by hand that will not deliver anything",
+        long_about = "End a run by hand that will not deliver anything, and the earlier runs that it continued. After abandoned the ticket stays as it is; after rejected it is a draft again, because its design was wrong. An open PR is named, but not closed, and the workspace stays until the ticket closes. Refused while the worker's turn has not ended."
+    )]
+    End(EndArgs),
+    #[command(
         about = "Save the latest report from a worker's chat with its run",
-        long_about = "Save the latest report from a worker's chat with its run, and record it in the ticket's history. It frees the worker's slot. A probe ends with it, and so does a change that reported rejected or failed; the worker and its workspace are then archived, as by `atelier run clean`. A report that is incomplete is not saved, and every problem is named; the worker isn't told."
+        long_about = "Save the latest report from a worker's chat with its run, and record it in the ticket's history. It frees the worker's slot. A probe ends with it, and so does a change that reported rejected or failed. A rejected change also ends the runs that it continued and makes the ticket a draft again, because its design was wrong. A report that is incomplete is not saved, and every problem is named; the worker isn't told."
     )]
     Collect { run: run::Id },
     #[command(
@@ -43,8 +55,8 @@ enum RunCommand {
     )]
     Requests,
     #[command(
-        about = "Archive the workers of runs that have ended, with their workspaces",
-        long_about = "Archive the workers of runs that have ended, with their workspaces. That is done when a run ends, but a worker is kept while its turn hasn't ended, or if its worktree has uncommitted changes or a commit that is not on GitHub. This tries those again. The command fails if it had to keep any, with the reasons."
+        about = "Archive the workspaces of closed tickets that had to be kept",
+        long_about = "Archive the workspaces of closed tickets that had to be kept, with their workers. That is done when a ticket closes, but a workspace is kept while the turn of a worker in it hasn't ended, or if its worktree has uncommitted changes. That of a change is also kept if its commit is not on GitHub. This tries those again. The command fails if it had to keep any, with the reasons."
     )]
     Clean,
 }
@@ -69,14 +81,8 @@ struct StartArgs {
         help = "Markdown for this worker, or - for stdin: goal, decisions, spec excerpts, constraints and what is out of scope"
     )]
     context: String,
-    #[arg(long, value_name = "ID", help = "Instead of the configured model")]
-    model: Option<Model>,
-    #[arg(
-        long,
-        value_name = "MODE",
-        help = "Instead of the configured mode, and no looser than it"
-    )]
-    permission_mode: Option<PermissionMode>,
+    #[command(flatten)]
+    worker: WorkerArgs,
     #[arg(
         long,
         value_name = "TEXT",
@@ -86,6 +92,69 @@ struct StartArgs {
     previous: Option<Passage>,
 }
 
+#[derive(Args)]
+struct ContinueArgs {
+    run: run::Id,
+    #[arg(
+        long,
+        value_name = "ci|conflict|gap|user|gone",
+        help = "ci: CI failed; conflict: the PR conflicts with its base branch; gap: a criterion isn't really met; user: the user wants something changed after approving; gone: the worker stopped or disappeared before it reported"
+    )]
+    because: Cause,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Markdown for this worker, or - for stdin: what is wrong, and what you know about it"
+    )]
+    context: String,
+    #[command(flatten)]
+    worker: WorkerArgs,
+    #[arg(
+        long,
+        help = "The user agreed to another run for a failed CI, after three for the same PR"
+    )]
+    approved: bool,
+}
+
+#[derive(Args)]
+struct EndArgs {
+    run: run::Id,
+    #[arg(
+        long = "as",
+        value_name = "abandoned|rejected",
+        help = "abandoned leaves the ticket as it is; rejected says that the design was wrong"
+    )]
+    verdict: Verdict,
+    #[arg(
+        long,
+        value_name = "TEXT",
+        allow_hyphen_values = true,
+        help = "Why, for the record"
+    )]
+    reason: Passage,
+}
+
+#[derive(Args)]
+struct WorkerArgs {
+    #[arg(long, value_name = "ID", help = "Instead of the configured model")]
+    model: Option<Model>,
+    #[arg(
+        long,
+        value_name = "MODE",
+        help = "Instead of the configured mode, and no looser than it"
+    )]
+    permission_mode: Option<PermissionMode>,
+}
+
+impl From<WorkerArgs> for WorkerChoice {
+    fn from(args: WorkerArgs) -> Self {
+        Self {
+            model: args.model,
+            permission_mode: args.permission_mode,
+        }
+    }
+}
+
 impl RunArgs {
     pub(crate) fn run(self) -> Result<(), Failure> {
         let studio = self.context.open_studio()?;
@@ -93,10 +162,32 @@ impl RunArgs {
         match self.command {
             RunCommand::Start(args) => {
                 let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
-                let stored = studio.start_run(&args.try_into()?, &thread)?;
+                let dispatched = studio.start_run(&args.try_into()?, &thread)?;
                 match json {
-                    true => output::run::started_json(&stored)?,
-                    false => output::run::started_text(&stored)?,
+                    true => output::run::dispatched_json(&dispatched)?,
+                    false => output::run::dispatched_text(&dispatched)?,
+                }
+            }
+            RunCommand::Continue(args) => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let dispatched = studio.continue_run(&args.try_into()?, &thread)?;
+                match json {
+                    true => output::run::dispatched_json(&dispatched)?,
+                    false => output::run::dispatched_text(&dispatched)?,
+                }
+            }
+            RunCommand::End(args) => {
+                let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
+                let ended = studio.end_run(&args.into(), &thread)?;
+                if let Some(left) = &ended.pull_request
+                    && let Some(reason) = &left.unsure
+                {
+                    let address = &left.address;
+                    eprintln!("atelier: {address} may have been closed already: {reason}");
+                }
+                match json {
+                    true => output::run::ended_json(&ended)?,
+                    false => output::run::ended_text(&ended)?,
                 }
             }
             RunCommand::Collect { run } => {
@@ -136,9 +227,7 @@ impl RunArgs {
                     true => output::merging::cleaning_json(&cleaning)?,
                     false => output::merging::cleaning_text(&cleaning)?,
                 }
-                for UnreadableRecord { run, reason } in &cleaning.unreadable {
-                    eprintln!("atelier: {run}: {reason}");
-                }
+                output::unfinished(&cleaning);
                 if !cleaning.is_complete() {
                     return Err(Failure::NotCleaned);
                 }
@@ -148,25 +237,54 @@ impl RunArgs {
     }
 }
 
-impl TryFrom<StartArgs> for runs::StartArgs {
+impl TryFrom<StartArgs> for starting::StartArgs {
     type Error = Failure;
 
     fn try_from(args: StartArgs) -> Result<Self, Self::Error> {
-        let context = match args.context.as_str() {
-            "-" => stdin_text(),
-            file => fs::read_to_string(Path::new(file)),
-        };
         Ok(Self {
             ticket: args.ticket,
             kind: args.kind,
             repository: args.repository,
-            context: context
-                .map_err(Failure::Context)?
-                .parse()
-                .map_err(Failure::BlankContext)?,
-            model: args.model,
-            permission_mode: args.permission_mode,
+            context: context(&args.context)?,
+            worker: args.worker.into(),
             previous: args.previous,
         })
     }
+}
+
+impl TryFrom<ContinueArgs> for continuing::ContinueArgs {
+    type Error = Failure;
+
+    fn try_from(args: ContinueArgs) -> Result<Self, Self::Error> {
+        Ok(Self {
+            run: args.run,
+            because: args.because,
+            context: context(&args.context)?,
+            worker: args.worker.into(),
+            approval: match args.approved {
+                true => Approval::Given,
+                false => Approval::NotGiven,
+            },
+        })
+    }
+}
+
+impl From<EndArgs> for ending::EndArgs {
+    fn from(args: EndArgs) -> Self {
+        Self {
+            run: args.run,
+            verdict: args.verdict,
+            reason: args.reason,
+        }
+    }
+}
+
+fn context(file: &str) -> Result<Passage, Failure> {
+    let text = match file {
+        "-" => stdin_text(),
+        file => fs::read_to_string(Path::new(file)),
+    };
+    text.map_err(Failure::Context)?
+        .parse()
+        .map_err(Failure::BlankContext)
 }

@@ -5,19 +5,30 @@ use atelier_core::domain::run::{self, WorkspaceId};
 use atelier_core::domain::ticket;
 use atelier_core::studio::acceptance::{Accepted, Unmet};
 use atelier_core::studio::cleanup::{Archived, Cleaning, Kept};
+use atelier_core::studio::leases::Leases;
 use atelier_core::studio::merging::{Landing, Merged};
-use atelier_core::studio::tickets::Edited;
+use atelier_core::studio::tickets::{Edited, StoredTicket};
+use atelier_core::studio::triage::Scrapped;
 use jiff::Timestamp;
 use serde::Serialize;
 
-use crate::output::{json, line};
+use crate::output::{TicketJson, UnreadableJson, json};
 
 #[derive(Serialize)]
 struct MergedJson<'a> {
     ticket: &'a ticket::Id,
     status: ticket::Status,
     merged: Vec<LandingJson<'a>>,
-    kept: Vec<KeptJson<'a>>,
+    #[serde(flatten)]
+    uncleaned: UncleanedJson<'a>,
+}
+
+#[derive(Serialize)]
+struct SettledJson<'a> {
+    #[serde(flatten)]
+    ticket: TicketJson<'a>,
+    #[serde(flatten)]
+    uncleaned: UncleanedJson<'a>,
 }
 
 #[derive(Serialize)]
@@ -31,7 +42,27 @@ struct LandingJson<'a> {
 #[derive(Serialize)]
 struct CleaningJson<'a> {
     archived: Vec<ArchivedJson<'a>>,
+    #[serde(flatten)]
+    uncleaned: UncleanedJson<'a>,
+}
+
+#[derive(Serialize)]
+struct UncleanedJson<'a> {
     kept: Vec<KeptJson<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unreadable: Vec<UnreadableJson<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cleaning_error: Option<String>,
+}
+
+impl<'a> From<&'a Cleaning> for UncleanedJson<'a> {
+    fn from(cleaning: &'a Cleaning) -> Self {
+        Self {
+            kept: cleaning.kept.iter().map(KeptJson::from).collect(),
+            unreadable: UnreadableJson::list(&cleaning.unreadable),
+            cleaning_error: cleaning.failure.as_ref().map(ToString::to_string),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -41,7 +72,7 @@ struct ArchivedJson<'a> {
 }
 
 #[derive(Serialize)]
-pub(crate) struct KeptJson<'a> {
+struct KeptJson<'a> {
     run: &'a run::Id,
     workspace: &'a WorkspaceId,
     reason: String,
@@ -71,10 +102,30 @@ pub(crate) fn unmet(unmet: &[Unmet]) {
 pub(crate) fn accepted_text(accepted: &Accepted) -> io::Result<()> {
     let ticket = &accepted.stored.ticket;
     let id = &ticket.id;
-    line(&match (ticket.fields.status, accepted.edited) {
+    let mut out = io::stdout().lock();
+    let text = match (ticket.fields.status, accepted.edited) {
         (ticket::Status::Done, _) => format!("accepted {id}; it has no PR to merge, so it is done"),
         (_, Edited::Changed) => format!("accepted {id}; it can be merged"),
         (_, Edited::Unchanged) => format!("{id} was already accepted; nothing changed"),
+    };
+    writeln!(out, "{text}")?;
+    kept_texts(&mut out, &accepted.cleaning)
+}
+
+pub(crate) fn scrapped_text(scrapped: &Scrapped) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    writeln!(out, "scrapped {}", scrapped.stored.ticket.id)?;
+    kept_texts(&mut out, &scrapped.cleaning)
+}
+
+pub(crate) fn settled_json(
+    stored: &StoredTicket,
+    cleaning: &Cleaning,
+    leases: &Leases,
+) -> io::Result<()> {
+    json(&SettledJson {
+        ticket: TicketJson::full(stored, leases),
+        uncleaned: UncleanedJson::from(cleaning),
     })
 }
 
@@ -93,7 +144,7 @@ pub(crate) fn merged_json(merged: &Merged) -> io::Result<()> {
                 merged_at: landing.merged_at,
             })
             .collect(),
-        kept: merged.kept.iter().map(KeptJson::from).collect(),
+        uncleaned: UncleanedJson::from(&merged.cleaning),
     })
 }
 
@@ -113,10 +164,7 @@ pub(crate) fn merged_text(merged: &Merged) -> io::Result<()> {
     }
     let ticket = &merged.stored.ticket;
     writeln!(out, "{} is {}", ticket.id, ticket.fields.status)?;
-    merged
-        .kept
-        .iter()
-        .try_for_each(|kept| kept_text(&mut out, kept))
+    kept_texts(&mut out, &merged.cleaning)
 }
 
 pub(crate) fn cleaning_json(cleaning: &Cleaning) -> io::Result<()> {
@@ -126,7 +174,7 @@ pub(crate) fn cleaning_json(cleaning: &Cleaning) -> io::Result<()> {
             .iter()
             .map(|Archived { run, workspace }| ArchivedJson { run, workspace })
             .collect(),
-        kept: cleaning.kept.iter().map(KeptJson::from).collect(),
+        uncleaned: UncleanedJson::from(cleaning),
     })
 }
 
@@ -135,15 +183,38 @@ pub(crate) fn cleaning_text(cleaning: &Cleaning) -> io::Result<()> {
     for Archived { run, workspace } in &cleaning.archived {
         writeln!(out, "archived the workspace {workspace} of {run}")?;
     }
-    let mut kept = cleaning.kept.iter();
-    kept.try_for_each(|kept| kept_text(&mut out, kept))
+    kept_texts(&mut out, cleaning)
 }
 
-pub(crate) fn kept_text(out: &mut impl Write, kept: &Kept) -> io::Result<()> {
-    let Kept {
+fn kept_texts(out: &mut impl Write, cleaning: &Cleaning) -> io::Result<()> {
+    for Kept {
         run,
         workspace,
         reason,
-    } = kept;
-    writeln!(out, "kept the workspace {workspace} of {run}: {reason}")
+    } in &cleaning.kept
+    {
+        writeln!(out, "kept the workspace {workspace} of {run}: {reason}")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use atelier_core::studio::error::StudioError;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_cleanup_that_failed_does_not_look_like_a_complete_one() {
+        let complete = Cleaning::default();
+        let failed = Cleaning {
+            failure: Some(StudioError::NoWorker("t-7k2m-01".parse().unwrap())),
+            ..Cleaning::default()
+        };
+        let [complete, failed] = [complete, failed]
+            .map(|cleaning| serde_json::to_value(UncleanedJson::from(&cleaning)).unwrap());
+        assert_eq!(complete, json!({"kept": []}));
+        assert!(failed["cleaning_error"].is_string(), "{failed}");
+    }
 }

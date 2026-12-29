@@ -33,10 +33,6 @@ impl WaitArgs {
             let fields = fields.join(", ");
             eprintln!("atelier: ignored fields in the report of {run}: {fields}");
         }
-        for kept in &waited.kept {
-            let (run, workspace, reason) = (&kept.run, &kept.workspace, &kept.reason);
-            eprintln!("atelier: kept the workspace {workspace} of {run}: {reason}");
-        }
         match self.context.json {
             true => output::wait::json(&waited)?,
             false => output::wait::text(&waited)?,

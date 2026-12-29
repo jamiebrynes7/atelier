@@ -5,6 +5,7 @@ use serde_json::json;
 use crate::dispatcher::{ALICE, BOB, CONTEXT, Dispatcher, STUDIO, sandbox, wait_until};
 use crate::paseo::{Agent, Fault};
 use crate::support::{CHECKOUT_ROOT, HOST, checkout_address, stderr_of_refused, stdout_of};
+use crate::worker::Worker;
 
 const SITE: &str = "repositories/site/config.toml";
 const SITE_BRIEF: &str = "repositories/site/brief.md";
@@ -124,7 +125,7 @@ fn a_brief_holds_everything_the_worker_needs() {
         assert!(!brief.contains(absent), "{absent} is in: {brief}");
     }
 
-    dispatcher.start("probe", &[]);
+    dispatcher.start_in(&dispatcher.other_repository(), "probe");
     let brief = dispatcher.brief("02");
     assert!(brief.contains("`atelier_report`"), "{brief}");
     assert!(brief.contains("Don't open a pull request"), "{brief}");
@@ -222,12 +223,13 @@ fn a_host_at_its_cap_refuses_and_names_the_runs_with_slots() {
     let kinds = ["change", "probe", "change"];
     assert_eq!(kinds.len(), DEFAULT_CAP);
     let agents = kinds.map(|kind| {
-        let started = dispatcher.start(kind, &[]);
+        let started = dispatcher.start_in(&dispatcher.other_repository(), kind);
         started["worker"]["agent"].as_str().unwrap().to_owned()
     });
 
+    let another = dispatcher.another();
     let commits = sandbox.commits();
-    let error = dispatcher.fail("probe", &[]);
+    let error = another.fail("probe", &[]);
     for (number, agent) in ["01", "02", "03"].iter().zip(&agents) {
         let occupant = format!("{} (agent {agent})", dispatcher.run_id(number));
         assert!(error.contains(&occupant), "{error}");
@@ -236,7 +238,7 @@ fn a_host_at_its_cap_refuses_and_names_the_runs_with_slots() {
 
     dispatcher.cap_workers_at(DEFAULT_CAP + 1);
     dispatcher.start("probe", &[]);
-    let error = dispatcher.fail("probe", &[]);
+    let error = dispatcher.another().fail("probe", &[]);
     assert!(error.contains("at its cap of 4"), "{error}");
 }
 
@@ -254,23 +256,29 @@ fn a_slot_is_free_only_once_its_worker_is_known_to_be_gone() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(1);
+    let next = dispatcher.another();
+    let is_full = || {
+        let error = next.fail("probe", &[]);
+        assert!(error.contains("at its cap of 1"), "{error}");
+        error
+    };
     for gone in [Agent::Archived, Agent::Deleted] {
-        let started = dispatcher.start("probe", &[]);
+        let started = dispatcher.another().start("probe", &[]);
         let agent = started["worker"]["agent"].as_str().unwrap();
         sandbox.paseo.set(agent, Agent::Closed);
-        dispatcher.fail("probe", &[]);
+        is_full();
         sandbox.paseo.set(agent, gone);
     }
     dispatcher.start("probe", &[]);
 
-    let run = format!("{}/runs/03", dispatcher.folder);
+    let run = format!("{}/runs/01", dispatcher.folder);
     let content = sandbox.read(&format!("{run}/run.json"));
     sandbox.write(&format!("{run}/run.json"), "{");
-    let error = dispatcher.fail("probe", &[]);
-    assert!(error.contains("03 (unreadable"), "{error}");
+    let error = is_full();
+    assert!(error.contains("01 (unreadable"), "{error}");
     sandbox.write(&format!("{run}/run.json"), &content);
     sandbox.write(&format!("{run}/report.json"), "{}");
-    dispatcher.start("probe", &[]);
+    next.start("probe", &[]);
 }
 
 #[test]
@@ -295,7 +303,11 @@ fn dispatches_at_the_same_time_do_not_exceed_the_cap() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let pushed = dispatcher.site.push_from_elsewhere();
-    let starts: Vec<_> = (0..AT_ONCE).map(|_| dispatcher.spawn("probe")).collect();
+    let dispatchers: Vec<_> = (0..AT_ONCE).map(|_| dispatcher.another()).collect();
+    let starts: Vec<_> = dispatchers
+        .iter()
+        .map(|dispatcher| dispatcher.spawn("probe"))
+        .collect();
     let (started, refused): (Vec<_>, Vec<_>) = starts
         .into_iter()
         .map(|start| start.wait_with_output().unwrap())
@@ -306,7 +318,15 @@ fn dispatches_at_the_same_time_do_not_exceed_the_cap() {
         assert!(error.contains("at its cap of 3"), "{error}");
     }
     assert_eq!(sandbox.paseo.workspaces(), DEFAULT_CAP);
-    assert_eq!(dispatcher.recorded("01")["base_commit"], *pushed);
+    let has_run = |dispatcher: &&Dispatcher| {
+        let run = format!("{}/runs/01/run.json", dispatcher.folder);
+        sandbox.path(&run).exists()
+    };
+    let with_run: Vec<_> = dispatchers.iter().filter(has_run).collect();
+    assert_eq!(with_run.len(), DEFAULT_CAP);
+    for dispatcher in with_run {
+        assert_eq!(dispatcher.recorded("01")["base_commit"], *pushed);
+    }
 }
 
 #[test]
@@ -323,7 +343,7 @@ fn a_model_can_be_chosen_from_those_the_provider_has() {
     );
 
     let asked = |option| sandbox.paseo.option_of("run", option).unwrap();
-    dispatcher.start("change", &[]);
+    Worker::start(&dispatcher, "change").abandon();
     assert_eq!(
         (asked("--model"), asked("--mode")),
         ("large".into(), "auto".into())
@@ -556,7 +576,7 @@ fn a_branch_from_before_is_refused_and_kept() {
 fn a_second_dispatch_is_a_new_run_told_what_went_wrong() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    dispatcher.start("change", &[]);
+    Worker::start(&dispatcher, "change").abandon();
     let first = dispatcher.brief("01");
     sandbox.succeed(&["ticket", "edit", &dispatcher.ticket, "--title", "Hide PRs"]);
 
@@ -598,7 +618,7 @@ fn a_dispatch_blocks_no_other_writer_and_is_incomplete_when_killed() {
         (&recorded["worker"], &recorded["end"]),
         (&json!(null), &json!(null))
     );
-    let error = dispatcher.fail("change", &[]);
+    let error = dispatcher.another().fail("change", &[]);
     assert!(
         error.contains("01 (its dispatch has not finished)"),
         "{error}"

@@ -28,6 +28,7 @@ const VARIABLES: [&str; 8] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Name {
     Change,
+    Continue,
     Probe,
     AskingTheUser,
 }
@@ -43,15 +44,23 @@ impl Name {
     pub(crate) fn built_in(self) -> &'static str {
         match self {
             Self::Change => include_str!("change.md"),
+            Self::Continue => include_str!("continue.md"),
             Self::Probe => include_str!("probe.md"),
             Self::AskingTheUser => include_str!("asking-the-user.md"),
+        }
+    }
+
+    fn is_reviewed(self) -> bool {
+        match self {
+            Self::Change | Self::Continue => true,
+            Self::Probe | Self::AskingTheUser => false,
         }
     }
 
     fn variables(self) -> impl Iterator<Item = &'static str> {
         VARIABLES
             .into_iter()
-            .filter(move |&variable| self == Self::Change || variable != REVIEW_LEVEL)
+            .filter(move |&variable| variable != REVIEW_LEVEL || self.is_reviewed())
     }
 }
 
@@ -61,6 +70,7 @@ impl FromStr for Name {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         match text {
             "change" => Ok(Self::Change),
+            "continue" => Ok(Self::Continue),
             "probe" => Ok(Self::Probe),
             "asking-the-user" => Ok(Self::AskingTheUser),
             _ => Err(InvalidName),
@@ -72,6 +82,7 @@ impl Display for Name {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(match self {
             Self::Change => "change",
+            Self::Continue => "continue",
             Self::Probe => "probe",
             Self::AskingTheUser => "asking-the-user",
         })
@@ -79,7 +90,7 @@ impl Display for Name {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("the instructions are `change`, `probe` and `asking-the-user`")]
+#[error("the instructions are `change`, `continue`, `probe` and `asking-the-user`")]
 pub struct InvalidName;
 
 #[derive(Debug)]
@@ -246,7 +257,12 @@ mod tests {
     use super::*;
     use crate::domain::host;
 
-    const ALL: [Name; 3] = [Name::Change, Name::Probe, Name::AskingTheUser];
+    const ALL: [Name; 4] = [
+        Name::Change,
+        Name::Continue,
+        Name::Probe,
+        Name::AskingTheUser,
+    ];
     const COMMIT: &str = "1e36698bc421c0d3fcce19d287afb10c4cef5397";
 
     fn fill(name: Name, source: &str, review_level: ReviewLevel) -> Result<String, Invalid> {
@@ -258,6 +274,7 @@ mod tests {
             base_commit: COMMIT.parse().unwrap(),
             criteria: Vec::new(),
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
+            continues: None,
             worker: None,
             accepted: None,
             end: None,
@@ -304,10 +321,12 @@ mod tests {
     }
 
     #[test]
-    fn the_review_level_is_known_for_a_change_only() {
+    fn the_review_level_is_known_only_where_a_change_is_reviewed() {
         let source = "a\n{% if review_level == \"light\" %}b{% else %}c{% endif %}";
         for (level, text) in [(ReviewLevel::Light, "a\nb"), (ReviewLevel::Full, "a\nc")] {
-            assert_eq!(fill(Name::Change, source, level).unwrap(), text);
+            for name in [Name::Change, Name::Continue] {
+                assert_eq!(fill(name, source, level).unwrap(), text);
+            }
         }
         for name in [Name::Probe, Name::AskingTheUser] {
             let error = error(name, source);
@@ -497,6 +516,32 @@ mod tests {
                 assert!(text.contains(rule), "{rule} is not in: {text}");
             }
             assert!(!text.contains("skill"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_continued_run_asks_for_a_review_only_if_the_level_is_full() {
+        for (level, user_review) in [
+            (ReviewLevel::Full, "5. If the fix changes behaviour, ask"),
+            (ReviewLevel::Light, "5. The user has decided"),
+        ] {
+            let text = fill(Name::Continue, Name::Continue.built_in(), level).unwrap();
+            let steps: Vec<_> = text.lines().take_while(|line| !line.is_empty()).collect();
+            let expected = [
+                "1. Find the cause before you change anything",
+                "2. Fix it with as small a change as possible",
+                "3. Have subagents review",
+                "4. If the fix changes what the user sees",
+                user_review,
+                "6. Amend the commit",
+            ];
+            assert_eq!(steps.len(), expected.len(), "{text}");
+            for (step, start) in steps.iter().zip(expected) {
+                assert!(step.starts_with(start), "{step}");
+            }
+            for rule in ["git push --force-with-lease", "rebase without conflicts"] {
+                assert!(text.contains(rule), "{rule} is not in: {text}");
+            }
         }
     }
 }

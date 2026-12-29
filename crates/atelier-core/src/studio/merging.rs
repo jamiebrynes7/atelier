@@ -11,7 +11,7 @@ use crate::github::pull_request::{Obstacle, PullRequest, Readiness, Target};
 use crate::program::ask_each;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
-use crate::studio::cleanup::Kept;
+use crate::studio::cleanup::Cleaning;
 use crate::studio::deliveries::{Delivery, close_if_delivered};
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
@@ -28,7 +28,7 @@ pub enum Approval {
 pub struct Merged {
     pub stored: StoredTicket,
     pub landed: Vec<Landing>,
-    pub kept: Vec<Kept>,
+    pub cleaning: Cleaning,
     pub refusal: Option<StudioError>,
 }
 
@@ -112,9 +112,10 @@ impl Studio {
             Err(refusal) if landed.is_empty() => return Err(refusal),
             result => result.err(),
         };
+        let stored = self.ticket(id)?;
         Ok(Merged {
-            kept: self.clean_runs_of(id)?,
-            stored: self.ticket(id)?,
+            cleaning: self.clean_if_closed(&stored),
+            stored,
             landed,
             refusal,
         })
@@ -256,12 +257,7 @@ impl Studio {
         } in runs
         {
             let mut record = record.clone();
-            let end = End {
-                at: merge.at,
-                outcome: Outcome::Landed,
-                failed_dispatch: None,
-            };
-            let ended = record.finish(run, end);
+            let ended = record.finish(run, End::new(merge.at, Outcome::Landed));
             change.record(id.clone(), ended);
             change.save_run(run.clone(), record);
             landed.push(Landing {

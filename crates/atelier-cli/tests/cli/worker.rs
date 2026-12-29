@@ -2,7 +2,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 
-use crate::dispatcher::Dispatcher;
+use crate::dispatcher::{ALICE, Dispatcher};
 use crate::support::Sandbox;
 
 pub const PR: &str = "https://github.com/me/site/pull/41";
@@ -19,7 +19,14 @@ impl<'a> Worker<'a> {
     }
 
     pub fn start_in(dispatcher: &'a Dispatcher<'a>, repository: &str, kind: &str) -> Self {
-        let started = dispatcher.start_in(repository, kind);
+        Self::of(dispatcher, &dispatcher.start_in(repository, kind))
+    }
+
+    pub fn start_elsewhere(dispatcher: &'a Dispatcher<'a>, kind: &str) -> Self {
+        Self::start_in(dispatcher, &dispatcher.other_repository(), kind)
+    }
+
+    pub fn of(dispatcher: &'a Dispatcher<'a>, started: &Value) -> Self {
         let id = started["id"].as_str().unwrap();
         Self {
             dispatcher,
@@ -62,6 +69,36 @@ impl<'a> Worker<'a> {
             input["link"] = json!(link);
         }
         self.calls(minute, "atelier_request", &input);
+    }
+
+    pub fn abandon(&self) {
+        self.sandbox().paseo.end_turn(&self.agent);
+        self.dispatcher.end(&self.number, "abandoned");
+    }
+
+    pub fn continued(&self, because: &str, options: &[&str]) -> Self {
+        let id = self.id();
+        let args = [self.dispatcher.continuing(&id, because), options.to_vec()].concat();
+        let args = [&args[..], &["--json"]].concat();
+        let started = self.sandbox().succeed_as(ALICE, &args);
+        Self::of(self.dispatcher, &serde_json::from_str(&started).unwrap())
+    }
+
+    pub fn worktree(&self) -> String {
+        let listed = self.dispatcher.site.git(&["worktree", "list"]);
+        let ticket = &self.dispatcher.ticket;
+        let line = listed.lines().find(|line| line.contains(ticket.as_str()));
+        line.unwrap().split_whitespace().next().unwrap().to_owned()
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        let worktree = self.worktree();
+        self.sandbox().git(&[&["-C", &worktree], args].concat())
+    }
+
+    pub fn commit(&self) -> String {
+        self.git(&["commit", "--quiet", "--allow-empty", "-m", "work"]);
+        self.git(&["rev-parse", "HEAD"]).trim().to_owned()
     }
 
     pub fn collect(&self) -> Value {

@@ -140,6 +140,50 @@ pub enum StudioError {
         failure: FailedDispatch,
         unrecorded: Box<StudioError>,
     },
+    #[error("{run} is a {kind} in {repository} that is still open; {}", way_on(*.kind))]
+    OpenRun {
+        run: run::Id,
+        kind: run::Kind,
+        repository: repository::Name,
+    },
+    #[error("the turn of the worker of {run}, agent {agent}, has not ended")]
+    TurnNotEnded { run: run::Id, agent: agent::Id },
+    #[error("{} has uncommitted changes, left by an earlier run; commit them there or remove them first", .0.display())]
+    UncommittedWork(PathBuf),
+    #[error("the worktree {} is on no branch; finish or abort a rebase that is under way there, or switch it back to its branch", .0.display())]
+    OnNoBranch(PathBuf),
+    #[error("the worktree {} is on {current}, not on {expected}; switch it back first", directory.display())]
+    OnOtherBranch {
+        directory: PathBuf,
+        current: Branch,
+        expected: Branch,
+    },
+    #[error("only a change can be continued, and {0} is a probe")]
+    NotAChange(run::Id),
+    #[error("{run} has already ended, as {outcome}")]
+    AlreadyEnded { run: run::Id, outcome: run::Outcome },
+    #[error("{by} already continues {run} and is still open; continue or end {by} instead")]
+    AlreadyContinued { run: run::Id, by: run::Id },
+    #[error(
+        "{run} can go on only while its ticket is ready or accepted, and the ticket is {status}"
+    )]
+    NotContinuable {
+        run: run::Id,
+        status: ticket::Status,
+    },
+    #[error(
+        "the workspace of {0} is gone, so its work can't go on there; end it and start a new run"
+    )]
+    WorkspaceGone(run::Id),
+    #[error("the worker of {0} has made a report that is not saved; collect it first")]
+    NotCollected(run::Id),
+    #[error(
+        "{count} runs have already tried to repair CI of {pull_request}, so the user has to approve another"
+    )]
+    CiKeepsFailing {
+        pull_request: PullRequest,
+        count: usize,
+    },
     #[error("the dispatch of {0} has not finished, so it has no worker")]
     NoWorker(run::Id),
     #[error("{run} ended as {outcome} without a report")]
@@ -246,6 +290,13 @@ pub enum StudioError {
 fn dispatchable(kind: run::Kind) -> String {
     let statuses: Vec<_> = kind.accepts().iter().map(ToString::to_string).collect();
     statuses.join(" or ")
+}
+
+fn way_on(kind: run::Kind) -> &'static str {
+    match kind {
+        run::Kind::Change => "continue it, or end it first",
+        run::Kind::Probe => "collect its report, or end it first",
+    }
 }
 
 fn held(occupants: &[Occupant]) -> String {

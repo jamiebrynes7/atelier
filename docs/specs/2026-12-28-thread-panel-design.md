@@ -24,6 +24,15 @@ the tickets that thread holds and, for each, its history. The board shows the sa
 > - What was returned to a thread is stored in the studio's git directory, in a file for each thread, and is
 >   never committed.
 
+> **Changed on 2026-12-29, with `atelier run continue`:**
+>
+> - There is no "Worker resumed" event, because workers are not resumed. A new run goes on instead, and
+>   its `run_started` has `continues`, the earlier run, and `because`: `ci`, `conflict`, `gap`, `user` or
+>   `gone`. The attempt for CI is not recorded; count the `run_started` with `ci`. The panel can show
+>   "Fixing CI" from that event.
+> - The worker of a run that was continued is archived on purpose. That is not recorded as
+>   `worker_stopped`.
+
 ## Problem
 
 A thread with several tickets in flight gives no overview of them, short of asking it. What happened

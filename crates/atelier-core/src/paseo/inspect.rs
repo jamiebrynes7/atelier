@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::domain::agent::Id;
 use crate::domain::worker::{Model, PermissionMode, Provider, Settings};
-use crate::paseo::{Answer, CLOSED, ERROR, Error, IDLE};
+use crate::paseo::{Answer, CLOSED, ERROR, Error, IDLE, PATIENCE};
 
 const NO_MODEL: &str = "-";
 const MODE_IF_UNKNOWN: &str = "default";
@@ -63,6 +63,23 @@ impl Inspected {
             provider: self.provider,
             model: self.model.filter(|model| model.as_ref() != NO_MODEL),
             permission_mode: self.mode.filter(is_known),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Turn {
+    Ended,
+    Going,
+}
+
+impl Turn {
+    pub(crate) fn of(agent: &Id) -> Result<Self, Error> {
+        match Inspected::of(agent, PATIENCE) {
+            Ok(inspected) if inspected.is_between_turns() => Ok(Self::Ended),
+            Ok(_) => Ok(Self::Going),
+            Err(error) if error.is_agent_not_found() => Ok(Self::Ended),
+            Err(error) => Err(error),
         }
     }
 }

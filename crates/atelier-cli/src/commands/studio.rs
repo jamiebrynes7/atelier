@@ -24,7 +24,7 @@ pub(crate) enum StudioCommand {
     Instructions {
         #[command(flatten)]
         context: Context,
-        #[arg(value_name = "change|probe|asking-the-user")]
+        #[arg(value_name = "change|continue|probe|asking-the-user")]
         name: instructions::Name,
     },
 }

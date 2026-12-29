@@ -4,8 +4,15 @@ use crate::domain::history::Event;
 use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::{agent, criteria, workstream};
 use crate::studio::Studio;
+use crate::studio::cleanup::Cleaning;
 use crate::studio::error::StudioError;
 use crate::studio::tickets::{Edited, StoredTicket, now};
+
+#[derive(Debug)]
+pub struct Scrapped {
+    pub stored: StoredTicket,
+    pub cleaning: Cleaning,
+}
 
 impl Studio {
     pub fn mark_ready(
@@ -142,14 +149,17 @@ impl Studio {
         &self,
         id: &ticket::Id,
         thread: Option<&agent::Id>,
-    ) -> Result<StoredTicket, StudioError> {
+    ) -> Result<Scrapped, StudioError> {
         let message = format!("ticket: scrap {id}");
         let (stored, _) = self.change_unless_held(id, thread, &message, |ticket| {
             refuse_closed(ticket)?;
             ticket.fields.status = ticket::Status::Scrapped;
             Ok(())
         })?;
-        Ok(stored)
+        Ok(Scrapped {
+            cleaning: self.clean_if_closed(&stored),
+            stored,
+        })
     }
 
     pub fn reopen_ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {

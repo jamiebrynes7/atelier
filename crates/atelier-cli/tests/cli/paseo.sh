@@ -13,12 +13,22 @@ answer() {
     echo "$1"
     exit 0
 }
+change_agent() {
+    sed "$2" "$1" > "$1.new"
+    mv "$1.new" "$1"
+}
+archive_agent() {
+    change_agent "$1" 's/"Archived":false/"Archived":true/; s/"archivedAt":null/"archivedAt":"2040-01-01T11:00:00Z"/'
+}
 got() {
     echo "\"Provider\":\"$provider\",\"Model\":\"${model:-large}\",\"Mode\":\"${mode:-auto}\",\"AvailableModes\":[{\"id\":\"auto\"},{\"id\":\"plan\"}]"
 }
 [ -f hanging ] && exec sleep 600
 [ -f garbled ] && echo "what?" && exit 0
 [ -f unreachable ] && refuse DAEMON_UNREACHABLE "Cannot reach the daemon"
+[ -f "hold-$command" ] && mv "hold-$command" "held-$command" && {
+    while [ -f "held-$command" ]; do sleep 0.02; done
+}
 while [ -f "paused-$command" ]; do sleep 0.02; done
 [ -f "refusing-$command" ] && {
     [ "$command" = run ] && echo "Using workspace" >&2
@@ -102,9 +112,7 @@ workspace-archive)
     fi
     rm "workspaces/$3"
     for agent in $(grep -l "\"$3\"" agents/* 2>/dev/null); do
-        sed -e 's/"Archived":false/"Archived":true/' \
-            -e 's/"archivedAt":null/"archivedAt":"2040-01-01T11:00:00Z"/' "$agent" > "$agent.new"
-        mv "$agent.new" "$agent"
+        archive_agent "$agent"
     done
     answer "{\"status\":\"archived\"$kept}"
     ;;
@@ -126,6 +134,19 @@ run)
     printf '%s' "$PASEO_AGENT_ID" > "parents/$agent"
     echo "Using workspace $workspace" >&2
     answer "{\"agentId\":\"$agent\",\"status\":\"running\"}"
+    ;;
+stop)
+    [ -f "agents/$2" ] || refuse AGENT_NOT_FOUND "Agent not found: $2"
+    change_agent "agents/$2" 's/"running"/"idle"/g'
+    answer "{\"agentId\":\"$2\"}"
+    ;;
+archive)
+    case " $* " in *" --force "*) refuse FORCED "The fake never archives by force" ;; esac
+    [ -f "agents/$2" ] || refuse AGENT_NOT_FOUND "Agent not found: $2"
+    grep -q '"Archived":true' "agents/$2" && refuse AGENT_ALREADY_ARCHIVED "Agent $2 is already archived"
+    grep -q '"Status":"running"' "agents/$2" && refuse AGENT_RUNNING "Agent $2 is currently running"
+    archive_agent "agents/$2"
+    answer "{\"agentId\":\"$2\",\"status\":\"archived\"}"
     ;;
 *) refuse UNKNOWN_COMMAND "The fake does not know: $command" ;;
 esac

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::checkout::Checkout;
 use crate::domain::agent;
 use crate::domain::repository::{Branch, Commit};
 use crate::domain::run::WorkspaceId;
@@ -59,6 +60,11 @@ impl Workspace {
             .filter(|listed| listed.name == title)
             .map(|listed| listed.workspace)
             .collect())
+    }
+
+    pub(crate) fn branch(&self) -> Option<Branch> {
+        let worktree = Checkout::containing(&self.directory).ok()?;
+        worktree.current_branch().ok()?
     }
 
     pub(crate) fn start(&self, agent: &NewAgent) -> Result<agent::Id, Error> {

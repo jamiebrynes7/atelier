@@ -4,12 +4,15 @@ use serde_json::json;
 
 use crate::dispatcher::{Dispatcher, sandbox};
 use crate::support::{Sandbox, stdout_of};
+use crate::worker::Worker;
 
 const CHANGE: &str = "instructions/change.md";
+const CONTINUE: &str = "instructions/continue.md";
 const PROBE: &str = "instructions/probe.md";
 const ASKING: &str = "instructions/asking-the-user.md";
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("change", CHANGE),
+    ("continue", CONTINUE),
     ("probe", PROBE),
     ("asking-the-user", ASKING),
 ];
@@ -31,13 +34,17 @@ fn a_brief_takes_two_sections_from_the_studio_and_no_other() {
     );
     sandbox.write(PROBE, "Probe {{ repository }}.\n");
     sandbox.write(ASKING, "Ask {{ title }} by post.\n");
-    dispatcher.start("change", &[]);
+    sandbox.write(CONTINUE, "Go on at level {{ review_level }}.\n");
+    let first = Worker::start(&dispatcher, "change");
+    sandbox.paseo.end_turn(&first.agent);
+    first.continued("gone", &[]).abandon();
     dispatcher.start("probe", &[]);
 
     let ticket = &dispatcher.ticket;
     for (number, work) in [
         ("01", format!("Take {ticket} at level\nfull.\n")),
-        ("02", "Probe site.\n".to_owned()),
+        ("02", "Go on at level full.\n".to_owned()),
+        ("03", "Probe site.\n".to_owned()),
     ] {
         let brief = dispatcher.brief(number);
         assert_eq!(section(&brief, "How to work"), work);
@@ -54,10 +61,16 @@ fn a_brief_takes_two_sections_from_the_studio_and_no_other() {
 fn the_built_in_text_saved_unchanged_gives_the_same_brief() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    dispatcher.cap_workers_at(4);
-    for kind in ["change", "probe"] {
-        dispatcher.start(kind, &[]);
-    }
+    let brief_of_each = || {
+        let dispatcher = dispatcher.another();
+        let first = Worker::start(&dispatcher, "change");
+        sandbox.paseo.end_turn(&first.agent);
+        first.continued("gone", &[]).abandon();
+        Worker::start(&dispatcher, "probe").abandon();
+        let briefs = ["01", "02", "03"].map(|number| dispatcher.brief(number));
+        briefs.map(|brief| brief.replace(&dispatcher.ticket, "t-0000"))
+    };
+    let before = brief_of_each();
     let mut saved = Vec::new();
     for (name, path) in FILES {
         fs::create_dir_all(sandbox.path("instructions")).unwrap();
@@ -67,14 +80,7 @@ fn the_built_in_text_saved_unchanged_gives_the_same_brief() {
         saved.push(path);
     }
     sandbox.succeed(&[&["commit"][..], &saved].concat());
-    for kind in ["change", "probe"] {
-        dispatcher.start(kind, &[]);
-    }
-    for (before, after) in [("01", "03"), ("02", "04")] {
-        let [before_id, after_id] = [before, after].map(|number| dispatcher.run_id(number));
-        let after = dispatcher.brief(after).replace(&after_id, &before_id);
-        assert_eq!(after, dispatcher.brief(before));
-    }
+    assert_eq!(brief_of_each(), before);
 }
 
 #[test]

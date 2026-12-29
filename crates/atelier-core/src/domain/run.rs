@@ -6,8 +6,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::domain::continuation::Continuation;
 use crate::domain::criteria::Criterion;
 use crate::domain::history::{self, Event, RunEnd};
+use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit};
 use crate::domain::title::Title;
 use crate::domain::worker::{Model, PermissionMode, Provider, Settings};
@@ -23,6 +25,8 @@ pub struct Run {
     pub base_commit: Commit,
     pub criteria: Vec<Criterion>,
     pub dispatched_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<Continuation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<Worker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,6 +51,12 @@ impl Run {
 
     pub(crate) fn outcome(&self) -> Option<Outcome> {
         self.end.as_ref().map(|end| end.outcome)
+    }
+
+    pub(crate) fn goes_on_from(&self, earlier: &Id) -> bool {
+        let continues = self.continues.as_ref();
+        let is_named = continues.is_some_and(|continues| continues.run == *earlier);
+        is_named && (self.worker.is_some() || self.end.is_none())
     }
 
     pub(crate) fn accepted_commit(&self) -> Option<&Commit> {
@@ -247,7 +257,20 @@ pub struct End {
     pub at: Timestamp,
     pub outcome: Outcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Passage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_dispatch: Option<FailedDispatch>,
+}
+
+impl End {
+    pub(crate) fn new(at: Timestamp, outcome: Outcome) -> Self {
+        Self {
+            at,
+            outcome,
+            reason: None,
+            failed_dispatch: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,6 +328,12 @@ pub enum Leftover {
         agent: Option<agent::Id>,
         reason: String,
     },
+    Worker {
+        workspace: WorkspaceId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<agent::Id>,
+        reason: String,
+    },
     Directory {
         path: PathBuf,
         reason: String,
@@ -340,6 +369,20 @@ impl Display for Leftover {
                 }
                 write!(f, " ({reason})")
             }
+            Self::Worker {
+                workspace,
+                agent,
+                reason,
+            } => {
+                match agent {
+                    Some(agent) => write!(f, "the agent {agent}")?,
+                    None => write!(f, "possibly a new agent")?,
+                }
+                write!(
+                    f,
+                    " in the workspace {workspace}, to be archived without the workspace before the next start ({reason})"
+                )
+            }
             Self::Directory { path, reason } => {
                 write!(f, "the directory {} ({reason})", path.display())
             }
@@ -355,6 +398,7 @@ impl Display for Leftover {
 #[serde(rename_all = "snake_case")]
 pub enum Step {
     CreateWorktree,
+    SwitchBranch,
     StartWorker,
     RecordWorker,
 }
@@ -363,6 +407,7 @@ impl Display for Step {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.pad(match self {
             Self::CreateWorktree => "create the worktree",
+            Self::SwitchBranch => "switch the worktree to the branch of the run",
             Self::StartWorker => "start the worker",
             Self::RecordWorker => "record the worker",
         })

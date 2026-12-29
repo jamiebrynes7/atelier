@@ -39,18 +39,54 @@ The thread that holds a ticket starts a worker for it:
 atelier run start <ticket> --kind change --repo atelier --context task.md
 ```
 
-The worker gets its own worktree, on a new branch from the latest commit of the base branch, and a
-brief that needs no access to the studio. `--context` is what the thread writes for it; atelier adds
+The worker gets a worktree of the project, on a new branch from the latest commit of the base branch,
+and a brief that needs no access to the studio. `--context` is what the thread writes for it; atelier adds
 the ticket's title and criteria, the repository's `brief.md`, how to work and how to report. A `change` delivers a
 `ready` ticket as a PR. A `probe` answers a question, also for a draft in a workstream, and is never
 merged. The provider, model and permission mode come from `[worker]` in the settings. Each run is
 recorded in the ticket's folder, under `runs/`.
 
-The studio decides how its workers work and how they reach you, in up to three files:
+All runs of a ticket in one repository share one workspace in Paseo, with its worktree. The first run
+creates it, and a later one switches it to a branch of its own; the earlier branches stay. `run start`
+is refused while an earlier run of the ticket in that repository is open, which it is until it has
+ended, also after its report. It is refused too while an earlier worker there is in the middle of a
+turn, or if the worktree has uncommitted changes, which atelier never discards. The earlier workers are
+archived once the new one has started.
+
+When a PR needs more work, a new worker goes on in the same workspace, on the same branch and PR:
+
+```bash
+atelier run continue <run> --because ci --context failure.md
+```
+
+The reason is `ci` (CI failed), `conflict` (the PR conflicts with its base branch), `gap` (a criterion
+isn't really met), `user` (you want something changed after approving) or `gone` (the worker stopped or
+disappeared before it reported). The new run has a brief of its own, with the reason, `--context`, the
+criteria, the PR and the last report. If the earlier run has reported, it stays open and both land with
+the PR. If not, it ends as `abandoned`, and the new run takes over its slot. An `accepted` ticket is
+`ready` again. After three runs for a failed CI on the same PR, another one needs `--approved`, with
+which the thread says that you agreed. Only a change can be continued, and only the last run in a line.
+
+A run that will never finish is ended by hand:
+
+```bash
+atelier run end <run> --as abandoned --reason "Not needed any more"
+```
+
+`abandoned` leaves the ticket as it is. `rejected` says that the design was wrong, so the ticket is a
+`draft` again; a worker's report that says `rejected` does the same. Both also end the earlier runs that
+this one continued. If the run never got a worker, because its dispatch was interrupted, `abandoned`
+ends that run alone. An open PR is named and not closed.
+
+Both commands are refused while the worker's turn has not ended, or if it made a report that is not
+saved yet.
+
+The studio decides how its workers work and how they reach you, in up to four files:
 
 ```
 instructions/
   change.md            # how to work, for a change
+  continue.md          # how to work, for a run that continues another
   probe.md             # how to work, for a probe
   asking-the-user.md   # how to ask you
 ```
@@ -69,8 +105,8 @@ atelier commit instructions/change.md
 To go back to the built-in text, `git rm` the file and commit that.
 
 The files are [Jinja](https://docs.rs/minijinja/latest/minijinja/syntax/) templates with the variables
-`run`, `ticket`, `title`, `repository`, `branch`, `base_branch` and `base_commit`. `change.md` also has
-`review_level`, which is `full` or `light`:
+`run`, `ticket`, `title`, `repository`, `branch`, `base_branch` and `base_commit`. `change.md` and
+`continue.md` also have `review_level`, which is `full` or `light`:
 
 ```
 {% if review_level == "full" %}
@@ -82,13 +118,13 @@ A line that holds only tags or comments leaves no empty line behind. A variable 
 sets inside a condition or loop can't be used after it. Set it before instead: a condition can then
 change it, a loop can't. There are no filters or tests, and a file can't include another.
 
-`atelier commit` and `run start` refuse an empty file, wrong syntax and an unknown variable. The rest
+`atelier commit`, `run start` and `run continue` refuse an empty file, wrong syntax and an unknown variable. The rest
 of the brief, such as the task and how to report, is atelier's own.
 
 A worker asks and reports through three tools: `atelier_request`, `atelier_request_done` and
 `atelier_report`. They come from Atelier's Paseo plugin, which gives them only to the workers that
-`run start` created and refuses a report that is incomplete. Each call stays in the worker's chat.
-`run start` needs the plugin to be running in Paseo; every other command works without it. To install
+atelier started and refuses a report that is incomplete. Each call stays in the worker's chat.
+`run start` and `run continue` need the plugin to be running in Paseo; every other command works without it. To install
 it, with plugins turned on in Paseo:
 
 ```bash
@@ -110,7 +146,7 @@ atelier run requests
 history. It checks the report again and, if something is wrong, names every problem and saves nothing.
 A probe ends with its report, and so does a change that reports `rejected` or `failed`. A `completed`
 change stays open, and a newer report replaces the saved one until the run has ended. `show` prints a
-run with its report, its open request and what GitHub says about its PR: the newest commit, the checks,
+run with the runs it continues and is continued by, its report, its open request and what GitHub says about its PR: the newest commit, the checks,
 and whether it is ready to merge or why not. `requests` lists what the workers of all active runs are
 waiting for, with the link to answer it.
 
@@ -130,7 +166,7 @@ and prints the ticket, the run and the event, with `--json` as JSON:
   GitHub creates some checks late. If CI passed and the PR still can't be merged, it says why.
 - the PR was merged or closed on GitHub, or has a conflict.
 - the worker failed, is archived or deleted, or stopped: it was idle for 20 minutes without a report or
-  an open request.
+  an open request. The worker of a run that was continued no longer counts.
 
 It checks every 30 seconds and covers runs that start later. Each event is returned once, also one that
 happened while nothing was waiting, or that another command recorded first. After a wait that was
@@ -169,9 +205,11 @@ GitHub decides whether a PR is ready, so name the checks that a merge needs as r
 there. Without one, a check that GitHub creates late can be missed, and a repository without CI is
 ready at once. Both commands need [`gh`](https://cli.github.com), logged in.
 
-When a run ends, its worker and workspace are archived in Paseo. They are kept while the worker's turn
-hasn't ended, and if the worktree has uncommitted changes or a commit that no branch on GitHub has.
-`atelier run clean` tries again and lists what it had to keep, with the reasons.
+When a ticket closes, as `done` or `scrapped`, the workspaces of all its runs are archived in Paseo, with
+their workers. A workspace is kept while the turn of a worker in it hasn't ended, or if the worktree has
+uncommitted changes. That of a change is also kept if its commit is on no branch on GitHub. The ticket
+closes anyway, and the command names what it kept and why. `atelier run clean` tries again for all closed
+tickets.
 
 Once all tickets of a workstream are closed, `atelier workstream list` says that it waits for you to
 confirm it, which `atelier workstream done <workstream>` does.

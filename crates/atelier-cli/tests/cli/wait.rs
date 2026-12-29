@@ -117,7 +117,7 @@ fn a_report_that_ends_its_run_is_returned_also_after_a_wait_that_was_killed() {
 
     let killed = Waiter::start_with(&sandbox, Printed::KilledBefore, None);
     assert_eq!(killed.ended(), "01 answered");
-    assert!(sandbox.paseo.is_archived(&worker.agent));
+    assert!(!sandbox.paseo.is_archived(&worker.agent));
     assert_eq!(wait(&sandbox)["events"][0]["kind"], "answered");
 
     let nothing = json!({"ended": "nothing_in_flight", "events": []});
@@ -354,7 +354,8 @@ fn a_worker_at_a_permission_prompt_is_returned_once_for_each_prompt() {
 fn a_worker_that_failed_or_is_gone_is_returned_at_once() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let [failed, archived, deleted] = ["change"; 3].map(|kind| Worker::start(&dispatcher, kind));
+    let [failed, archived, deleted] =
+        ["change"; 3].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
     for (worker, state) in [
         (&failed, Agent::Failed),
         (&archived, Agent::Archived),
@@ -433,7 +434,7 @@ fn a_silent_worker_has_stopped_after_twenty_minutes_awake() {
 fn an_idle_worker_that_has_a_reason_to_be_idle_has_not_stopped() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let asking = Worker::start(&dispatcher, "change");
+    let asking = Worker::start_elsewhere(&dispatcher, "change");
     let reported = delivered(&dispatcher);
     asking.asks(1, "question", "Which date?", None);
     sandbox.paseo.end_turn(&asking.agent);
@@ -451,8 +452,8 @@ fn changes_at_the_same_time_are_returned_together_in_one_commit() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let merged = delivered(&dispatcher);
-    let asking = Worker::start(&dispatcher, "change");
-    let archived = Worker::start(&dispatcher, "probe");
+    let asking = Worker::start_elsewhere(&dispatcher, "change");
+    let archived = Worker::start_elsewhere(&dispatcher, "probe");
     sandbox.github.merge_by_hand(PR, HEAD);
     asking.asks(2, "question", "Which date?", None);
     sandbox.paseo.set(&archived.agent, Agent::Archived);
@@ -501,7 +502,7 @@ fn a_second_wait_is_refused_until_the_first_ends_or_is_killed() {
     let error = sandbox.fail_as(ALICE, &["wait"]);
     assert!(error.contains("already waiting"), "{error}");
 
-    let later = Worker::start(&dispatcher, "probe");
+    let later = Worker::start_elsewhere(&dispatcher, "probe");
     later.asks(1, "question", "Which date?", None);
     assert_eq!(first.next().unwrap(), "02 request_opened");
 
@@ -603,7 +604,8 @@ fn the_text_says_what_to_do_next() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(4);
-    let [asking, refused, prompted] = ["change"; 3].map(|kind| Worker::start(&dispatcher, kind));
+    let [asking, refused, prompted] =
+        ["change"; 3].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
     let reported = Worker::start(&dispatcher, "change");
     reported.reports(1, &change("completed"));
     refused.reports(1, &json!({"outcome": "completed"}));
@@ -754,7 +756,7 @@ fn an_outage_that_goes_on_is_shown_when_the_wait_ends() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     delivered(&dispatcher);
-    let asking = Worker::start(&dispatcher, "probe");
+    let asking = Worker::start_elsewhere(&dispatcher, "probe");
     sandbox.github.fail_with(GitHubFault::Unreachable);
     for ended in ["timed_out", "events"] {
         let args = ["wait", "--json", "--timeout", "0s"];

@@ -154,6 +154,32 @@ impl Git {
         self.run("branch", &["--quiet", "-D", name], &[]).map(drop)
     }
 
+    pub(crate) fn switch_to(&self, branch: &str) -> Result<(), GitError> {
+        self.run(
+            "switch",
+            &["--quiet", "--no-guess", "--no-overwrite-ignore", branch],
+            &[],
+        )
+        .map(drop)
+    }
+
+    pub(crate) fn switch_to_new(&self, branch: &str, commit: &str) -> Result<(), GitError> {
+        let options = [
+            "--quiet",
+            "--no-track",
+            "--no-overwrite-ignore",
+            "--create",
+            branch,
+            commit,
+        ];
+        self.run("switch", &options, &[]).map(drop)
+    }
+
+    pub(crate) fn merge_base(&self, one: &str, other: &str) -> Result<String, GitError> {
+        self.run("merge-base", &[one, other], &[])
+            .map(|output| output.trim_end().to_owned())
+    }
+
     pub(crate) fn commit_of(&self, reference: &str) -> Result<String, GitError> {
         let commit = format!("{reference}^{{commit}}");
         self.run("rev-parse", &["--verify", "--quiet", &commit], &[])

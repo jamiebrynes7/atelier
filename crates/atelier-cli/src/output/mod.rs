@@ -17,6 +17,7 @@ use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::instructions::{self, Origin};
 use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
+use atelier_core::studio::cleanup::Cleaning;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
 use atelier_core::studio::outside::Failure;
@@ -228,6 +229,13 @@ impl<'a> UnreadableJson<'a> {
 pub(crate) fn unreachable(failures: &[Failure]) {
     for Failure { source, reason } in failures {
         eprintln!("atelier: newer events may be missing, from {source}: {reason}");
+    }
+}
+
+pub(crate) fn unfinished(cleaning: &Cleaning) {
+    skipped(&cleaning.unreadable);
+    if let Some(error) = &cleaning.failure {
+        eprintln!("atelier: could not archive the workspaces of the ticket: {error}");
     }
 }
 

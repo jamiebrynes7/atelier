@@ -1,9 +1,11 @@
 use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::domain::continuation::Cause;
 use crate::domain::passage::Passage;
 use crate::domain::report::{ChangeOutcome, Findings};
 use crate::domain::request::{Ask, Link, Need};
@@ -242,6 +244,29 @@ pub struct RunStart {
     pub run_kind: run::Kind,
     pub repository: repository::Name,
     pub host: host::Name,
+    #[serde(flatten, deserialize_with = "both_or_neither")]
+    pub continued: Option<Continued>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Continued {
+    pub continues: run::Id,
+    pub because: Cause,
+}
+
+fn both_or_neither<'de, D: Deserializer<'de>>(given: D) -> Result<Option<Continued>, D::Error> {
+    #[derive(Deserialize)]
+    struct Given {
+        continues: Option<run::Id>,
+        because: Option<Cause>,
+    }
+
+    let Given { continues, because } = Given::deserialize(given)?;
+    match (continues, because) {
+        (Some(continues), Some(because)) => Ok(Some(Continued { continues, because })),
+        (None, None) => Ok(None),
+        _ => Err(D::Error::custom("`continues` and `because` go together")),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -331,12 +356,23 @@ impl From<Event> for Record {
                 run_kind,
                 repository,
                 host,
-            }) => Map::from_iter([
-                ("run".to_owned(), run.to_string().into()),
-                ("run_kind".to_owned(), run_kind.to_string().into()),
-                ("repository".to_owned(), repository.to_string().into()),
-                ("host".to_owned(), host.to_string().into()),
-            ]),
+                continued,
+            }) => {
+                let details = [
+                    ("run".to_owned(), run.to_string().into()),
+                    ("run_kind".to_owned(), run_kind.to_string().into()),
+                    ("repository".to_owned(), repository.to_string().into()),
+                    ("host".to_owned(), host.to_string().into()),
+                ];
+                let continued = continued.map(|Continued { continues, because }| {
+                    [
+                        ("continues".to_owned(), continues.to_string().into()),
+                        ("because".to_owned(), because.to_string().into()),
+                    ]
+                });
+                let continued = continued.into_iter().flatten();
+                details.into_iter().chain(continued).collect()
+            }
             Kind::Reported(ChangeReported {
                 run,
                 outcome,
@@ -458,6 +494,7 @@ mod tests {
     fn the_start_and_end_of_a_run_survive_a_round_trip() {
         for details in [
             r#""kind":"run_started","host":"local","repository":"site","run":"t-a-01","run_kind":"probe""#,
+            r#""kind":"run_started","because":"ci","continues":"t-a-01","host":"local","repository":"site","run":"t-a-01","run_kind":"change""#,
             r#""kind":"reported","met":2,"outcome":"completed","run":"t-a-01","total":3"#,
             r#""kind":"answered","answer":"Yes\nBut slowly","run":"t-a-01""#,
             r#""kind":"run_ended","outcome":"failed","run":"t-a-01""#,
@@ -476,6 +513,20 @@ mod tests {
             assert_eq!(serde_json::to_string(&event(&line)).unwrap(), line);
             let damaged = line.replace(r#","run":"t-a-01""#, "");
             assert!(serde_json::from_str::<Event>(&damaged).is_err());
+        }
+    }
+
+    #[test]
+    fn a_continuation_that_cannot_be_read_is_not_taken_for_a_fresh_start() {
+        for damaged in [
+            r#""continues":"t-a-01""#,
+            r#""because":"ci""#,
+            r#""because":"boredom","continues":"t-a-01""#,
+        ] {
+            let line = format!(
+                r#"{{"time":"2026-12-28T10:00:00Z","kind":"run_started",{damaged},"host":"local","repository":"site","run":"t-a-02","run_kind":"change"}}"#
+            );
+            assert!(serde_json::from_str::<Event>(&line).is_err(), "{line}");
         }
     }
 }

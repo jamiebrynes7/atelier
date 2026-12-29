@@ -234,6 +234,7 @@ impl Sandbox {
     }
 }
 
+#[derive(Clone)]
 pub struct Checkout<'a> {
     sandbox: &'a Sandbox,
     path: PathBuf,

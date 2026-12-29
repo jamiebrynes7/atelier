@@ -2,19 +2,23 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use atelier_core::domain::agent;
+use atelier_core::domain::continuation::Continuation;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::report::{Findings, FollowUp, Judged, Report, Verdict};
 use atelier_core::domain::repository::{self, Commit};
 use atelier_core::domain::request::{self, Need, Request};
 use atelier_core::domain::run::{self, End, Run};
+use atelier_core::domain::ticket;
 use atelier_core::github::pull_request::{Check, PullRequest, Readiness};
 use atelier_core::storage::run::Stored;
 use atelier_core::studio::reports::{Collected, OpenRequest, Requests, Shown};
+use atelier_core::studio::runs::Dispatched;
+use atelier_core::studio::runs::ending::{Ended, LeftOpen};
+use atelier_core::studio::runs::shared::KeptAgent;
 use atelier_core::studio::tickets::Edited;
 use jiff::Timestamp;
 use serde::Serialize;
 
-use crate::output::merging::{KeptJson, kept_text};
 use crate::output::{json, line};
 
 #[derive(Serialize)]
@@ -26,18 +30,49 @@ struct RunJson<'a> {
 }
 
 #[derive(Serialize)]
+struct DispatchedJson<'a> {
+    #[serde(flatten)]
+    run: RunJson<'a>,
+    kept_agents: Vec<KeptAgentJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct KeptAgentJson<'a> {
+    run: &'a run::Id,
+    agent: &'a agent::Id,
+    reason: String,
+}
+
+#[derive(Serialize)]
+struct EndedJson<'a> {
+    #[serde(flatten)]
+    run: RunJson<'a>,
+    also_ended: &'a [run::Id],
+    ticket_status: ticket::Status,
+    open_pull_request: Option<&'a repository::PullRequest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unchecked_pull_request: Option<UncheckedJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct UncheckedJson<'a> {
+    url: &'a repository::PullRequest,
+    error: String,
+}
+
+#[derive(Serialize)]
 struct CollectedJson<'a> {
     #[serde(flatten)]
     run: RunJson<'a>,
     report: &'a Report,
     changed: bool,
-    kept: Option<KeptJson<'a>>,
 }
 
 #[derive(Serialize)]
 struct ShownJson<'a> {
     #[serde(flatten)]
     run: RunJson<'a>,
+    continued_by: Option<&'a run::Id>,
     report: Option<&'a Report>,
     request: Option<RequestJson<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -130,15 +165,80 @@ impl<'a> From<&'a Request> for RequestJson<'a> {
     }
 }
 
-pub(crate) fn started_json(stored: &Stored) -> io::Result<()> {
-    json(&RunJson::from(stored))
+pub(crate) fn dispatched_json(dispatched: &Dispatched) -> io::Result<()> {
+    json(&DispatchedJson {
+        run: RunJson::from(&dispatched.stored),
+        kept_agents: dispatched
+            .kept
+            .iter()
+            .map(|KeptAgent { run, agent, reason }| KeptAgentJson {
+                run,
+                agent,
+                reason: reason.to_string(),
+            })
+            .collect(),
+    })
 }
 
-pub(crate) fn started_text(stored: &Stored) -> io::Result<()> {
-    let Stored { id, run, .. } = stored;
+pub(crate) fn dispatched_text(dispatched: &Dispatched) -> io::Result<()> {
+    let Stored { id, run, .. } = &dispatched.stored;
     let mut out = io::stdout().lock();
-    writeln!(out, "started {id}, a {} in {}", run.kind, run.repository)?;
-    details(&mut out, stored)
+    match &run.continues {
+        Some(Continuation { run: earlier, .. }) => {
+            writeln!(
+                out,
+                "started {id}, which continues {earlier} in {}",
+                run.repository
+            )?;
+        }
+        None => writeln!(out, "started {id}, a {} in {}", run.kind, run.repository)?,
+    }
+    details(&mut out, &dispatched.stored)?;
+    for KeptAgent { run, agent, reason } in &dispatched.kept {
+        writeln!(
+            out,
+            "could not archive the agent {agent} of {run}: {reason}"
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn ended_json(ended: &Ended) -> io::Result<()> {
+    json(&EndedJson {
+        run: RunJson::from(&ended.stored),
+        also_ended: &ended.earlier,
+        ticket_status: ended.ticket.ticket.fields.status,
+        open_pull_request: match &ended.pull_request {
+            Some(LeftOpen {
+                address,
+                unsure: None,
+            }) => Some(address),
+            Some(LeftOpen { .. }) | None => None,
+        },
+        unchecked_pull_request: ended.pull_request.as_ref().and_then(|left| {
+            Some(UncheckedJson {
+                url: &left.address,
+                error: left.unsure.as_ref()?.to_string(),
+            })
+        }),
+    })
+}
+
+pub(crate) fn ended_text(ended: &Ended) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let outcome = ended.stored.run.end.as_ref().map(|end| end.outcome);
+    for id in [&ended.stored.id].into_iter().chain(&ended.earlier) {
+        match outcome {
+            Some(outcome) => writeln!(out, "ended {id} as {outcome}")?,
+            None => writeln!(out, "ended {id}")?,
+        }
+    }
+    let ticket = &ended.ticket.ticket;
+    writeln!(out, "{} is {}", ticket.id, ticket.fields.status)?;
+    match &ended.pull_request {
+        Some(LeftOpen { address, .. }) => writeln!(out, "{address} was not closed"),
+        None => Ok(()),
+    }
 }
 
 fn details(out: &mut impl Write, stored: &Stored) -> io::Result<()> {
@@ -166,7 +266,6 @@ pub(crate) fn collected_json(collected: &Collected) -> io::Result<()> {
         run: RunJson::from(&collected.stored),
         report: &collected.report,
         changed: collected.edited == Edited::Changed,
-        kept: collected.kept.as_ref().map(KeptJson::from),
     })
 }
 
@@ -192,16 +291,13 @@ pub(crate) fn collected_text(collected: &Collected) -> io::Result<()> {
         (Edited::Unchanged, Some(_)) => {
             format!("nothing changed: {id} has ended, so its report stays as saved ({outcome})")
         }
-    })?;
-    match &collected.kept {
-        Some(kept) => kept_text(&mut io::stdout().lock(), kept),
-        None => Ok(()),
-    }
+    })
 }
 
 pub(crate) fn shown_json(shown: &Shown) -> io::Result<()> {
     json(&ShownJson {
         run: RunJson::from(&shown.stored),
+        continued_by: shown.continued_by.as_ref(),
         report: shown.report.as_ref(),
         request: shown
             .request
@@ -225,13 +321,31 @@ pub(crate) fn shown_text(shown: &Shown) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "{id}, a {} in {}", run.kind, run.repository)?;
     writeln!(out, "dispatched:  {}", run.dispatched_at)?;
+    if let Some(Continuation {
+        run: earlier,
+        because,
+        from,
+    }) = &run.continues
+    {
+        writeln!(
+            out,
+            "continues:   {earlier}, because of `{because}`, from {from}"
+        )?;
+    }
+    if let Some(by) = &shown.continued_by {
+        writeln!(out, "continued:   by {by}")?;
+    }
     if let Some(End {
         at,
         outcome,
+        reason,
         failed_dispatch,
     }) = &run.end
     {
         writeln!(out, "ended:       {at}, {outcome}")?;
+        if let Some(reason) = reason {
+            writeln!(out, "reason:      {}", indented(reason))?;
+        }
         if let Some(failure) = failed_dispatch {
             writeln!(out, "dispatch:    {failure}")?;
         }

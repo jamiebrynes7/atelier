@@ -20,10 +20,7 @@ impl Studio {
             let Some(dossier) = dossiers.iter().find(|dossier| dossier.ticket == *ticket) else {
                 continue;
             };
-            if !dossier
-                .run(&found.run)
-                .is_some_and(|run| found.belongs_to(run))
-            {
+            if !found.still_counts(dossier.runs()) {
                 continue;
             }
             match dossier.has_recorded(&found.event) {
@@ -53,11 +50,14 @@ impl Studio {
         let mut change = self.storage.begin()?;
         let mut runs = Vec::new();
         for (ticket, found) in unrecorded {
-            let checked = change
-                .check_recordable(&ticket)
-                .and_then(|()| self.storage.history(&ticket));
-            let mut known = match checked {
-                Ok(history) => history.events,
+            let checked = change.check_recordable(&ticket).and_then(|()| {
+                Ok((
+                    self.storage.history(&ticket)?,
+                    self.storage.runs_of(&ticket)?,
+                ))
+            });
+            let (mut known, stored) = match checked {
+                Ok((history, stored)) => (history.events, stored),
                 Err(reason) => {
                     let source = Source::Ticket(ticket);
                     recording.failures.push(Failure::new(source, reason));
@@ -65,7 +65,7 @@ impl Studio {
                 }
             };
             for found in found {
-                if !found.belongs_to(&change.run(&found.run)?) {
+                if !found.still_counts(stored.iter().map(|stored| (&stored.id, &stored.run))) {
                     continue;
                 }
                 if !found.event.is_in(&known) {
