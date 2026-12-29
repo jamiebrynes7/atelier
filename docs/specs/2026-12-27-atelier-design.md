@@ -32,6 +32,26 @@ Status: approved
 > - A brief also holds the outcome of each `done` probe that directly blocks the ticket.
 > - Tickets from before this can have runs of both kinds. They count as changes.
 
+> **Changed on 2026-12-29, with `atelier reconcile`:** the table under "Leases and reconcile" no longer
+> holds.
+>
+> - It looks only at open tickets without a live thread: the holder of the lease is archived or deleted,
+>   or there is no lease but a run that has not ended. `atelier wait` and `ticket merge` cover the others.
+> - It corrects three things itself. It removes the lease if no run and no PR is open. It closes an
+>   `accepted` ticket once all its PRs were merged at the accepted commits, and only then are the runs
+>   `landed`. It ends a run as `failed` if its start was interrupted.
+> - Everything else is listed with what the user can do, and changes no field and no run: work is open
+>   without a thread, an `accepted` ticket isn't merged yet, a PR was merged that wasn't accepted, a PR was
+>   closed, or a worker is gone and never reported.
+> - An `accepted` ticket with an open PR keeps its lease, because a later command needs to know who held
+>   it. A closed PR doesn't end its run: a PR can be reopened, an ended run can't.
+> - Of a run that ended without landing, only an open PR still counts. One that was closed or merged later
+>   keeps no lease and is not listed, because the run was given up on purpose.
+> - A start holds a lock from before its run is recorded until its worker is, or until it has failed and
+>   cleaned up. The operating system releases it when the process dies, so a run without a worker and
+>   without that lock was interrupted, whatever its age.
+> - What it can't check is named, changes nothing, and makes it exit with an error.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

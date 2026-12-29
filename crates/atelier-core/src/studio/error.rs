@@ -208,6 +208,8 @@ pub enum StudioError {
         pull_request: PullRequest,
         count: usize,
     },
+    #[error("another start of {0} has not finished; start it again")]
+    StartGoing(run::Id),
     #[error("the dispatch of {0} has not finished, so it has no worker")]
     NoWorker(run::Id),
     #[error("{run} ended as {outcome} without a report")]

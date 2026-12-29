@@ -38,7 +38,7 @@ pub(crate) fn open_successor<'a>(
     later.map(|(id, _)| id).max()
 }
 
-fn ancestry<'a>(
+pub(crate) fn ancestry<'a>(
     id: &'a run::Id,
     run: &'a Run,
     runs: impl Iterator<Item = (&'a run::Id, &'a Run)> + Clone,

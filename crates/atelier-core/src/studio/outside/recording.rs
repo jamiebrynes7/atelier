@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::domain::ticket;
+use crate::storage::change::Change;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::outside::{Dossier, Failure, Found, Source};
@@ -29,7 +30,8 @@ impl Studio {
             }
         }
         if !unrecorded.is_empty() {
-            match self.record_new(unrecorded) {
+            let change = self.storage.begin().map_err(StudioError::from);
+            match change.and_then(|change| self.record_new(change, unrecorded)) {
                 Ok(new) => {
                     recording.recorded.extend(new.recorded);
                     recording.failures.extend(new.failures);
@@ -42,12 +44,27 @@ impl Studio {
         recording
     }
 
+    pub(crate) fn record_unrecorded(
+        &self,
+        change: Change<'_>,
+        mut found: Vec<Found>,
+        dossier: &Dossier,
+    ) -> Result<Recording, StudioError> {
+        found.retain(|found| {
+            found.still_counts(dossier.runs()) && !dossier.has_recorded(&found.event)
+        });
+        match found.is_empty() {
+            true => Ok(Recording::default()),
+            false => self.record_new(change, BTreeMap::from([(dossier.ticket.clone(), found)])),
+        }
+    }
+
     fn record_new(
         &self,
+        mut change: Change<'_>,
         unrecorded: BTreeMap<ticket::Id, Vec<Found>>,
     ) -> Result<Recording, StudioError> {
         let mut recording = Recording::default();
-        let mut change = self.storage.begin()?;
         let mut runs = Vec::new();
         for (ticket, found) in unrecorded {
             let checked = change.check_recordable(&ticket).and_then(|()| {

@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use crate::commands::commit::CommitArgs;
+use crate::commands::reconcile::ReconcileArgs;
 use crate::commands::repository::RepositoryArgs;
 use crate::commands::run::RunArgs;
 use crate::commands::studio::StudioCommand;
@@ -46,6 +47,11 @@ enum Command {
         long_about = "Wait until something happens to the runs that have not ended, on the tickets that the calling thread holds: a report, a request for the user, CI that finished, a PR that was merged or closed or has a conflict, or a worker that failed, stopped without a report or needs a permission. Run it in the background and end the turn. A new report is checked and saved, as by `atelier run collect`. What it returns is in the ticket's history. It checks every 30 seconds, and returns each event once, also one that happened while nothing was waiting. Without a run in flight it returns at once."
     )]
     Wait(WaitArgs),
+    #[command(
+        about = "Bring the records of tickets that no thread looks after up to date",
+        long_about = "Compare the records of open tickets that no thread looks after with Paseo and GitHub: those whose thread is archived or deleted, and those without a lease that have an open run. What is safe is corrected. An accepted ticket whose PRs were all merged as accepted is closed, a run whose start was interrupted ends as failed, and a lease is removed if no run and no PR is open. Everything else is listed with what can be done about it. It merges nothing, closes no PR and leaves every working agent alone. It fails if something could not be checked or corrected, and does the rest anyway. Anyone can run it, at any time."
+    )]
+    Reconcile(ReconcileArgs),
     #[command(about = "Commit edits to texts and settings")]
     Commit(CommitArgs),
 }
@@ -58,6 +64,7 @@ fn main() -> ExitCode {
         Command::Workstream(args) => args.run(),
         Command::Run(args) => args.run(),
         Command::Wait(args) => args.run(),
+        Command::Reconcile(args) => args.run(),
         Command::Commit(args) => args.run(),
     };
     match result {

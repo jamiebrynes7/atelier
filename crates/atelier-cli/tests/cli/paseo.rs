@@ -97,6 +97,7 @@ impl Paseo {
             "updatedAt": UPDATED_AT,
             "lastUserMessageAt": UPDATED_AT,
             "archivedAt": archived.then_some(ARCHIVED_AT),
+            "workspaceId": null,
         });
         fs::write(path, inspected.to_string()).unwrap();
     }

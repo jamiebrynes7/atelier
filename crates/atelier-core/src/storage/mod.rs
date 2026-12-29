@@ -7,6 +7,7 @@ pub mod history;
 pub(crate) mod host;
 pub mod init;
 pub mod instructions;
+pub(crate) mod lock;
 pub(crate) mod outcome;
 pub mod place;
 pub mod repository;

@@ -9,12 +9,14 @@ use crate::domain::ticket::{self, Status};
 use crate::github::merging::{AllowedMethods, merge};
 use crate::github::pull_request::{Obstacle, PullRequest, Readiness, Target};
 use crate::program::ask_each;
+use crate::storage::change::Change;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::cleanup::Cleaning;
-use crate::studio::deliveries::{Delivery, close_if_delivered};
+use crate::studio::deliveries::{Deliveries, Delivery, close_if_delivered};
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
+use crate::studio::outside::pull_request::PullRequestSeen;
 use crate::studio::tickets::{StoredTicket, save_edited};
 use crate::studio::triage::refuse_closed;
 
@@ -48,7 +50,7 @@ struct Mergeable {
 }
 
 #[derive(Debug)]
-struct Merge {
+pub(crate) struct Merge {
     pull_request: repository::PullRequest,
     commit: Commit,
     at: Timestamp,
@@ -134,14 +136,14 @@ impl Studio {
         }
         let pending = self.deliveries(id)?.pending;
         if pending.is_empty() {
-            return self.close_delivered(id);
+            return self.land(self.storage.begin()?, id, &[]).map(drop);
         }
         let mut waiting = Vec::new();
         let mut refusals = Vec::new();
         let accepted = pending.iter().map(|delivery| self.accepted(delivery));
         for standing in ask_each(accepted.collect(), |accepted| Standing::look_up(accepted?)) {
             match standing {
-                Ok(Standing::Merged(merge)) => landed.extend(self.land(id, &merge)?),
+                Ok(Standing::Merged(merge)) => landed.extend(self.land_one(id, merge)?),
                 Ok(Standing::Mergeable(mergeable)) => waiting.push(mergeable),
                 Err(refusal) => refusals.push(refusal),
             }
@@ -155,9 +157,32 @@ impl Studio {
                 Progress::ToMerge => self.check_still_accepted(id, &mergeable)?,
             }
             let merge = carry_out(mergeable, method)?;
-            landed.extend(self.land(id, &merge)?);
+            landed.extend(self.land_one(id, merge)?);
         }
         Ok(())
+    }
+
+    pub(crate) fn merged_as_accepted(
+        &self,
+        id: &ticket::Id,
+        seen: &[PullRequestSeen],
+    ) -> Result<Option<Vec<Merge>>, StudioError> {
+        let Deliveries { pending, landed } = match self.deliveries(id) {
+            Err(StudioError::NoSavedReport(_)) => return Ok(None),
+            deliveries => deliveries?,
+        };
+        if pending.is_empty() && landed.is_empty() {
+            return Ok(None);
+        }
+        let merge_of = |delivery: &Delivery| {
+            let mut seen = seen.iter().map(|seen| &seen.pull_request);
+            let seen = seen.find(|seen| seen.address == delivery.pull_request)?;
+            match Standing::of(seen.clone(), self.accepted(delivery).ok()?) {
+                Ok(Standing::Merged(merge)) => Some(merge),
+                Ok(Standing::Mergeable(_)) | Err(_) => None,
+            }
+        };
+        Ok(pending.iter().map(merge_of).collect())
     }
 
     fn check_mergeable(
@@ -238,34 +263,42 @@ impl Studio {
             .collect())
     }
 
-    fn land(&self, id: &ticket::Id, merge: &Merge) -> Result<Vec<Landing>, StudioError> {
-        let mut change = self.storage.begin()?;
-        let (landing, pending): (Vec<_>, Vec<_>) = self
-            .deliveries(id)?
-            .pending
-            .into_iter()
-            .partition(|delivery| delivery.pull_request == merge.pull_request);
-        let runs: Vec<_> = landing.iter().flat_map(Delivery::runs).collect();
-        if runs.is_empty() {
-            return Ok(Vec::new());
-        }
+    fn land_one(&self, id: &ticket::Id, merge: Merge) -> Result<Vec<Landing>, StudioError> {
+        self.land(self.storage.begin()?, id, &[merge])
+    }
+
+    pub(crate) fn land(
+        &self,
+        mut change: Change<'_>,
+        id: &ticket::Id,
+        merges: &[Merge],
+    ) -> Result<Vec<Landing>, StudioError> {
         let mut landed = Vec::new();
-        for Stored {
-            id: run,
-            run: record,
-            ..
-        } in runs
-        {
-            let mut record = record.clone();
-            let ended = record.finish(run, End::new(merge.at, Outcome::Landed));
-            change.record(id.clone(), ended);
-            change.save_run(run.clone(), record);
-            landed.push(Landing {
-                run: run.clone(),
-                pull_request: merge.pull_request.clone(),
-                commit: merge.commit.clone(),
-                merged_at: merge.at,
-            });
+        let mut pending = Vec::new();
+        for delivery in self.deliveries(id)?.pending {
+            let mut merges = merges.iter();
+            let Some(merge) = merges.find(|merge| merge.pull_request == delivery.pull_request)
+            else {
+                pending.push(delivery);
+                continue;
+            };
+            for Stored {
+                id: run,
+                run: record,
+                ..
+            } in delivery.runs()
+            {
+                let mut record = record.clone();
+                let ended = record.finish(run, End::new(merge.at, Outcome::Landed));
+                change.record(id.clone(), ended);
+                change.save_run(run.clone(), record);
+                landed.push(Landing {
+                    run: run.clone(),
+                    pull_request: merge.pull_request.clone(),
+                    commit: merge.commit.clone(),
+                    merged_at: merge.at,
+                });
+            }
         }
         let names: Vec<_> = landed
             .iter()
@@ -275,22 +308,18 @@ impl Studio {
         let before = change.ticket(id)?.ticket;
         let mut ticket = before.clone();
         close_if_delivered(&mut ticket, &pending);
-        let message = if ticket == before {
-            format!("run: land {names}")
-        } else {
-            save_edited(&mut change, &before, ticket)?;
-            format!("ticket: close {id}, which {names} landed")
+        let is_closed = ticket != before;
+        let message = match (is_closed, landed.is_empty()) {
+            (false, true) => return Ok(landed),
+            (false, false) => format!("run: land {names}"),
+            (true, true) => format!("ticket: close {id}"),
+            (true, false) => format!("ticket: close {id}, which {names} landed"),
         };
+        if is_closed {
+            save_edited(&mut change, &before, ticket)?;
+        }
         change.commit(&message)?;
         Ok(landed)
-    }
-
-    fn close_delivered(&self, id: &ticket::Id) -> Result<(), StudioError> {
-        self.change_ticket(id, &format!("ticket: close {id}"), |ticket| {
-            close_if_delivered(ticket, &self.deliveries(id)?.pending);
-            Ok(())
-        })
-        .map(drop)
     }
 }
 

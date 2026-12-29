@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs;
 use std::io;
 use std::path::PathBuf;
 
@@ -11,6 +11,7 @@ use crate::domain::repository::Commit;
 use crate::domain::{agent, run};
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error};
+use crate::storage::lock::Lock;
 
 const FOLDER: &str = "atelier-waits";
 
@@ -46,28 +47,17 @@ pub(crate) struct Notes {
 #[derive(Debug)]
 pub(crate) struct WaitFile {
     path: PathBuf,
-    _lock: File,
+    _lock: Lock,
 }
 
 impl Storage {
     pub(crate) fn wait_file(&self, thread: &agent::Id) -> Result<Option<WaitFile>, Error> {
         let folder = self.git.common_directory()?.join(FOLDER);
-        fs::create_dir_all(&folder).at_path(&folder)?;
-        let path = folder.join(format!("{thread}.lock"));
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .at_path(&path)?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(WaitFile {
-                path: folder.join(format!("{thread}.json")),
-                _lock: lock,
-            })),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(error)) => Err(error).at_path(&path),
-        }
+        let lock = Lock::try_take(&folder.join(format!("{thread}.lock")))?;
+        Ok(lock.map(|lock| WaitFile {
+            path: folder.join(format!("{thread}.json")),
+            _lock: lock,
+        }))
     }
 }
 

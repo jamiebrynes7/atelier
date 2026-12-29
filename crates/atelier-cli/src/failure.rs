@@ -34,6 +34,8 @@ pub(crate) enum Failure {
     UnreadableRuns,
     #[error("not every workspace of a closed ticket could be archived")]
     NotCleaned,
+    #[error("not everything could be checked or corrected")]
+    NotReconciled,
     #[error("could not write the output: {0}")]
     Output(#[from] io::Error),
 }

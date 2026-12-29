@@ -123,13 +123,14 @@ run)
         --provider) provider=$2 ;;
         --model) model=$2 ;;
         --mode) mode=$2 ;;
+        --label) label=$2 ;;
         --) break ;;
         esac
         shift
     done
     [ -f "workspaces/$workspace" ] || refuse WORKSPACE_NOT_FOUND "Workspace not found: $workspace"
     agent="$id-0000-4000-8000-000000000000"
-    listed="\"id\":\"$agent\",\"status\":\"running\",\"updatedAt\":\"2040-01-01T09:00:00Z\",\"lastUserMessageAt\":\"2040-01-01T09:00:00Z\",\"archivedAt\":null"
+    listed="\"id\":\"$agent\",\"status\":\"running\",\"updatedAt\":\"2040-01-01T09:00:00Z\",\"lastUserMessageAt\":\"2040-01-01T09:00:00Z\",\"archivedAt\":null,\"workspaceId\":\"$workspace\",\"labels\":{\"${label%%=*}\":\"\"}"
     echo "{$listed,\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" > "agents/$agent"
     printf '%s' "$PASEO_AGENT_ID" > "parents/$agent"
     echo "Using workspace $workspace" >&2

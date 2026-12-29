@@ -9,11 +9,12 @@ use jiff::Timestamp;
 use crate::domain::history::{Event, Kind};
 use crate::domain::report::Report;
 use crate::domain::run::{self, Run};
-use crate::domain::{repository, ticket};
+use crate::domain::{agent, repository, ticket};
 use crate::storage;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
-use crate::studio::outside::worker::{Idleness, see_workers};
+use crate::studio::outside::pull_request::PullRequestSeen;
+use crate::studio::outside::worker::{Idleness, WorkerSeen, see_workers};
 use crate::studio::runs::succession::replaced_by;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub enum Source {
     Studio,
     Ticket(ticket::Id),
     Paseo,
+    Thread(agent::Id),
     Worker(run::Id),
     PullRequest(repository::PullRequest),
 }
@@ -31,6 +33,7 @@ impl Display for Source {
             Self::Studio => write!(f, "the studio"),
             Self::Ticket(id) => write!(f, "the studio, for the records of {id}"),
             Self::Paseo => write!(f, "Paseo"),
+            Self::Thread(thread) => write!(f, "Paseo, for the thread {thread}"),
             Self::Worker(run) => write!(f, "Paseo, for the worker of {run}"),
             Self::PullRequest(address) => write!(f, "GitHub, for {address}"),
         }
@@ -69,16 +72,20 @@ impl Dossier {
             .filter(|known| replaced_by(&known.id, self.runs()).is_none())
     }
 
+    pub(crate) fn run(&self, id: &run::Id) -> Option<&KnownRun> {
+        self.runs.iter().find(|known| known.id == *id)
+    }
+
     pub(crate) fn has_recorded(&self, event: &Event) -> bool {
         event.is_in(&self.recorded)
     }
 
-    fn runs(&self) -> impl Iterator<Item = (&run::Id, &Run)> + Clone {
+    pub(crate) fn runs(&self) -> impl Iterator<Item = (&run::Id, &Run)> + Clone {
         self.runs.iter().map(|known| (&known.id, &known.run))
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct KnownRun {
     pub(crate) id: run::Id,
     pub(crate) run: Run,
@@ -137,6 +144,14 @@ impl Found {
 }
 
 #[derive(Debug)]
+pub(crate) struct Outside {
+    pub(crate) workers: Vec<(run::Id, WorkerSeen)>,
+    pub(crate) pull_requests: Vec<PullRequestSeen>,
+    pub(crate) found: Vec<Found>,
+    pub(crate) failures: Vec<Failure>,
+}
+
+#[derive(Debug)]
 pub struct LiveHistory {
     pub stored: storage::history::Stored,
     pub unrecorded: Vec<Event>,
@@ -156,33 +171,45 @@ impl Studio {
                 });
             }
         };
-        let now = Timestamp::now();
-        let active: Vec<_> = dossier.active().collect();
-        let mut unreachable = Vec::new();
-        let mut found = Vec::new();
-        let with_worker: Vec<_> = dossier.with_worker().collect();
-        for (run, seen) in see_workers(&with_worker, &mut unreachable) {
-            let idleness = Idleness::without_observations(now);
-            found.extend(seen.trouble(run, &dossier.recorded, idleness));
-            match seen.requests(run) {
-                Ok(requests) => found.extend(requests),
-                Err(reason) => {
-                    unreachable.push(Failure::new(Source::Worker(run.clone()), reason));
-                }
-            }
-        }
-        for seen in self.see_pull_requests(&active, &mut unreachable) {
-            found.extend(seen.changes());
-            found.extend(seen.finished_ci().and_then(|ci| ci.settled_at(now)));
-        }
+        let Outside {
+            found, failures, ..
+        } = self.look_outside(&dossier, Timestamp::now());
         let events = found.into_iter().map(|found| found.event);
         Ok(LiveHistory {
             unrecorded: events
                 .filter(|event| !dossier.has_recorded(event))
                 .collect(),
             stored,
-            unreachable,
+            unreachable: failures,
         })
+    }
+
+    pub(crate) fn look_outside(&self, dossier: &Dossier, now: Timestamp) -> Outside {
+        let active: Vec<_> = dossier.active().collect();
+        let with_worker: Vec<_> = dossier.with_worker().collect();
+        let mut failures = Vec::new();
+        let mut found = Vec::new();
+        let mut workers = Vec::new();
+        for (run, seen) in see_workers(&with_worker, &mut failures) {
+            let idleness = Idleness::without_observations(now);
+            found.extend(seen.trouble(run, &dossier.recorded, idleness));
+            match seen.requests(run) {
+                Ok(requests) => found.extend(requests),
+                Err(reason) => failures.push(Failure::new(Source::Worker(run.clone()), reason)),
+            }
+            workers.push((run.clone(), seen));
+        }
+        let pull_requests = self.see_pull_requests(&active, &mut failures);
+        for seen in &pull_requests {
+            found.extend(seen.changes());
+            found.extend(seen.finished_ci().and_then(|ci| ci.settled_at(now)));
+        }
+        Outside {
+            workers,
+            pull_requests,
+            found,
+            failures,
+        }
     }
 
     pub(crate) fn dossier(&self, id: &ticket::Id) -> Result<Dossier, StudioError> {

@@ -5,7 +5,7 @@ use atelier_core::domain::history::{
     RunEnd, RunStart, WorkerOf,
 };
 use atelier_core::domain::repository::PullRequest;
-use atelier_core::domain::{run, ticket};
+use atelier_core::domain::{agent, run, ticket};
 use atelier_core::studio::outside::{Failure, LiveHistory, Source};
 use serde::Serialize;
 
@@ -41,10 +41,19 @@ struct UnreadableLineJson {
 }
 
 #[derive(Serialize)]
-struct UnreachableJson<'a> {
+pub(crate) struct UnreachableJson<'a> {
     #[serde(flatten)]
     source: SourceJson<'a>,
     reason: String,
+}
+
+impl<'a> From<&'a Failure> for UnreachableJson<'a> {
+    fn from(Failure { source, reason }: &'a Failure) -> Self {
+        Self {
+            source: source.into(),
+            reason: reason.to_string(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -53,6 +62,7 @@ enum SourceJson<'a> {
     Studio,
     Ticket { ticket: &'a ticket::Id },
     Paseo,
+    Thread { thread: &'a agent::Id },
     Worker { run: &'a run::Id },
     PullRequest { pr: &'a PullRequest },
 }
@@ -63,6 +73,7 @@ impl<'a> From<&'a Source> for SourceJson<'a> {
             Source::Studio => Self::Studio,
             Source::Ticket(ticket) => Self::Ticket { ticket },
             Source::Paseo => Self::Paseo,
+            Source::Thread(thread) => Self::Thread { thread },
             Source::Worker(run) => Self::Worker { run },
             Source::PullRequest(pr) => Self::PullRequest { pr },
         }
@@ -84,10 +95,7 @@ pub(crate) fn json(history: &LiveHistory) -> io::Result<()> {
         unreachable: history
             .unreachable
             .iter()
-            .map(|Failure { source, reason }| UnreachableJson {
-                source: source.into(),
-                reason: reason.to_string(),
-            })
+            .map(UnreachableJson::from)
             .collect(),
     })
 }

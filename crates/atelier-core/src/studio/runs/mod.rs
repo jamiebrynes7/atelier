@@ -1,5 +1,6 @@
 pub mod continuing;
 pub mod ending;
+pub(crate) mod interrupted;
 pub(crate) mod launch;
 mod new_worktree;
 pub mod shared;
@@ -17,13 +18,14 @@ use crate::domain::instructions::{self, Values};
 use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit, Repository};
 use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
-use crate::domain::ticket::{Status, Ticket};
+use crate::domain::ticket::{self, Status, Ticket};
 use crate::domain::worker::{self, Model, PermissionMode, Provider};
 use crate::paseo::inspect::Inspected;
 use crate::paseo::plugin::{Plugin, Unavailable, WorkerLabel};
 use crate::paseo::provider;
 use crate::paseo::workspace::NewAgent;
 use crate::storage::change::Change;
+use crate::storage::lock::Lock;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
@@ -55,12 +57,21 @@ struct Reserved {
     run: Run,
     ticket: Ticket,
     brief: String,
+    _lock: Lock,
 }
 
 impl Reserved {
     fn title(&self) -> String {
-        format!("{}: {}", self.ticket.id, self.ticket.fields.title)
+        title_of(&self.ticket)
     }
+}
+
+fn title_of(ticket: &Ticket) -> String {
+    format!("{}{}", title_prefix(&ticket.id), ticket.fields.title)
+}
+
+fn title_prefix(ticket: &ticket::Id) -> String {
+    format!("{ticket}: ")
 }
 
 #[derive(Debug, Clone, Default)]
@@ -229,6 +240,8 @@ impl Studio {
                 continued,
             }),
         };
+        let lock = self.storage.try_to_lock_start(&id)?;
+        let lock = lock.ok_or_else(|| StudioError::StartGoing(id.clone()))?;
         change.record(id.ticket.clone(), started);
         change.add_run(id.clone(), run.clone(), brief.clone());
         change.commit(&format!("run: dispatch {id}"))?;
@@ -237,6 +250,7 @@ impl Studio {
             run,
             ticket,
             brief,
+            _lock: lock,
         })
     }
 
@@ -329,7 +343,15 @@ impl Studio {
         id: &run::Id,
         failure: FailedDispatch,
     ) -> Result<(), StudioError> {
-        let mut change = self.storage.begin()?;
+        self.record_failed_dispatch_in(self.storage.begin()?, id, failure)
+    }
+
+    fn record_failed_dispatch_in(
+        &self,
+        mut change: Change<'_>,
+        id: &run::Id,
+        failure: FailedDispatch,
+    ) -> Result<(), StudioError> {
         let mut run = change.run(id)?;
         if run.end.is_none() {
             let ended = run.finish(id, End::new(now()?, Outcome::Failed));
