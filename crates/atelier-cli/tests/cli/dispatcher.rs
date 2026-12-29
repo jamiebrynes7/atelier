@@ -113,12 +113,9 @@ impl<'a> Dispatcher<'a> {
     }
 
     pub fn run_events(&self) -> Vec<Value> {
-        let history = self.sandbox.json(&["ticket", "history", &self.ticket]);
-        let events = history["events"].as_array().unwrap().iter();
+        let mut events = self.sandbox.recorded_events(&self.ticket);
+        events.retain(|event| event["kind"].as_str().unwrap().starts_with("run_"));
         events
-            .filter(|event| event["kind"].as_str().unwrap().starts_with("run_"))
-            .cloned()
-            .collect()
     }
 
     pub fn branches(&self) -> String {

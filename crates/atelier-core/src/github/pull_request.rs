@@ -24,6 +24,29 @@ pub struct PullRequest {
     pub head: Commit,
     pub checks: Vec<Check>,
     pub readiness: Readiness,
+    pub(crate) opened_at: Timestamp,
+    pub(crate) stage: Stage,
+    pub(crate) conflict: Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Conflict {
+    Present,
+    Absent,
+    Undecided,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CiRun {
+    pub(crate) outcome: CiOutcome,
+    pub(crate) finished_at: Timestamp,
+    pub(crate) link: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CiOutcome {
+    Passed,
+    Failed,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -36,8 +59,7 @@ pub struct LookUpFailed {
 impl PullRequest {
     pub(crate) fn look_up(target: &Target) -> Result<Self, LookUpFailed> {
         let address = target.address.to_string();
-        let fields =
-            "state,isDraft,headRefOid,baseRefName,mergedAt,mergeStateStatus,statusCheckRollup";
+        let fields = "state,isDraft,headRefOid,baseRefName,createdAt,mergedAt,closedAt,mergeStateStatus,mergeable,statusCheckRollup";
         match ask::<View>(&["pr", "view", &address, "--json", fields]) {
             Ok(view) => Ok(view.of(target)),
             Err(reason) => Err(LookUpFailed {
@@ -75,11 +97,53 @@ impl PullRequest {
         self.state() == State::Merged
     }
 
+    pub(crate) fn merged_at(&self) -> Option<Timestamp> {
+        match self.stage {
+            Stage::Merged { at } => Some(at),
+            Stage::Open | Stage::Closed { .. } => None,
+        }
+    }
+
+    pub(crate) fn closed_at(&self) -> Option<Timestamp> {
+        match self.stage {
+            Stage::Closed { at } => Some(at),
+            Stage::Open | Stage::Merged { .. } => None,
+        }
+    }
+
+    pub(crate) fn finished_ci(&self) -> Option<CiRun> {
+        let is_pending = |check: &Check| check.state == CheckState::Pending;
+        if self.checks.is_empty() || self.checks.iter().any(is_pending) {
+            return None;
+        }
+        let is_latest = |(index, check): &(usize, &Check)| {
+            let others = self.checks.iter().enumerate();
+            let mut repeats = others.filter(|(_, other)| other.is_same_check(check));
+            repeats.all(|(other, repeat)| (repeat.started_at, other) <= (check.started_at, *index))
+        };
+        let latest: Vec<_> = self.checks.iter().enumerate().filter(is_latest).collect();
+        let failed = latest
+            .iter()
+            .find(|(_, check)| check.state == CheckState::Failed);
+        let all_checks = || format!("{}/checks", self.address);
+        let finished_at = latest.iter().filter_map(|(_, check)| check.finished_at);
+        Some(CiRun {
+            outcome: match failed {
+                Some(_) => CiOutcome::Failed,
+                None => CiOutcome::Passed,
+            },
+            finished_at: finished_at.max().unwrap_or(self.opened_at),
+            link: failed
+                .and_then(|(_, check)| check.link.clone())
+                .unwrap_or_else(all_checks),
+        })
+    }
+
     pub fn state(&self) -> State {
-        match self.readiness {
-            Readiness::Merged { .. } => State::Merged,
-            Readiness::Blocked(Obstacle::Closed) => State::Closed,
-            Readiness::Ready | Readiness::Blocked(_) => State::Open,
+        match self.stage {
+            Stage::Open => State::Open,
+            Stage::Merged { .. } => State::Merged,
+            Stage::Closed { .. } => State::Closed,
         }
     }
 }
@@ -91,6 +155,15 @@ pub enum Readiness {
     Blocked(Obstacle),
 }
 
+impl Readiness {
+    pub fn obstacle(&self) -> Option<&Obstacle> {
+        match self {
+            Self::Blocked(obstacle) => Some(obstacle),
+            Self::Ready | Self::Merged { .. } => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(try_from = "Viewed")]
 struct View {
@@ -100,16 +173,34 @@ struct View {
     base: Branch,
     checks: Vec<Check>,
     merge_state: MergeState,
+    mergeable: Mergeability,
+    opened_at: Timestamp,
 }
 
 impl View {
     fn of(self, target: &Target) -> PullRequest {
         PullRequest {
             readiness: self.readiness(&target.base),
+            opened_at: self.opened_at,
+            stage: self.stage,
+            conflict: self.conflict(),
             address: target.address.clone(),
             is_draft: self.is_draft,
             head: self.head,
             checks: self.checks,
+        }
+    }
+
+    fn conflict(&self) -> Conflict {
+        match (self.stage, &self.merge_state, self.mergeable) {
+            (Stage::Merged { .. } | Stage::Closed { .. }, _, _) => Conflict::Absent,
+            (Stage::Open, MergeState::Dirty, _) | (Stage::Open, _, Mergeability::Conflicting) => {
+                Conflict::Present
+            }
+            (Stage::Open, MergeState::Unknown, _) | (Stage::Open, _, Mergeability::Unknown) => {
+                Conflict::Undecided
+            }
+            (Stage::Open, _, Mergeability::Mergeable) => Conflict::Absent,
         }
     }
 
@@ -121,7 +212,7 @@ impl View {
         };
         Readiness::Blocked(match (self.stage, &self.merge_state) {
             (Stage::Merged { at }, _) => return Readiness::Merged { at },
-            (Stage::Closed, _) => Obstacle::Closed,
+            (Stage::Closed { .. }, _) => Obstacle::Closed,
             (Stage::Open, _) if self.is_draft => Obstacle::Draft,
             (Stage::Open, _) if self.base != *expected_base => Obstacle::OtherBase {
                 base: self.base.clone(),
@@ -141,11 +232,11 @@ impl View {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum Stage {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stage {
     Open,
     Merged { at: Timestamp },
-    Closed,
+    Closed { at: Timestamp },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -171,6 +262,20 @@ impl Display for State {
 pub struct Check {
     pub name: String,
     pub state: CheckState,
+    #[serde(skip_serializing)]
+    workflow: Option<String>,
+    #[serde(skip_serializing)]
+    started_at: Option<Timestamp>,
+    #[serde(skip_serializing)]
+    finished_at: Option<Timestamp>,
+    #[serde(skip_serializing)]
+    link: Option<String>,
+}
+
+impl Check {
+    fn is_same_check(&self, other: &Self) -> bool {
+        self.name == other.name && self.workflow == other.workflow
+    }
 }
 
 impl Display for Check {
@@ -262,6 +367,15 @@ impl From<String> for MergeState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+enum Mergeability {
+    Mergeable,
+    Conflicting,
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Viewed {
@@ -269,31 +383,43 @@ struct Viewed {
     is_draft: bool,
     head_ref_oid: Commit,
     base_ref_name: Branch,
+    created_at: Timestamp,
     merged_at: Option<Timestamp>,
+    closed_at: Option<Timestamp>,
     merge_state_status: String,
+    mergeable: Mergeability,
     status_check_rollup: Option<Vec<Check>>,
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("a merged pull request has no time of its merge")]
-struct NoTimeOfMerge;
+enum NoTime {
+    #[error("a merged pull request has no time of its merge")]
+    OfMerge,
+    #[error("a closed pull request has no time of its closing")]
+    OfClosing,
+}
 
 impl TryFrom<Viewed> for View {
-    type Error = NoTimeOfMerge;
+    type Error = NoTime;
 
     fn try_from(viewed: Viewed) -> Result<Self, Self::Error> {
         Ok(Self {
-            stage: match (viewed.state, viewed.merged_at) {
-                (State::Open, _) => Stage::Open,
-                (State::Closed, _) => Stage::Closed,
-                (State::Merged, Some(at)) => Stage::Merged { at },
-                (State::Merged, None) => return Err(NoTimeOfMerge),
+            stage: match viewed.state {
+                State::Open => Stage::Open,
+                State::Merged => Stage::Merged {
+                    at: viewed.merged_at.ok_or(NoTime::OfMerge)?,
+                },
+                State::Closed => Stage::Closed {
+                    at: viewed.closed_at.ok_or(NoTime::OfClosing)?,
+                },
             },
+            opened_at: viewed.created_at,
             is_draft: viewed.is_draft,
             head: viewed.head_ref_oid,
             base: viewed.base_ref_name,
             checks: viewed.status_check_rollup.unwrap_or_default(),
             merge_state: viewed.merge_state_status.into(),
+            mergeable: viewed.mergeable,
         })
     }
 }
@@ -301,15 +427,31 @@ impl TryFrom<Viewed> for View {
 #[derive(Deserialize)]
 #[serde(tag = "__typename")]
 enum RollupEntry {
+    #[serde(rename_all = "camelCase")]
     CheckRun {
         name: String,
         status: String,
         conclusion: Option<String>,
+        workflow_name: Option<String>,
+        started_at: Option<Timestamp>,
+        completed_at: Option<Timestamp>,
+        details_url: Option<String>,
     },
+    #[serde(rename_all = "camelCase")]
     StatusContext {
         context: String,
         state: String,
+        started_at: Option<Timestamp>,
+        target_url: Option<String>,
     },
+}
+
+fn if_set(time: Option<Timestamp>) -> Option<Timestamp> {
+    time.filter(|time| *time > Timestamp::UNIX_EPOCH)
+}
+
+fn if_given(address: Option<String>) -> Option<String> {
+    address.filter(|address| !address.is_empty())
 }
 
 impl From<RollupEntry> for Check {
@@ -319,16 +461,33 @@ impl From<RollupEntry> for Check {
                 name,
                 status,
                 conclusion,
+                workflow_name,
+                started_at,
+                completed_at,
+                details_url,
             } => Self {
                 name,
+                workflow: workflow_name,
+                started_at: if_set(started_at),
+                finished_at: if_set(completed_at),
+                link: if_given(details_url),
                 state: match (status.as_str(), conclusion.as_deref()) {
                     ("COMPLETED", Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) => CheckState::Passed,
                     ("COMPLETED", _) => CheckState::Failed,
                     _ => CheckState::Pending,
                 },
             },
-            RollupEntry::StatusContext { context, state } => Self {
+            RollupEntry::StatusContext {
+                context,
+                state,
+                started_at,
+                target_url,
+            } => Self {
                 name: context,
+                workflow: None,
+                started_at: if_set(started_at),
+                finished_at: if_set(started_at),
+                link: if_given(target_url),
                 state: match state.as_str() {
                     "SUCCESS" => CheckState::Passed,
                     "PENDING" | "EXPECTED" => CheckState::Pending,
@@ -351,8 +510,11 @@ mod tests {
             "isDraft": false,
             "headRefOid": "1e36698bc421c0d3fcce19d287afb10c4cef5397",
             "baseRefName": "main",
+            "createdAt": "2026-12-28T20:00:00Z",
             "mergedAt": null,
+            "closedAt": null,
             "mergeStateStatus": "CLEAN",
+            "mergeable": "MERGEABLE",
             "statusCheckRollup": [],
         });
         let changes = change.as_object().unwrap().clone();
@@ -382,7 +544,10 @@ mod tests {
         };
         for (change, expected) in [
             (json!({"isDraft": true}), Obstacle::Draft),
-            (json!({"state": "CLOSED"}), Obstacle::Closed),
+            (
+                json!({"state": "CLOSED", "closedAt": "2026-12-28T21:00:00Z"}),
+                Obstacle::Closed,
+            ),
             (json!({"baseRefName": "other"}), stacked),
         ] {
             assert_eq!(viewed(change).readiness, Readiness::Blocked(expected));
@@ -441,5 +606,97 @@ mod tests {
             obstacle.to_string(),
             "not every check has passed: build (pending), deploy (failed)"
         );
+    }
+
+    fn check(name: &str, conclusion: &str, [started, completed]: [u8; 2]) -> Value {
+        let time = |minute: u8| format!("2026-12-28T20:{minute:02}:00Z");
+        json!({
+            "__typename": "CheckRun",
+            "name": name,
+            "workflowName": "CI",
+            "status": "COMPLETED",
+            "conclusion": conclusion,
+            "startedAt": time(started),
+            "completedAt": time(completed),
+            "detailsUrl": format!("https://github.com/me/site/runs/{name}/{started}"),
+        })
+    }
+
+    fn queued(name: &str) -> Value {
+        let mut check = check(name, "", [0, 0]);
+        check["status"] = json!("QUEUED");
+        check["startedAt"] = json!("0001-01-01T00:00:00Z");
+        check["completedAt"] = json!("0001-01-01T00:00:00Z");
+        check
+    }
+
+    fn ci_of(checks: &[Value]) -> Option<(CiOutcome, String, String)> {
+        let ci = viewed(json!({"statusCheckRollup": checks})).finished_ci()?;
+        Some((ci.outcome, ci.finished_at.to_string(), ci.link))
+    }
+
+    #[test]
+    fn ci_is_finished_once_no_check_is_pending_and_names_the_first_failure() {
+        let lint = check("lint", "SUCCESS", [1, 2]);
+        let build = check("build", "FAILURE", [1, 5]);
+        let test = check("test", "FAILURE", [1, 4]);
+        assert_eq!(ci_of(&[]), None);
+        assert_eq!(ci_of(&[lint.clone(), build.clone(), queued("test")]), None);
+        assert_eq!(
+            ci_of(&[lint.clone(), build, test]),
+            Some((
+                CiOutcome::Failed,
+                "2026-12-28T20:05:00Z".to_owned(),
+                "https://github.com/me/site/runs/build/1".to_owned(),
+            ))
+        );
+        assert_eq!(
+            ci_of(&[lint]),
+            Some((
+                CiOutcome::Passed,
+                "2026-12-28T20:02:00Z".to_owned(),
+                "https://github.com/me/site/pull/41/checks".to_owned(),
+            ))
+        );
+    }
+
+    #[test]
+    fn only_the_latest_run_of_a_repeated_check_counts() {
+        let failed = check("build", "FAILURE", [1, 2]);
+        let passed = check("build", "SUCCESS", [3, 4]);
+        for checks in [[failed.clone(), passed.clone()], [passed, failed.clone()]] {
+            assert_eq!(ci_of(&checks).unwrap().0, CiOutcome::Passed);
+        }
+        assert_eq!(ci_of(&[failed, queued("build")]), None);
+    }
+
+    #[test]
+    fn a_status_is_finished_when_it_was_posted() {
+        let status = json!({
+            "__typename": "StatusContext",
+            "context": "deploy",
+            "state": "ERROR",
+            "startedAt": "2026-12-28T20:07:00Z",
+            "targetUrl": "",
+        });
+        let (outcome, finished_at, link) = ci_of(&[status]).unwrap();
+        assert_eq!(outcome, CiOutcome::Failed);
+        assert_eq!(finished_at, "2026-12-28T20:07:00Z");
+        assert_eq!(link, "https://github.com/me/site/pull/41/checks");
+    }
+
+    #[test]
+    fn a_conflict_is_seen_also_in_a_draft() {
+        for (state, mergeable, expected) in [
+            ("DIRTY", "CONFLICTING", Conflict::Present),
+            ("DRAFT", "CONFLICTING", Conflict::Present),
+            ("DRAFT", "UNKNOWN", Conflict::Undecided),
+            ("UNKNOWN", "MERGEABLE", Conflict::Undecided),
+            ("DRAFT", "MERGEABLE", Conflict::Absent),
+        ] {
+            let seen =
+                viewed(json!({"isDraft": true, "mergeStateStatus": state, "mergeable": mergeable}));
+            assert_eq!(seen.conflict, expected, "{state} {mergeable}");
+        }
     }
 }

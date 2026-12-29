@@ -7,12 +7,14 @@ pub mod instructions;
 mod launch;
 pub mod leases;
 pub mod merging;
+pub mod outside;
 pub mod reports;
 pub mod repositories;
 pub mod runs;
 pub mod slots;
 pub mod tickets;
 pub mod triage;
+pub mod waiting;
 pub mod workstreams;
 
 use std::path::{Path, PathBuf};

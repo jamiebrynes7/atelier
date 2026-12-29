@@ -12,6 +12,7 @@ pub mod repository;
 pub mod run;
 pub mod settings;
 pub mod ticket;
+pub(crate) mod waits;
 pub mod workstream;
 
 use std::path::{Path, PathBuf};

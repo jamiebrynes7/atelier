@@ -42,19 +42,40 @@ impl Chat {
         newest_first.find(|call| call.tool == Tool::Report)
     }
 
+    pub(crate) fn last_call_at(&self) -> Option<Timestamp> {
+        self.accepted.iter().map(|call| call.at).max()
+    }
+
+    pub(crate) fn has_open_request(&self) -> bool {
+        let last = self.accepted.last();
+        last.is_some_and(|call| call.tool == Tool::Request)
+    }
+
+    pub(crate) fn closed_requests(&self) -> Vec<ClosedRequest> {
+        let followed = self.accepted.iter().zip(self.accepted.iter().skip(1));
+        followed
+            .filter(|(call, _)| call.tool == Tool::Request)
+            .filter_map(|(call, next)| {
+                Some(ClosedRequest {
+                    request: call.request().ok()?,
+                    closed_at: next.at,
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn open_request(&self) -> Result<Option<Request>, Error> {
         match self.accepted.last() {
-            Some(call) if call.tool == Tool::Request => {
-                let need = Need::deserialize(Value::Object(call.input.clone()))
-                    .map_err(Error::UnclearRequest)?;
-                Ok(Some(Request {
-                    requested_at: call.at,
-                    need,
-                }))
-            }
+            Some(call) if call.tool == Tool::Request => call.request().map(Some),
             Some(_) | None => Ok(None),
         }
     }
+}
+
+#[derive(Debug)]
+pub(crate) struct ClosedRequest {
+    pub(crate) request: Request,
+    pub(crate) closed_at: Timestamp,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -75,6 +96,15 @@ pub(crate) struct Call {
 }
 
 impl Call {
+    fn request(&self) -> Result<Request, Error> {
+        let need =
+            Need::deserialize(Value::Object(self.input.clone())).map_err(Error::UnclearRequest)?;
+        Ok(Request {
+            requested_at: self.at,
+            need,
+        })
+    }
+
     fn accepted(item: Value) -> Option<Self> {
         let Item {
             name,
@@ -290,6 +320,34 @@ mod tests {
         ] {
             assert_eq!(open_ask(&items).as_deref(), open, "{items:?}");
         }
+    }
+
+    #[test]
+    fn a_closed_request_ended_with_the_next_accepted_call() {
+        let at = |minute: u8, mut call: Value| {
+            let output = format!("{ACCEPTED}2026-12-28T17:{minute:02}:00Z");
+            call["detail"]["output"] = json!(output);
+            call
+        };
+        let done = call("atelier_request_done", &json!({}), &Value::Null);
+        let report = call("atelier_report", &json!({}), &Value::Null);
+        let chat = chat(&[
+            at(1, request("First?")),
+            at(2, request("Second?")),
+            at(3, done),
+            at(4, request("Third?")),
+            at(5, report),
+            at(6, request("Fourth?")),
+        ]);
+        let closed: Vec<_> = chat
+            .closed_requests()
+            .iter()
+            .map(|closed| {
+                let minute = &closed.closed_at.to_string()[14..16];
+                format!("{} {minute}", closed.request.need.ask)
+            })
+            .collect();
+        assert_eq!(closed, ["First? 02", "Second? 03", "Third? 05"]);
     }
 
     #[test]

@@ -6,11 +6,11 @@ use serde_json::Value;
 
 use crate::domain::agent::Id;
 use crate::domain::worker::{Model, PermissionMode, Provider, Settings};
-use crate::paseo::{Answer, Error};
+use crate::paseo::{Answer, CLOSED, ERROR, Error, IDLE};
 
 const NO_MODEL: &str = "-";
 const MODE_IF_UNKNOWN: &str = "default";
-const BETWEEN_TURNS: [&str; 3] = ["idle", "closed", "error"];
+const BETWEEN_TURNS: [&str; 3] = [IDLE, CLOSED, ERROR];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -27,6 +27,8 @@ pub(crate) struct Inspected {
     mode: Option<PermissionMode>,
     #[serde(default, deserialize_with = "if_understood")]
     available_modes: Option<Vec<Mode>>,
+    #[serde(default, deserialize_with = "if_understood")]
+    pending_permissions: Option<Vec<Permission>>,
 }
 
 impl Inspected {
@@ -48,6 +50,10 @@ impl Inspected {
         self.archived || status.is_some_and(|status| BETWEEN_TURNS.contains(&status))
     }
 
+    pub(crate) fn pending_permissions(self) -> Vec<Permission> {
+        self.pending_permissions.unwrap_or_default()
+    }
+
     pub(crate) fn settings(self) -> Settings {
         let modes = self.available_modes.unwrap_or_default();
         let is_offered = |mode: &str| modes.iter().any(|offered| offered.id == mode);
@@ -59,6 +65,12 @@ impl Inspected {
             permission_mode: self.mode.filter(is_known),
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Permission {
+    pub(crate) id: String,
+    pub(crate) tool: String,
 }
 
 #[derive(Debug, Deserialize)]

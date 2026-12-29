@@ -22,11 +22,26 @@ impl Stored {
     }
 }
 
+#[derive(Debug)]
+pub struct Damaged {
+    pub id: Option<Id>,
+    pub reason: Unreadable,
+}
+
+impl Damaged {
+    fn unnamed(path: PathBuf, reason: Malformed) -> Self {
+        Self {
+            id: None,
+            reason: Unreadable { path, reason },
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Listing {
     pub tickets: Vec<Stored>,
     pub open: BTreeSet<Id>,
-    pub unreadable: Vec<Unreadable>,
+    pub damaged: Vec<Damaged>,
 }
 
 impl Storage {
@@ -68,10 +83,8 @@ impl Storage {
                 match workstream.id {
                     Ok(id) => homes.push(Home::Workstream(id)),
                     Err(invalid) if self.root.join(&path).is_file() => {
-                        listing.unreadable.push(Unreadable {
-                            path,
-                            reason: Malformed::NotNamedById(invalid),
-                        });
+                        let reason = Malformed::NotNamedById(invalid);
+                        listing.damaged.push(Damaged::unnamed(path, reason));
                     }
                     Err(_) => {}
                 }
@@ -99,10 +112,8 @@ impl Storage {
         let id = match folder.id {
             Ok(id) => id,
             Err(invalid) => {
-                listing.unreadable.push(Unreadable {
-                    path,
-                    reason: Malformed::NotNamedById(invalid),
-                });
+                let reason = Malformed::NotNamedById(invalid);
+                listing.damaged.push(Damaged::unnamed(path, reason));
                 return Ok(());
             }
         };
@@ -119,7 +130,10 @@ impl Storage {
                 },
                 path,
             }),
-            Err(error) => listing.unreadable.push(error),
+            Err(reason) => listing.damaged.push(Damaged {
+                id: Some(id),
+                reason,
+            }),
         }
         Ok(())
     }

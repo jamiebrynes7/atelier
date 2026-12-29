@@ -91,12 +91,9 @@ impl<'a> Worker<'a> {
 
     pub fn events(&self) -> Vec<Value> {
         let ticket = &self.dispatcher.ticket;
-        let history = self.sandbox().json(&["ticket", "history", ticket]);
-        let events = history["events"].as_array().unwrap().iter();
+        let mut events = self.sandbox().recorded_events(ticket);
+        events.retain(|event| event["run"] == *self.id() && event["kind"] != "run_started");
         events
-            .filter(|event| event["run"] == *self.id() && event["kind"] != "run_started")
-            .cloned()
-            .collect()
     }
 }
 

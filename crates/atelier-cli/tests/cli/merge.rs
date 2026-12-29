@@ -245,7 +245,7 @@ fn accepting_needs_a_pr_that_github_considers_ready() {
         (json!({"mergeStateStatus": "DIRTY"}), "conflicts"),
         (json!({"mergeStateStatus": "NEW"}), "NEW"),
         (json!({"isDraft": true}), "draft"),
-        (json!({"state": "CLOSED"}), "closed"),
+        (json!({"state": "CLOSED", "closedAt": MERGED_AT}), "closed"),
         (json!({"baseRefName": "other"}), "targets other"),
     ] {
         sandbox.github.set(PR, HEAD, &changes);

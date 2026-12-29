@@ -132,6 +132,15 @@ impl Change<'_> {
         self.events.entry(id).or_default().push(event);
     }
 
+    pub(crate) fn check_recordable(&self, id: &ticket::Id) -> Result<(), Error> {
+        let path = self.storage.ticket(id)?.folder().join(history::FILE);
+        self.appendable_history(&path)?;
+        match self.storage.git.first_uncommitted_of(&[&path])? {
+            Some(path) => Err(Error::UncommittedChanges(path)),
+            None => Ok(()),
+        }
+    }
+
     pub fn commit(&mut self, message: &str) -> Result<(), Error> {
         let mut files = Vec::new();
         let mut moved = BTreeMap::new();
@@ -274,6 +283,17 @@ impl Change<'_> {
         })
     }
 
+    fn appendable_history(&self, path: &Path) -> Result<Vec<u8>, Error> {
+        let content = self.storage.history_content(path)?;
+        match history::Lines::parse(&content).unreadable.first() {
+            Some(&line) => Err(Error::UnreadableHistory {
+                path: path.to_path_buf(),
+                line,
+            }),
+            None => Ok(content),
+        }
+    }
+
     fn appended_history(
         &mut self,
         from: &Path,
@@ -282,13 +302,7 @@ impl Change<'_> {
     ) -> Result<FileChange, Error> {
         let current = from.join(history::FILE);
         self.replaced.push(current.clone());
-        let mut content = self.storage.history_content(&current)?;
-        if let Some(&line) = history::Lines::parse(&content).unreadable.first() {
-            return Err(Error::UnreadableHistory {
-                path: current,
-                line,
-            });
-        }
+        let mut content = self.appendable_history(&current)?;
         if content.last().is_some_and(|&byte| byte != b'\n') {
             content.push(b'\n');
         }

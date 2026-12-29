@@ -102,12 +102,28 @@ pub enum Reason {
 
 impl Studio {
     pub fn collect_report(&self, id: &run::Id) -> Result<Collected, StudioError> {
-        let mut collected = self.save_latest_report(id)?;
+        self.collect(id, None)
+    }
+
+    pub(crate) fn collect_report_made_at(
+        &self,
+        id: &run::Id,
+        time: Timestamp,
+    ) -> Result<Collected, StudioError> {
+        self.collect(id, Some(time))
+    }
+
+    fn collect(&self, id: &run::Id, made_at: Option<Timestamp>) -> Result<Collected, StudioError> {
+        let mut collected = self.save_latest_report(id, made_at)?;
         collected.kept = clean_run(&collected.stored);
         Ok(collected)
     }
 
-    fn save_latest_report(&self, id: &run::Id) -> Result<Collected, StudioError> {
+    fn save_latest_report(
+        &self,
+        id: &run::Id,
+        made_at: Option<Timestamp>,
+    ) -> Result<Collected, StudioError> {
         let stored = match self.report_so_far(id)? {
             SoFar::Final(collected) => return Ok(collected),
             SoFar::Open { stored, .. } => stored,
@@ -122,6 +138,9 @@ impl Studio {
         let call = chat
             .latest_report()
             .ok_or_else(|| StudioError::NotReported(id.clone()))?;
+        if made_at.is_some_and(|time| time != call.at) {
+            return Err(StudioError::ReportedAgain(id.clone()));
+        }
         if let ControlFlow::Break(collected) = self.report_so_far(id)?.before(call.at) {
             return Ok(collected);
         }

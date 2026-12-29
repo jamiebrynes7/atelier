@@ -1,5 +1,6 @@
 pub mod chat;
 pub(crate) mod inspect;
+pub(crate) mod listing;
 pub mod plugin;
 pub mod presence;
 pub(crate) mod provider;
@@ -19,6 +20,9 @@ const PROGRAM: &str = "paseo";
 pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 const CALLER: &str = "PASEO_AGENT_ID";
 const AGENT_NOT_FOUND: &str = "AGENT_NOT_FOUND";
+const IDLE: &str = "idle";
+const CLOSED: &str = "closed";
+const ERROR: &str = "error";
 
 #[derive(Deserialize)]
 struct Refusal {
@@ -46,6 +50,8 @@ pub enum Error {
     Unexpected(serde_json::Error),
     #[error("paseo failed: {0}")]
     Failed(String),
+    #[error("paseo knows the agent, but did not list it")]
+    NotListed,
     #[error("paseo answered about another agent, {0}")]
     OtherAgent(String),
 }

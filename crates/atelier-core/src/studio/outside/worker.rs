@@ -1,0 +1,238 @@
+use jiff::{SignedDuration, Timestamp};
+
+use crate::domain::agent;
+use crate::domain::history::{Event, Kind, Requested, WorkerOf};
+use crate::domain::run;
+use crate::paseo::chat::{self, Chat};
+use crate::paseo::inspect::{Inspected, Permission};
+use crate::paseo::listing::{Listed, Listing, State};
+use crate::paseo::{self, PATIENCE};
+use crate::program::ask_each;
+use crate::studio::error::StudioError;
+use crate::studio::outside::{Failure, Found, KnownRun, Source, Standing};
+
+const IDLE_BEFORE_STOPPED: SignedDuration = SignedDuration::from_mins(20);
+
+#[derive(Debug)]
+pub(crate) enum WorkerSeen {
+    Deleted,
+    Present {
+        listed: Listed,
+        chat: Chat,
+        permissions: Vec<Permission>,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Idleness {
+    pub(crate) now: Timestamp,
+    pub(crate) woke_at: Option<Timestamp>,
+    pub(crate) seen_working_at: Option<Timestamp>,
+}
+
+impl Idleness {
+    pub(crate) fn without_observations(now: Timestamp) -> Self {
+        Self {
+            now,
+            woke_at: None,
+            seen_working_at: None,
+        }
+    }
+}
+
+impl WorkerSeen {
+    fn of(
+        agent: &agent::Id,
+        asked: Option<Asked>,
+        listing: &Listing,
+    ) -> Result<Self, paseo::Error> {
+        let Some(Asked { chat, permissions }) = asked else {
+            return Ok(Self::Deleted);
+        };
+        let listed = listing.agent(agent)?.ok_or(paseo::Error::NotListed)?;
+        Ok(Self::Present {
+            permissions: match listed.state {
+                State::Archived { .. } => Vec::new(),
+                State::Working | State::BetweenTurns { .. } | State::Failed { .. } => permissions,
+            },
+            listed,
+            chat,
+        })
+    }
+
+    pub(crate) fn permissions(&self) -> &[Permission] {
+        match self {
+            Self::Deleted => &[],
+            Self::Present { permissions, .. } => permissions,
+        }
+    }
+
+    pub(crate) fn is_gone(&self) -> bool {
+        match self {
+            Self::Deleted => true,
+            Self::Present { listed, .. } => matches!(listed.state, State::Archived { .. }),
+        }
+    }
+
+    pub(crate) fn is_working(&self) -> bool {
+        match self {
+            Self::Deleted => false,
+            Self::Present { listed, .. } => listed.state == State::Working,
+        }
+    }
+
+    pub(crate) fn reported_in_a_finished_turn_at(&self) -> Option<Timestamp> {
+        match self {
+            Self::Present { listed, chat, .. } if listed.state != State::Working => {
+                chat.latest_report().map(|call| call.at)
+            }
+            Self::Present { .. } | Self::Deleted => None,
+        }
+    }
+
+    pub(crate) fn requests(&self, run: &run::Id) -> Result<Vec<Found>, StudioError> {
+        let Self::Present { chat, .. } = self else {
+            return Ok(Vec::new());
+        };
+        let mut found = Vec::new();
+        for closed in chat.closed_requests() {
+            let requested = Requested::by(run, closed.request.need);
+            let opened = Kind::RequestOpened(requested.clone());
+            let closing = Kind::RequestClosed(requested);
+            found.push(Found::new(
+                run,
+                closed.request.requested_at,
+                opened,
+                Standing::Past,
+            ));
+            found.push(Found::new(run, closed.closed_at, closing, Standing::Past));
+        }
+        let open = chat.open_request();
+        if let Some(open) = open.map_err(|reason| unanswered(run, reason))? {
+            let opened = Kind::RequestOpened(Requested::by(run, open.need));
+            let found_open = Found::new(run, open.requested_at, opened, Standing::Current);
+            found.push(found_open);
+        }
+        Ok(found)
+    }
+
+    pub(crate) fn trouble(
+        &self,
+        run: &run::Id,
+        recorded: &[Event],
+        idleness: Idleness,
+    ) -> Option<Found> {
+        let of_run = || WorkerOf { run: run.clone() };
+        let stopped = Kind::WorkerStopped(of_run());
+        let failed = Kind::WorkerFailed(of_run());
+        let latest = |kind: &Kind| {
+            let same = recorded.iter().filter(|event| event.kind == *kind);
+            same.map(|event| event.time).max()
+        };
+        let (time, kind) = match self {
+            Self::Deleted => (latest(&stopped).unwrap_or(idleness.now), stopped),
+            Self::Present {
+                listed,
+                chat,
+                permissions,
+            } => {
+                let last_active_at = listed
+                    .last_message_at
+                    .max(chat.last_call_at())
+                    .max(idleness.seen_working_at);
+                let since_it_was_active =
+                    |kind: &Kind| latest(kind).filter(|time| Some(*time) >= last_active_at);
+                match listed.state {
+                    State::Working => return None,
+                    State::Archived { at } => (at, stopped),
+                    State::Failed { at } => (since_it_was_active(&failed).unwrap_or(at), failed),
+                    State::BetweenTurns { since } => {
+                        let is_expected = !permissions.is_empty()
+                            || chat.has_open_request()
+                            || chat
+                                .latest_report()
+                                .is_some_and(|report| Some(report.at) >= listed.last_message_at);
+                        if is_expected {
+                            return None;
+                        }
+                        let known = since_it_was_active(&stopped);
+                        let idle_since = Some(since).max(idleness.woke_at).unwrap_or(since);
+                        let idle_for = idleness.now.duration_since(idle_since);
+                        if known.is_none() && idle_for < IDLE_BEFORE_STOPPED {
+                            return None;
+                        }
+                        (known.unwrap_or(since), stopped)
+                    }
+                }
+            }
+        };
+        Some(Found::new(run, time, kind, Standing::Current))
+    }
+}
+
+#[derive(Debug)]
+struct Asked {
+    chat: Chat,
+    permissions: Vec<Permission>,
+}
+
+impl Asked {
+    fn of(agent: &agent::Id) -> Result<Option<Self>, chat::Error> {
+        let inspected = match Inspected::of(agent, PATIENCE) {
+            Err(error) if error.is_agent_not_found() => return Ok(None),
+            inspected => inspected?,
+        };
+        let chat = match Chat::of(agent) {
+            Err(chat::Error::AgentDeleted) => return Ok(None),
+            chat => chat?,
+        };
+        Ok(Some(Self {
+            chat,
+            permissions: inspected.pending_permissions(),
+        }))
+    }
+}
+
+fn unanswered(run: &run::Id, reason: chat::Error) -> StudioError {
+    match reason {
+        chat::Error::Paseo(error) => error.into(),
+        chat::Error::AgentDeleted | chat::Error::UnclearRequest(_) => StudioError::Chat {
+            run: run.clone(),
+            reason,
+        },
+    }
+}
+
+pub(crate) fn see_workers<'a>(
+    active: &[&'a KnownRun],
+    failures: &mut Vec<Failure>,
+) -> Vec<(&'a run::Id, WorkerSeen)> {
+    let workers: Vec<_> = active
+        .iter()
+        .filter_map(|known| Some((&known.id, known.run.worker.as_ref()?)))
+        .collect();
+    if workers.is_empty() {
+        return Vec::new();
+    }
+    let answers = ask_each(workers, |(run, worker)| {
+        (run, &worker.agent, Asked::of(&worker.agent))
+    });
+    let listing = match Listing::of_all_agents() {
+        Ok(listing) => listing,
+        Err(reason) => {
+            failures.push(Failure::new(Source::Paseo, reason));
+            return Vec::new();
+        }
+    };
+    let mut seen = Vec::new();
+    for (run, agent, asked) in answers {
+        match asked.and_then(|asked| Ok(WorkerSeen::of(agent, asked, &listing)?)) {
+            Ok(worker) => seen.push((run, worker)),
+            Err(reason) => {
+                let reason = unanswered(run, reason);
+                failures.push(Failure::new(Source::Worker(run.clone()), reason));
+            }
+        }
+    }
+    seen
+}

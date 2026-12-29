@@ -30,7 +30,10 @@ enum TicketCommand {
     List(ListArgs),
     #[command(about = "Show a ticket")]
     Show { id: ticket::Id },
-    #[command(about = "Show what happened to a ticket, oldest first")]
+    #[command(
+        about = "Show what happened to a ticket, oldest first",
+        long_about = "Show what happened to a ticket, oldest first. For runs that have not ended, Paseo and GitHub are asked too. What they know and the history doesn't is marked as not recorded yet, and isn't recorded by this."
+    )]
     History { id: ticket::Id },
     #[command(about = "Change the fields of a ticket")]
     Edit(EditArgs),
@@ -218,13 +221,15 @@ impl TicketArgs {
                 Ok(())
             }
             TicketCommand::History { id } => {
-                let stored = studio.history(&id)?;
+                let history = studio.live_history(&id)?;
+                let stored = &history.stored;
                 for line in &stored.unreadable {
                     eprintln!("atelier: skipped {}: {line}", stored.path.display());
                 }
+                output::unreachable(&history.unreachable);
                 match json {
-                    true => output::history_json(&stored)?,
-                    false => output::history_text(&stored)?,
+                    true => output::history::json(&history)?,
+                    false => output::history::text(&history)?,
                 }
                 Ok(())
             }

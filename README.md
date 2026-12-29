@@ -114,6 +114,37 @@ run with its report, its open request and what GitHub says about its PR: the new
 and whether it is ready to merge or why not. `requests` lists what the workers of all active runs are
 waiting for, with the link to answer it.
 
+A thread doesn't have to look for any of this itself. It runs this in the background and ends its turn:
+
+```bash
+atelier wait --timeout 115m
+```
+
+`wait` returns when something happens to a run that has not ended, on any ticket that the thread holds,
+and prints the ticket, the run and the event, with `--json` as JSON:
+
+- the worker reported. The report is collected as by `run collect`, once the worker's turn has ended, or
+  returned with its problems.
+- the worker asks the user for something, or waits for a permission in Paseo.
+- CI passed or failed for the newest commit of the PR. Two checks in a row have to show it, because
+  GitHub creates some checks late. If CI passed and the PR still can't be merged, it says why.
+- the PR was merged or closed on GitHub, or has a conflict.
+- the worker failed, is archived or deleted, or stopped: it was idle for 20 minutes without a report or
+  an open request.
+
+It checks every 30 seconds and covers runs that start later. Each event is returned once, also one that
+happened while nothing was waiting, or that another command recorded first. After a wait that was
+killed, an event can come twice. What was returned is noted for each thread in the studio's git
+directory. A thread can have one wait at a time.
+
+The wait ends without events when the thread has nothing in flight, or after `--timeout`, which counts
+the time that the computer sleeps. A short outage of Paseo or GitHub doesn't end it. After 15 minutes of
+failures in a row from the same source, not counting sleep, it fails and names the source. A wait that
+ends while a source can't be asked says so on stderr.
+
+What happens outside the studio is recorded in the ticket's history before it is returned.
+`atelier ticket history <ticket>` also asks Paseo and GitHub, and marks what is not recorded yet.
+
 When the thread has checked a report against the criteria, it accepts the ticket and merges it:
 
 ```bash
