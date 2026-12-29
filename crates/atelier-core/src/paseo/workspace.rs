@@ -131,15 +131,15 @@ pub(crate) struct KeptDirectory {
     pub(crate) reason: String,
 }
 
-#[derive(Deserialize)]
-struct Listed {
-    name: String,
+#[derive(Debug, Deserialize)]
+pub(crate) struct Listed {
+    pub(crate) name: String,
     #[serde(flatten)]
-    workspace: Workspace,
+    pub(crate) workspace: Workspace,
 }
 
 impl Listed {
-    fn all() -> Result<Vec<Self>, Error> {
+    pub(crate) fn all() -> Result<Vec<Self>, Error> {
         let args = ["workspace", "ls", "--background", "--json"];
         Answer::to(&args, PATIENCE)?.read()
     }

@@ -45,8 +45,21 @@ impl NewWorktree<'_> {
     }
 
     pub(crate) fn undo(&self, workspace: &Workspace, agent: Option<&agent::Id>) -> Vec<Leftover> {
+        self.undo_by(workspace, agent, Workspace::archive_with_its_agents)
+    }
+
+    pub(crate) fn undo_unless_paseo_objects(&self, workspace: &Workspace) -> Vec<Leftover> {
+        self.undo_by(workspace, None, Workspace::archive_unless_paseo_objects)
+    }
+
+    fn undo_by(
+        &self,
+        workspace: &Workspace,
+        agent: Option<&agent::Id>,
+        archive: impl Fn(&Workspace) -> Result<Option<KeptDirectory>, paseo::Error>,
+    ) -> Vec<Leftover> {
         let branch = workspace.branch().unwrap_or_else(|| self.branch.clone());
-        let kept = match workspace.archive_with_its_agents() {
+        let kept = match archive(workspace) {
             Ok(kept) => kept,
             Err(error) => {
                 return vec![Leftover::Workspace {
@@ -88,10 +101,16 @@ impl NewWorktree<'_> {
             .collect()
     }
 
-    fn undo_branch(&self, branch: &Branch) -> Option<Leftover> {
-        let is_for_this_run = branch.as_str().starts_with(self.branch.as_str());
+    pub(crate) fn is_own_branch(&self, branch: &Branch) -> bool {
+        let rest = branch.as_str().strip_prefix(self.branch.as_str());
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+    }
+
+    pub(crate) fn undo_branch(&self, branch: &Branch) -> Option<Leftover> {
         let undone = match self.project.has_branch(branch) {
-            Ok(true) if is_for_this_run => self.project.delete_unless_changed(branch, self.base),
+            Ok(true) if self.is_own_branch(branch) => {
+                self.project.delete_unless_changed(branch, self.base)
+            }
             Ok(_) => Ok(()),
             Err(error) => Err(error.into()),
         };

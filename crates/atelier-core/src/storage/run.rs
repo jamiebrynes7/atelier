@@ -11,12 +11,14 @@ use crate::domain::workstream;
 use crate::storage::Storage;
 use crate::storage::document::Malformed;
 use crate::storage::error::{AtPath, Error, Unreadable};
+use crate::storage::lock::Lock;
 use crate::storage::place::Scope;
 
 pub(crate) const RUNS: &str = "runs";
 pub(crate) const FILE: &str = "run.json";
 pub(crate) const BRIEF_FILE: &str = "brief.md";
 pub(crate) const REPORT_FILE: &str = "report.json";
+const STARTS: &str = "atelier-starts";
 
 #[derive(Debug)]
 pub struct Stored {
@@ -137,6 +139,11 @@ impl Storage {
             });
         }
         Ok(runs)
+    }
+
+    pub(crate) fn try_to_lock_start(&self, id: &Id) -> Result<Option<Lock>, Error> {
+        let folder = self.git.common_directory()?.join(STARTS);
+        Lock::try_take(&folder.join(format!("{id}.lock")))
     }
 
     pub(crate) fn run_folder(&self, id: &Id) -> Result<PathBuf, Error> {

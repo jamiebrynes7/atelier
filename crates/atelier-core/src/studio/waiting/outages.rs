@@ -58,7 +58,7 @@ fn is_hidden(source: &Source, has_failed: impl Fn(&Source) -> bool) -> bool {
     match source {
         Source::Studio | Source::Paseo => false,
         Source::Ticket(_) | Source::PullRequest(_) => is_studio_down,
-        Source::Worker(_) => is_studio_down || has_failed(&Source::Paseo),
+        Source::Thread(_) | Source::Worker(_) => is_studio_down || has_failed(&Source::Paseo),
     }
 }
 

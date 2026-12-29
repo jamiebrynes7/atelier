@@ -32,11 +32,22 @@ struct SettledJson<'a> {
 }
 
 #[derive(Serialize)]
-struct LandingJson<'a> {
+pub(crate) struct LandingJson<'a> {
     run: &'a run::Id,
     pr: &'a PullRequest,
     commit: &'a Commit,
     merged_at: Timestamp,
+}
+
+impl<'a> From<&'a Landing> for LandingJson<'a> {
+    fn from(landing: &'a Landing) -> Self {
+        Self {
+            run: &landing.run,
+            pr: &landing.pull_request,
+            commit: &landing.commit,
+            merged_at: landing.merged_at,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -47,7 +58,7 @@ struct CleaningJson<'a> {
 }
 
 #[derive(Serialize)]
-struct UncleanedJson<'a> {
+pub(crate) struct UncleanedJson<'a> {
     kept: Vec<KeptJson<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unreadable: Vec<UnreadableJson<'a>>,
@@ -137,34 +148,14 @@ pub(crate) fn merged_json(merged: &Merged) -> io::Result<()> {
     json(&MergedJson {
         ticket: &ticket.id,
         status: ticket.fields.status,
-        merged: merged
-            .landed
-            .iter()
-            .map(|landing| LandingJson {
-                run: &landing.run,
-                pr: &landing.pull_request,
-                commit: &landing.commit,
-                merged_at: landing.merged_at,
-            })
-            .collect(),
+        merged: merged.landed.iter().map(LandingJson::from).collect(),
         uncleaned: UncleanedJson::from(&merged.cleaning),
     })
 }
 
 pub(crate) fn merged_text(merged: &Merged) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    for Landing {
-        run,
-        pull_request,
-        commit,
-        merged_at,
-    } in &merged.landed
-    {
-        writeln!(
-            out,
-            "{run} landed: {pull_request} was merged at {merged_at}, with {commit}"
-        )?;
-    }
+    landed_texts(&mut out, &merged.landed)?;
     let ticket = &merged.stored.ticket;
     writeln!(out, "{} is {}", ticket.id, ticket.fields.status)?;
     kept_texts(&mut out, &merged.cleaning)
@@ -189,7 +180,23 @@ pub(crate) fn cleaning_text(cleaning: &Cleaning) -> io::Result<()> {
     kept_texts(&mut out, cleaning)
 }
 
-fn kept_texts(out: &mut impl Write, cleaning: &Cleaning) -> io::Result<()> {
+pub(crate) fn landed_texts(out: &mut impl Write, landed: &[Landing]) -> io::Result<()> {
+    for Landing {
+        run,
+        pull_request,
+        commit,
+        merged_at,
+    } in landed
+    {
+        writeln!(
+            out,
+            "{run} landed: {pull_request} was merged at {merged_at}, with {commit}"
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn kept_texts(out: &mut impl Write, cleaning: &Cleaning) -> io::Result<()> {
     for Kept {
         run,
         workspace,

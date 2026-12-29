@@ -237,13 +237,53 @@ uncommitted changes. That of a change is also kept if its commit is on no branch
 closes anyway, and the command names what it kept and why. `atelier run clean` tries again for all closed
 tickets.
 
+When a thread is archived or deleted, nothing keeps the records of its tickets up to date any more. This
+finds those tickets, and the ones without a lease that have an open run, and compares them with Paseo
+and GitHub:
+
+```bash
+atelier reconcile
+```
+
+It leaves every other ticket alone, and corrects only what is safe:
+
+- An `accepted` ticket whose PRs were all merged at the accepted commit is closed, with the same result
+  as `ticket merge`. If one PR landed, that of a run which was ended doesn't have to be merged, but it
+  must no longer be open.
+- A run whose start was interrupted ends as `failed`. A new workspace and its branch are removed if no
+  agent, commit or change is in it. Anything else that the start left is named, here and in the run's
+  record, and kept. A start that is still going is left alone, however long it takes.
+- The lease of a thread that is gone is removed if the ticket has no open run and no open PR. A PR that
+  was closed or merged after its run had ended doesn't count, and isn't listed.
+
+The rest it lists for you, with what can be done:
+
+| `finding` in the JSON | What it means | What you can do |
+|---|---|---|
+| `thread_gone` | A run or PR is open, and no thread looks after it | Have a thread claim the ticket |
+| `not_merged` | The ticket is `accepted`, but its PR isn't merged yet | Have a thread claim it and merge |
+| `merged_unaccepted` | A PR was merged that wasn't accepted, or at another commit than the accepted one | Have a thread check what was merged |
+| `closed_unmerged` | A PR was closed without being merged | End the run, or reopen the PR |
+| `worker_gone` | The worker is archived or deleted and never reported | Continue the run because of `gone`, or end it |
+
+A finding also says if the worker made a report that is not saved. The thread that claims the ticket gets
+it from `atelier wait` or `run collect`. What happened outside the studio is recorded in the ticket's
+history, as `wait` does.
+
+`reconcile` never merges, closes a PR, or starts, stops or archives an agent that is at work. Anyone can
+run it, also outside Paseo, and as often as they like: a second run lists the open points again and
+changes nothing. If Paseo or GitHub can't be reached, or a ticket can't be read, it says so, leaves alone
+what depends on that, does the rest and exits with an error. If the PR of an ended run can never be
+looked up again, `ticket merge` still closes an accepted ticket, because it ignores ended runs. Findings
+are no error. `--json` prints all of it, as `corrected`, `findings`, `unchecked` and `failed`.
+
 Once all tickets of a workstream are closed, `atelier workstream list` says that it waits for you to
 confirm it, which `atelier workstream done <workstream>` does.
 
 At most three workers run at a time. To change that, set `worker_cap` in `hosts/local/config.toml`.
 A run holds its slot until its report is saved, it ends, or Paseo says that its worker is archived
 or deleted. If atelier is killed during a dispatch, the run stays without a worker and keeps its
-slot.
+slot until `atelier reconcile` or `run end` ends it.
 
 Edit the text of tickets, outcomes, workstreams and specs as files, then run `atelier commit <files>`. The
 same goes for settings: `atelier.toml` holds the studio's, and each repository has a

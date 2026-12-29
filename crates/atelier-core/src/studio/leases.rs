@@ -4,6 +4,7 @@ use crate::domain::agent;
 use crate::domain::ticket::{self, Home, Ticket};
 use crate::paseo;
 use crate::paseo::presence::Presence;
+use crate::storage::change::Change;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::tickets::{Edited, StoredTicket};
@@ -129,14 +130,36 @@ impl Studio {
                 Err(StudioError::Leased { id, holder }) => (id, holder),
                 changed => return changed,
             };
-            match State::from(Presence::of(&holder)) {
-                State::Held => return Err(StudioError::Leased { id, holder }),
-                State::Unknown(reason) => {
-                    return Err(StudioError::LeaseUnclear { id, holder, reason });
-                }
-                State::Dropped => gone = Some(holder),
-            }
+            check_gone(&id, &holder)?;
+            gone = Some(holder);
         }
+    }
+
+    pub(crate) fn begin_unless_held(
+        &self,
+        id: &ticket::Id,
+    ) -> Result<(Change<'_>, Ticket), StudioError> {
+        let mut gone = None;
+        loop {
+            let change = self.storage.begin()?;
+            let ticket = change.ticket(id)?.ticket;
+            let holder = match &ticket.fields.lease {
+                Some(holder) if gone.as_ref() != Some(holder) => holder.clone(),
+                Some(_) | None => return Ok((change, ticket)),
+            };
+            drop(change);
+            check_gone(id, &holder)?;
+            gone = Some(holder);
+        }
+    }
+}
+
+fn check_gone(id: &ticket::Id, holder: &agent::Id) -> Result<(), StudioError> {
+    let (id, holder) = (id.clone(), holder.clone());
+    match State::from(Presence::of(&holder)) {
+        State::Held => Err(StudioError::Leased { id, holder }),
+        State::Unknown(reason) => Err(StudioError::LeaseUnclear { id, holder, reason }),
+        State::Dropped => Ok(()),
     }
 }
 

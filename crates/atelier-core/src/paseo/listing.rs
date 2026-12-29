@@ -3,9 +3,12 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use crate::domain::agent::Id;
+use crate::domain::run::WorkspaceId;
+use crate::paseo::plugin::WorkerLabel;
 use crate::paseo::{Answer, CLOSED, ERROR, Error, IDLE};
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -34,6 +37,37 @@ impl Listing {
         let entry = Entry::deserialize(agent).map_err(Error::Unexpected)?;
         Ok(Some(entry.into()))
     }
+
+    pub(crate) fn residents_of(&self, workspace: &WorkspaceId) -> Result<Vec<Resident>, Error> {
+        let mut residents = Vec::new();
+        for agent in self.0.values() {
+            let placed = Placed::deserialize(agent).map_err(Error::Unexpected)?;
+            if placed.archived_at.is_none() && placed.workspace_id.as_ref() == Some(workspace) {
+                residents.push(Resident {
+                    agent: Id::deserialize(&agent["id"]).map_err(Error::Unexpected)?,
+                    is_worker: WorkerLabel::is_among(&placed.labels),
+                });
+            }
+        }
+        Ok(residents)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Resident {
+    pub(crate) agent: Id,
+    pub(crate) is_worker: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Placed {
+    #[serde(deserialize_with = "Option::deserialize")]
+    workspace_id: Option<WorkspaceId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    archived_at: Option<IgnoredAny>,
+    #[serde(default)]
+    labels: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +164,35 @@ mod tests {
         ] {
             assert_eq!(agent(&changes).state, expected, "{changes}");
         }
+    }
+
+    #[test]
+    fn a_workspace_is_only_empty_if_the_place_of_every_agent_is_known() {
+        let workspace: WorkspaceId = "wks_1".parse().unwrap();
+        let residents = |changes: &Value| {
+            let mut agent = json!({"id": AGENT, "workspaceId": "wks_1", "archivedAt": null});
+            let changes = changes.as_object().unwrap().clone();
+            agent.as_object_mut().unwrap().extend(changes);
+            let agents = BTreeMap::from([(AGENT.to_owned(), agent)]);
+            Listing(agents).residents_of(&workspace)
+        };
+        let resident = |is_worker| Resident {
+            agent: AGENT.parse().unwrap(),
+            is_worker,
+        };
+        assert_eq!(residents(&json!({})).unwrap(), [resident(false)]);
+        let labelled = json!({"labels": {"atelier-worker": "{}"}});
+        assert_eq!(residents(&labelled).unwrap(), [resident(true)]);
+        for elsewhere in [
+            json!({"workspaceId": "wks_2"}),
+            json!({"workspaceId": null}),
+            json!({"archivedAt": ARCHIVED}),
+        ] {
+            assert_eq!(residents(&elsewhere).unwrap(), [], "{elsewhere}");
+        }
+        assert!(residents(&json!({"workspaceId": 7})).is_err());
+        let unplaced = BTreeMap::from([(AGENT.to_owned(), json!({"id": AGENT}))]);
+        assert!(Listing(unplaced).residents_of(&workspace).is_err());
     }
 
     #[test]

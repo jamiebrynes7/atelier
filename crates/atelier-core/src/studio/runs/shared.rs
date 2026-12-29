@@ -138,7 +138,7 @@ impl Shared {
     }
 }
 
-fn workspace_of(run: &Run) -> Option<&WorkspaceId> {
+pub(crate) fn workspace_of(run: &Run) -> Option<&WorkspaceId> {
     run.worker.as_ref().map(|worker| &worker.workspace)
 }
 

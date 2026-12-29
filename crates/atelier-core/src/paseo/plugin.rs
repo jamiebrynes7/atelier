@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::domain::criteria;
 use crate::domain::run::{Kind, Run};
@@ -62,6 +65,10 @@ impl WorkerLabel {
             kind: run.kind,
             criteria: run.criteria.iter().map(|criterion| criterion.id).collect(),
         }
+    }
+
+    pub(crate) fn is_among(labels: &BTreeMap<String, Value>) -> bool {
+        labels.contains_key(LABEL)
     }
 
     pub(crate) fn option(&self) -> String {

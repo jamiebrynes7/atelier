@@ -81,6 +81,13 @@ impl WorkerSeen {
         }
     }
 
+    pub(crate) fn reported_at(&self) -> Option<Timestamp> {
+        match self {
+            Self::Deleted => None,
+            Self::Present { chat, .. } => chat.latest_report().map(|call| call.at),
+        }
+    }
+
     pub(crate) fn reported_in_a_finished_turn_at(&self) -> Option<Timestamp> {
         match self {
             Self::Present { listed, chat, .. } if listed.state != State::Working => {

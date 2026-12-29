@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -11,8 +10,9 @@ use crate::domain::repository::Repository;
 use crate::domain::run::{self, Run};
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream::{self, Workstream};
-use crate::storage::error::{AtPath, Error};
+use crate::storage::error::Error;
 use crate::storage::files::FileChange;
+use crate::storage::lock::Lock;
 use crate::storage::place::{Shelf, TICKETS};
 use crate::storage::{self, Storage, document, history};
 
@@ -29,7 +29,7 @@ pub struct Change<'a> {
     outcomes: BTreeMap<ticket::Id, Passage>,
     events: BTreeMap<ticket::Id, Vec<Event>>,
     replaced: Vec<PathBuf>,
-    _lock: File,
+    _lock: Lock,
 }
 
 #[derive(Debug)]
@@ -47,14 +47,7 @@ struct RunPlace {
 
 impl Storage {
     pub fn begin(&self) -> Result<Change<'_>, Error> {
-        let path = self.git.common_directory()?.join(LOCK);
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .at_path(&path)?;
-        lock.lock().at_path(&path)?;
+        let lock = Lock::wait_for(&self.git.common_directory()?.join(LOCK))?;
         Ok(Change {
             storage: self,
             tickets: Vec::new(),

@@ -8,6 +8,7 @@ pub mod leases;
 pub mod merging;
 pub mod outcomes;
 pub mod outside;
+pub mod reconciling;
 pub mod reports;
 pub mod repositories;
 pub mod runs;

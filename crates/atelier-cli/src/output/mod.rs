@@ -1,5 +1,6 @@
 pub(crate) mod history;
 pub(crate) mod merging;
+pub(crate) mod reconciling;
 pub(crate) mod run;
 pub(crate) mod wait;
 

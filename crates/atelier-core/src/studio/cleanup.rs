@@ -28,7 +28,11 @@ pub struct Cleaning {
 
 impl Cleaning {
     pub fn is_complete(&self) -> bool {
-        self.kept.is_empty() && self.unreadable.is_empty() && self.failure.is_none()
+        self.kept.is_empty() && !self.has_trouble()
+    }
+
+    pub fn has_trouble(&self) -> bool {
+        self.failure.is_some() || !self.unreadable.is_empty()
     }
 }
 

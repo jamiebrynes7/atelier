@@ -11,6 +11,7 @@ mod lease;
 mod merge;
 mod outcome;
 mod paseo;
+mod reconcile;
 mod report;
 mod repository;
 mod run;
