@@ -3,8 +3,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-const GROUPS: [usize; 5] = [8, 4, 4, 4, 12];
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -20,13 +19,9 @@ impl FromStr for Id {
     type Err = InvalidId;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let is_hex = |c: char| matches!(c, '0'..='9' | 'a'..='f');
-        let groups: Vec<_> = text.split('-').collect();
-        let is_uuid = groups.iter().map(|group| group.len()).eq(GROUPS)
-            && groups.concat().chars().all(is_hex);
-        match is_uuid {
-            true => Ok(Self(text.to_owned())),
-            false => Err(InvalidId(text.to_owned())),
+        match Uuid::try_parse(text) {
+            Ok(uuid) if uuid.to_string() == text => Ok(Self(text.to_owned())),
+            _ => Err(InvalidId(text.to_owned())),
         }
     }
 }
@@ -72,8 +67,22 @@ mod tests {
             "9a41f4ab21ec4eeeb0b163dd7261e336",
             "9A41F4AB-21EC-4EEE-B0B1-63DD7261E336",
             "9a41f4ab-21ec-4eee-b0b1-63dd7261e33g",
+            "9A41f4ab-21ec-4eee-b0b1-63dd7261e336",
+            "{9a41f4ab-21ec-4eee-b0b1-63dd7261e336}",
+            "urn:uuid:9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
         ] {
             assert!(text.parse::<Id>().is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn any_version_and_variant_is_accepted() {
+        for text in [
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            "9a41f4ab-21ec-0eee-00b1-63dd7261e336",
+        ] {
+            assert_eq!(text.parse::<Id>().unwrap().as_str(), text);
         }
     }
 }
