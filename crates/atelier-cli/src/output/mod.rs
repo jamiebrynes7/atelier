@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use atelier_core::beans;
 use atelier_core::checkout::{Refreshed, Root};
 use atelier_core::domain::agent;
+use atelier_core::domain::passage::Passage;
+use atelier_core::domain::run::Kind;
 use atelier_core::domain::ticket;
 use atelier_core::domain::workstream;
 use atelier_core::domain::{repository, worker};
@@ -20,6 +22,7 @@ use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::cleanup::Cleaning;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
+use atelier_core::studio::outcomes::ShownTicket;
 use atelier_core::studio::outside::Failure;
 use atelier_core::studio::repositories::{Refresh, RefreshReport};
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
@@ -31,12 +34,15 @@ struct TicketJson<'a> {
     id: &'a ticket::Id,
     #[serde(flatten)]
     fields: ticket::Fields,
+    kind: Kind,
     lease: Option<LeaseJson<'a>>,
     workstream: Option<&'a workstream::Id>,
     open_blockers: &'a BTreeSet<ticket::Id>,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcome: Option<&'a Passage>,
 }
 
 #[derive(Serialize)]
@@ -168,14 +174,17 @@ impl<'a> TicketJson<'a> {
         Self {
             id: &stored.ticket.id,
             fields: ticket::Fields {
+                kind: Kind::default(),
                 lease: None,
                 ..stored.ticket.fields.clone()
             },
+            kind: stored.ticket.fields.kind,
             lease: leases.on(&stored.ticket).map(LeaseJson::from),
             workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
             path: &stored.path,
             body: None,
+            outcome: None,
         }
     }
 
@@ -283,6 +292,13 @@ pub(crate) fn ticket_json(stored: &StoredTicket, leases: &Leases) -> io::Result<
     json(&TicketJson::full(stored, leases))
 }
 
+pub(crate) fn shown_ticket_json(shown: &ShownTicket, leases: &Leases) -> io::Result<()> {
+    json(&TicketJson {
+        outcome: shown.outcome.as_ref(),
+        ..TicketJson::full(&shown.stored, leases)
+    })
+}
+
 pub(crate) fn listing_json(listing: &TicketListing, leases: &Leases) -> io::Result<()> {
     json(&ListingJson {
         tickets: TicketJson::list(listing, leases),
@@ -368,10 +384,12 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn ticket_text(stored: &StoredTicket, leases: &Leases) -> io::Result<()> {
+pub(crate) fn ticket_text(shown: &ShownTicket, leases: &Leases) -> io::Result<()> {
+    let ShownTicket { stored, outcome } = shown;
     let fields = &stored.ticket.fields;
     let mut out = io::stdout().lock();
     writeln!(out, "{}  {}", stored.ticket.id, fields.title)?;
+    writeln!(out, "kind:         {}", fields.kind)?;
     writeln!(out, "status:       {}", fields.status)?;
     if let Some(Lease { thread, state }) = leases.on(&stored.ticket) {
         let lease = match state {
@@ -408,8 +426,12 @@ pub(crate) fn ticket_text(stored: &StoredTicket, leases: &Leases) -> io::Result<
         writeln!(out, "  {}  {}", criterion.id, criterion.text)?;
     }
     match stored.ticket.body.trim() {
-        "" => Ok(()),
-        body => writeln!(out, "\n{body}"),
+        "" => {}
+        body => writeln!(out, "\n{body}")?,
+    }
+    match outcome {
+        Some(outcome) => writeln!(out, "\noutcome:\n\n{outcome}"),
+        None => Ok(()),
     }
 }
 
@@ -427,6 +449,10 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
             true => String::new(),
             false => format!("  (blocked by {})", joined(&stored.open_blockers)),
         };
+        let kind = match fields.kind {
+            Kind::Change => "",
+            Kind::Probe => "  (probe)",
+        };
         let leased = match leases.on(&stored.ticket).map(|lease| lease.state) {
             None => "",
             Some(State::Held) => "  (in progress)",
@@ -435,7 +461,7 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
         };
         writeln!(
             out,
-            "{:id_width$}  {:6}  {:8}  {}{leased}{blocked}",
+            "{:id_width$}  {:6}  {:8}  {}{kind}{leased}{blocked}",
             stored.ticket.id, fields.priority, fields.status, fields.title
         )?;
     }

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::domain::history::Event;
+use crate::domain::run;
 use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::{agent, criteria, workstream};
 use crate::studio::Studio;
@@ -18,7 +19,7 @@ impl Studio {
     pub fn mark_ready(
         &self,
         id: &ticket::Id,
-        review: ticket::ReviewLevel,
+        review: Option<ticket::ReviewLevel>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: mark {id} ready"), |ticket| {
             let fields = &mut ticket.fields;
@@ -38,7 +39,13 @@ impl Studio {
                 }
             }
             fields.status = ticket::Status::Ready;
-            fields.review = Some(review);
+            fields.review = match (fields.kind, review) {
+                (run::Kind::Change, review) => Some(review.unwrap_or_default()),
+                (run::Kind::Probe, None) => None,
+                (run::Kind::Probe, Some(_)) => {
+                    return Err(StudioError::NoReviewOfProbe(id.clone()));
+                }
+            };
             Ok(())
         })
     }

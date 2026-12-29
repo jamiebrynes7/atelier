@@ -14,16 +14,16 @@ pub struct Worker<'a> {
 }
 
 impl<'a> Worker<'a> {
-    pub fn start(dispatcher: &'a Dispatcher<'a>, kind: &str) -> Self {
-        Self::start_in(dispatcher, "site", kind)
+    pub fn start(dispatcher: &'a Dispatcher<'a>) -> Self {
+        Self::start_in(dispatcher, "site")
     }
 
-    pub fn start_in(dispatcher: &'a Dispatcher<'a>, repository: &str, kind: &str) -> Self {
-        Self::of(dispatcher, &dispatcher.start_in(repository, kind))
+    pub fn start_in(dispatcher: &'a Dispatcher<'a>, repository: &str) -> Self {
+        Self::of(dispatcher, &dispatcher.start_in(repository))
     }
 
-    pub fn start_elsewhere(dispatcher: &'a Dispatcher<'a>, kind: &str) -> Self {
-        Self::start_in(dispatcher, &dispatcher.other_repository(), kind)
+    pub fn start_elsewhere(dispatcher: &'a Dispatcher<'a>) -> Self {
+        Self::start_in(dispatcher, &dispatcher.other_repository())
     }
 
     pub fn of(dispatcher: &'a Dispatcher<'a>, started: &Value) -> Self {

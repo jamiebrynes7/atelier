@@ -35,18 +35,21 @@ fn a_brief_takes_two_sections_from_the_studio_and_no_other() {
     sandbox.write(PROBE, "Probe {{ repository }}.\n");
     sandbox.write(ASKING, "Ask {{ title }} by post.\n");
     sandbox.write(CONTINUE, "Go on at level {{ review_level }}.\n");
-    let first = Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher);
     sandbox.paseo.end_turn(&first.agent);
     first.continued("gone", &[]).abandon();
-    dispatcher.start("probe", &[]);
+    let probing = dispatcher.another_of("probe");
+    probing.start(&[]);
 
     let ticket = &dispatcher.ticket;
-    for (number, work) in [
-        ("01", format!("Take {ticket} at level\nfull.\n")),
-        ("02", "Go on at level full.\n".to_owned()),
-        ("03", "Probe site.\n".to_owned()),
+    for (brief, work) in [
+        (
+            dispatcher.brief("01"),
+            format!("Take {ticket} at level\nfull.\n"),
+        ),
+        (dispatcher.brief("02"), "Go on at level full.\n".to_owned()),
+        (probing.brief("01"), "Probe site.\n".to_owned()),
     ] {
-        let brief = dispatcher.brief(number);
         assert_eq!(section(&brief, "How to work"), work);
         let asking = section(&brief, "Asking the user");
         assert!(
@@ -62,13 +65,16 @@ fn the_built_in_text_saved_unchanged_gives_the_same_brief() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let brief_of_each = || {
+        let probing = dispatcher.another_of("probe");
         let dispatcher = dispatcher.another();
-        let first = Worker::start(&dispatcher, "change");
+        let first = Worker::start(&dispatcher);
         sandbox.paseo.end_turn(&first.agent);
         first.continued("gone", &[]).abandon();
-        Worker::start(&dispatcher, "probe").abandon();
-        let briefs = ["01", "02", "03"].map(|number| dispatcher.brief(number));
-        briefs.map(|brief| brief.replace(&dispatcher.ticket, "t-0000"))
+        Worker::start(&probing).abandon();
+        [(&dispatcher, "01"), (&dispatcher, "02"), (&probing, "01")].map(|(of, number)| {
+            let brief = of.brief(number);
+            brief.replace(&of.ticket, "t-0000")
+        })
     };
     let before = brief_of_each();
     let mut saved = Vec::new();
@@ -135,12 +141,13 @@ fn a_new_file_is_committed_and_no_other_name() {
 fn a_broken_file_is_refused_by_commit_and_by_the_runs_that_use_it() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
+    let probing = dispatcher.another_of("probe");
     let commits = sandbox.commits();
-    for (path, kind) in [
-        (CHANGE, "change"),
-        (PROBE, "probe"),
-        (ASKING, "change"),
-        (ASKING, "probe"),
+    for (path, dispatcher) in [
+        (CHANGE, &dispatcher),
+        (PROBE, &probing),
+        (ASKING, &dispatcher),
+        (ASKING, &probing),
     ] {
         for (content, reason) in [
             ("", "is empty"),
@@ -148,10 +155,7 @@ fn a_broken_file_is_refused_by_commit_and_by_the_runs_that_use_it() {
             ("a\n{% if not run %}\n{{ rum }}\n{% endif %}", "line 3"),
         ] {
             sandbox.write(path, content);
-            for error in [
-                sandbox.fail(&["commit", path]),
-                dispatcher.refused(kind, &[]),
-            ] {
+            for error in [sandbox.fail(&["commit", path]), dispatcher.refused(&[])] {
                 assert!(error.contains(path) && error.contains(reason), "{error}");
             }
         }
@@ -160,7 +164,7 @@ fn a_broken_file_is_refused_by_commit_and_by_the_runs_that_use_it() {
         fs::remove_file(sandbox.path(path)).unwrap();
     }
     sandbox.write(PROBE, "{{ rum }}");
-    dispatcher.start("change", &[]);
+    dispatcher.start(&[]);
 }
 
 #[test]
@@ -172,7 +176,7 @@ fn a_text_that_is_empty_for_this_run_is_refused() {
         "{% if review_level == \"light\" %}Work.{% endif %}\n",
     );
     sandbox.succeed(&["commit", CHANGE]);
-    let error = dispatcher.refused("change", &[]);
+    let error = dispatcher.refused(&[]);
     assert!(
         error.contains(CHANGE) && error.contains("empty for this run"),
         "{error}"

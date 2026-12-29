@@ -37,12 +37,9 @@ impl Studio {
         let ticket = &args.run.ticket;
         let earlier = self.storage.run(&args.run)?;
         let runs = self.storage.runs_of(ticket)?;
-        check_continuable(
-            &self.storage.ticket(ticket)?.ticket,
-            &earlier,
-            &runs,
-            thread,
-        )?;
+        let stored = self.storage.ticket(ticket)?.ticket;
+        check_continuable(&stored, &earlier, &runs, thread)?;
+        self.answered_blockers(&stored)?;
         self.check_ci_runs(args, &earlier, &runs)?;
         let worker = match &earlier.run.worker {
             Some(worker) => worker,
@@ -90,13 +87,7 @@ impl Studio {
             let branch = earlier.run.branch.clone();
             let reservation = Reservation {
                 id: change.unused_run_id(&ticket.id)?,
-                run: new_run(
-                    Kind::Change,
-                    repository,
-                    &ticket,
-                    branch,
-                    base_commit.clone(),
-                )?,
+                run: new_run(repository, &ticket, branch, base_commit.clone())?,
                 ticket,
                 context: &args.context,
                 start: Start::Continuing(Handover {

@@ -1,6 +1,3 @@
-use std::fs;
-use std::path::Path;
-
 use atelier_core::domain::continuation::Cause;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::worker::{Model, PermissionMode};
@@ -11,7 +8,7 @@ use atelier_core::studio::runs::ending::Verdict;
 use atelier_core::studio::runs::{WorkerChoice, continuing, ending, starting};
 use clap::{Args, Subcommand};
 
-use crate::commands::{Context, calling_thread, stdin_text};
+use crate::commands::{Context, calling_thread, file_text};
 use crate::failure::Failure;
 use crate::output;
 
@@ -27,7 +24,7 @@ pub(crate) struct RunArgs {
 enum RunCommand {
     #[command(
         about = "Start a worker for a ticket that the calling thread has leased",
-        long_about = "Start a worker for a ticket that the calling thread has leased, on a new branch from the latest commit of the base branch. The runs of a ticket in one repository share a workspace, with a worktree of the project: the first run creates it, and later ones switch it to their own branch. So it is refused while an earlier run of the ticket in that repository is open, while the turn of an earlier worker there has not ended, or if the worktree has uncommitted changes. The earlier workers are archived once the new one has started. The worker gets a brief made of --context, the ticket's title and criteria, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
+        long_about = "Start a worker for a ticket that the calling thread has leased, on a new branch from the latest commit of the base branch. The ticket has to be ready, and its kind says what the run is: a change delivers a PR, and a probe answers a question and is never merged. The runs of a ticket in one repository share a workspace, with a worktree of the project: the first run creates it, and later ones switch it to their own branch. So it is refused while an earlier run of the ticket in that repository is open, while the turn of an earlier worker there has not ended, or if the worktree has uncommitted changes. The earlier workers are archived once the new one has started. The worker gets a brief made of --context, the ticket's title and criteria, the outcomes of the probes that blocked it, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
     )]
     Start(StartArgs),
     #[command(
@@ -64,11 +61,6 @@ enum RunCommand {
 #[derive(Args)]
 struct StartArgs {
     ticket: ticket::Id,
-    #[arg(
-        long,
-        help = "change delivers the ticket as a PR; probe answers a question and is never merged"
-    )]
-    kind: run::Kind,
     #[arg(
         long = "repo",
         value_name = "NAME",
@@ -243,7 +235,6 @@ impl TryFrom<StartArgs> for starting::StartArgs {
     fn try_from(args: StartArgs) -> Result<Self, Self::Error> {
         Ok(Self {
             ticket: args.ticket,
-            kind: args.kind,
             repository: args.repository,
             context: context(&args.context)?,
             worker: args.worker.into(),
@@ -280,11 +271,8 @@ impl From<EndArgs> for ending::EndArgs {
 }
 
 fn context(file: &str) -> Result<Passage, Failure> {
-    let text = match file {
-        "-" => stdin_text(),
-        file => fs::read_to_string(Path::new(file)),
-    };
-    text.map_err(Failure::Context)?
+    file_text(file)
+        .map_err(Failure::Context)?
         .parse()
         .map_err(Failure::BlankContext)
 }

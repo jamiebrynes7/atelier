@@ -91,12 +91,36 @@ pub enum StudioError {
     AlreadyRegistered(repository::Name),
     #[error("this needs the lease on {0}, and this thread does not hold it; claim it first")]
     LeaseNeeded(ticket::Id),
-    #[error("a {kind} needs a ticket that is {}, and {id} is {status}", dispatchable(*.kind))]
+    #[error("a {kind} needs a ticket that is ready, and {id} is {status}")]
     NotDispatchable {
         id: ticket::Id,
         status: ticket::Status,
         kind: run::Kind,
     },
+    #[error("{id} stays a {kind}: only a draft that has no runs can change its kind")]
+    KindSettled { id: ticket::Id, kind: run::Kind },
+    #[error("{0} is a probe, which has no code to review, so it takes no review level")]
+    NoReviewOfProbe(ticket::Id),
+    #[error("{0} is a probe, so it is accepted with its outcome")]
+    OutcomeNeeded(ticket::Id),
+    #[error("{0} is a change, and only a probe has an outcome")]
+    OutcomeOfChange(ticket::Id),
+    #[error("{0} is a probe, which has no PR, so there is no commit to check")]
+    CheckedProbe(ticket::Id),
+    #[error("no run of {0} has answered its question, so there is nothing to accept")]
+    NotAnswered(ticket::Id),
+    #[error("{} is missing or empty, but it should hold the outcome of the probe {probe}, which this ticket was blocked by; restore it", path.display())]
+    NoOutcome { probe: ticket::Id, path: PathBuf },
+    #[error(
+        "{blocker}, which {ticket} is blocked by, could not be read, so its outcome could be missing: {reason}; repair it, or unblock {ticket}"
+    )]
+    UnreadableBlocker {
+        ticket: ticket::Id,
+        blocker: ticket::Id,
+        reason: Box<storage::error::Error>,
+    },
+    #[error("the kind of {0} changed while its run was prepared; start it again")]
+    KindChanged(ticket::Id),
     #[error("no provider is set for the workers of {0}")]
     NoProvider(repository::Name),
     #[error("{provider} has no model {model}; it offers {}", list(offered))]
@@ -285,11 +309,6 @@ pub enum StudioError {
     },
     #[error("could not read the clock: {0}")]
     Clock(#[from] jiff::Error),
-}
-
-fn dispatchable(kind: run::Kind) -> String {
-    let statuses: Vec<_> = kind.accepts().iter().map(ToString::to_string).collect();
-    statuses.join(" or ")
 }
 
 fn way_on(kind: run::Kind) -> &'static str {

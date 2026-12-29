@@ -25,7 +25,7 @@ fn assert_nothing_new(sandbox: &Sandbox) {
 }
 
 fn delivered<'a>(dispatcher: &'a Dispatcher<'a>) -> Worker<'a> {
-    let worker = Worker::start(dispatcher, "change");
+    let worker = Worker::start(dispatcher);
     worker.reports(1, &change("completed"));
     let sandbox = dispatcher.sandbox;
     sandbox.paseo.end_turn(&worker.agent);
@@ -77,7 +77,7 @@ fn dirty_history(dispatcher: &Dispatcher) -> String {
 fn a_report_is_collected_when_the_turn_ends_and_returned_once() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     worker.reports(1, &change("completed"));
     sandbox.github.open(PR, HEAD);
     assert_nothing_new(&sandbox);
@@ -110,8 +110,8 @@ fn a_report_is_collected_when_the_turn_ends_and_returned_once() {
 #[test]
 fn a_report_that_ends_its_run_is_returned_also_after_a_wait_that_was_killed() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = Worker::start(&dispatcher);
     worker.reports(1, &probe("answered"));
     sandbox.paseo.end_turn(&worker.agent);
 
@@ -129,8 +129,8 @@ fn a_report_that_ends_its_run_is_returned_also_after_a_wait_that_was_killed() {
 #[test]
 fn a_request_that_the_last_report_closed_is_recorded_as_closed() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = Worker::start(&dispatcher);
     worker.asks(1, "question", "Which date?", None);
     assert_eq!(wait(&sandbox)["events"][0]["kind"], "request_opened");
     worker.reports(2, &probe("answered"));
@@ -147,7 +147,7 @@ fn a_request_that_the_last_report_closed_is_recorded_as_closed() {
 fn a_report_with_problems_is_returned_with_them_and_not_saved() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     let mut report = change("completed");
     report.as_object_mut().unwrap().remove("summary");
     worker.reports(1, &report);
@@ -174,7 +174,7 @@ fn a_report_with_problems_is_returned_with_them_and_not_saved() {
 fn every_request_is_recorded_and_only_an_open_one_is_returned() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     worker.asks(1, "question", "Which date?", None);
     worker.calls(2, "atelier_request_done", &json!({}));
     worker.asks(3, "decision", "Which colour?", None);
@@ -337,7 +337,7 @@ fn a_merge_or_a_close_on_github_and_a_conflict_are_returned_once() {
 fn a_worker_at_a_permission_prompt_is_returned_once_for_each_prompt() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     for id in ["one", "two"] {
         let pending = json!({"PendingPermissions": [{"id": id, "tool": "Bash"}]});
         sandbox.paseo.change(&worker.agent, &pending);
@@ -354,8 +354,7 @@ fn a_worker_at_a_permission_prompt_is_returned_once_for_each_prompt() {
 fn a_worker_that_failed_or_is_gone_is_returned_at_once() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let [failed, archived, deleted] =
-        ["change"; 3].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
+    let [failed, archived, deleted] = [(); 3].map(|()| Worker::start_elsewhere(&dispatcher));
     for (worker, state) in [
         (&failed, Agent::Failed),
         (&archived, Agent::Archived),
@@ -394,7 +393,7 @@ fn a_worker_that_failed_or_is_gone_is_returned_at_once() {
 fn a_silent_worker_has_stopped_after_twenty_minutes_awake() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     let ended = json!({"updatedAt": "2040-01-01T11:55:00Z"});
     sandbox.paseo.end_turn(&worker.agent);
     sandbox.paseo.change(&worker.agent, &ended);
@@ -434,7 +433,7 @@ fn a_silent_worker_has_stopped_after_twenty_minutes_awake() {
 fn an_idle_worker_that_has_a_reason_to_be_idle_has_not_stopped() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let asking = Worker::start_elsewhere(&dispatcher, "change");
+    let asking = Worker::start_elsewhere(&dispatcher);
     let reported = delivered(&dispatcher);
     asking.asks(1, "question", "Which date?", None);
     sandbox.paseo.end_turn(&asking.agent);
@@ -452,8 +451,8 @@ fn changes_at_the_same_time_are_returned_together_in_one_commit() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let merged = delivered(&dispatcher);
-    let asking = Worker::start_elsewhere(&dispatcher, "change");
-    let archived = Worker::start_elsewhere(&dispatcher, "probe");
+    let asking = Worker::start_elsewhere(&dispatcher);
+    let archived = Worker::start_elsewhere(&dispatcher);
     sandbox.github.merge_by_hand(PR, HEAD);
     asking.asks(2, "question", "Which date?", None);
     sandbox.paseo.set(&archived.agent, Agent::Archived);
@@ -473,7 +472,7 @@ fn changes_at_the_same_time_are_returned_together_in_one_commit() {
 fn a_thread_hears_only_of_its_own_tickets_and_a_new_one_of_what_still_holds() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     worker.asks(1, "question", "Which date?", None);
     worker.calls(2, "atelier_request_done", &json!({}));
     worker.asks(3, "question", "Which colour?", None);
@@ -496,13 +495,13 @@ fn a_thread_hears_only_of_its_own_tickets_and_a_new_one_of_what_still_holds() {
 fn a_second_wait_is_refused_until_the_first_ends_or_is_killed() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    Worker::start(&dispatcher, "probe");
+    Worker::start(&dispatcher);
     let mut first = Waiter::start(&sandbox);
     assert_eq!(first.check(), None);
     let error = sandbox.fail_as(ALICE, &["wait"]);
     assert!(error.contains("already waiting"), "{error}");
 
-    let later = Worker::start_elsewhere(&dispatcher, "probe");
+    let later = Worker::start_elsewhere(&dispatcher);
     later.asks(1, "question", "Which date?", None);
     assert_eq!(first.next().unwrap(), "02 request_opened");
 
@@ -553,7 +552,7 @@ fn an_outage_ends_the_wait_after_fifteen_minutes_awake_in_a_row() {
 fn an_event_is_returned_only_once_it_could_be_recorded() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     worker.asks(1, "question", "Which date?", None);
     let hook = sandbox.path(".git/hooks/pre-commit");
     sandbox.refuse_commits();
@@ -573,7 +572,7 @@ fn an_event_is_returned_only_once_it_could_be_recorded() {
 fn a_timeout_counts_the_time_asleep() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    Worker::start(&dispatcher, "probe");
+    Worker::start(&dispatcher);
     let mut waiter = Waiter::start_with(&sandbox, Printed::Fully, Some(115 * MINUTE));
     assert_eq!(waiter.check(), None);
     waiter.pass(MINUTE, 113 * MINUTE);
@@ -604,9 +603,8 @@ fn the_text_says_what_to_do_next() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(4);
-    let [asking, refused, prompted] =
-        ["change"; 3].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
-    let reported = Worker::start(&dispatcher, "change");
+    let [asking, refused, prompted] = [(); 3].map(|()| Worker::start_elsewhere(&dispatcher));
+    let reported = Worker::start(&dispatcher);
     reported.reports(1, &change("completed"));
     refused.reports(1, &json!({"outcome": "completed"}));
     for worker in [&reported, &refused] {
@@ -636,7 +634,7 @@ fn the_text_says_what_to_do_next() {
 fn a_history_shows_what_is_not_recorded_yet_without_recording_it() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     worker.asks(1, "question", "Which date?", None);
     let args = ["ticket", "history", &dispatcher.ticket];
     let last = || {
@@ -691,7 +689,7 @@ fn a_history_shows_ci_only_once_no_late_check_is_likely() {
 fn a_run_that_cannot_be_read_is_not_mistaken_for_nothing_in_flight() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let worker = Worker::start(&dispatcher);
     sandbox.write(&worker.path("run.json"), "{");
     assert_nothing_new(&sandbox);
 }
@@ -700,14 +698,15 @@ fn a_run_that_cannot_be_read_is_not_mistaken_for_nothing_in_flight() {
 fn a_ticket_that_cannot_be_read_is_still_held_and_forgets_nothing() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let worker = Worker::start(&dispatcher);
     worker.asks(1, "question", "Which date?", None);
     assert_eq!(wait(&sandbox)["events"][0]["kind"], "request_opened");
-    let other = sandbox.add("Another").id;
+    let other = sandbox.json(&["ticket", "add", "Another", "--kind", "probe"]);
+    let other = other["id"].as_str().unwrap().to_owned();
     sandbox.succeed(&["ticket", "criterion", "add", &other, "It works"]);
     sandbox.succeed(&["ticket", "ready", &other]);
     sandbox.succeed_as(ALICE, &["ticket", "claim", &other]);
-    let mut start = vec!["run", "start", &other, "--repo", "site", "--kind", "probe"];
+    let mut start = vec!["run", "start", &other, "--repo", "site"];
     start.extend(["--context", "context.md", "--json"]);
     let started: Value = serde_json::from_str(&sandbox.succeed_as(ALICE, &start)).unwrap();
 
@@ -740,7 +739,7 @@ fn a_ticket_that_cannot_be_read_is_still_held_and_forgets_nothing() {
 fn a_worker_that_wakes_while_it_is_looked_at_has_not_stopped() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "change");
+    let worker = Worker::start(&dispatcher);
     sandbox.paseo.end_turn(&worker.agent);
     sandbox.paseo.pause("logs");
     let mut waiter = Waiter::start(&sandbox);
@@ -756,7 +755,7 @@ fn an_outage_that_goes_on_is_shown_when_the_wait_ends() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     delivered(&dispatcher);
-    let asking = Worker::start_elsewhere(&dispatcher, "probe");
+    let asking = Worker::start_elsewhere(&dispatcher);
     sandbox.github.fail_with(GitHubFault::Unreachable);
     for ended in ["timed_out", "events"] {
         let args = ["wait", "--json", "--timeout", "0s"];
@@ -772,8 +771,8 @@ fn an_outage_that_goes_on_is_shown_when_the_wait_ends() {
 #[test]
 fn a_report_that_is_replaced_while_it_is_looked_at_is_left_to_the_next_check() {
     let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = Worker::start(&dispatcher);
     worker.reports(1, &probe("answered"));
     sandbox.paseo.end_turn(&worker.agent);
     sandbox.paseo.pause("ls");
@@ -790,7 +789,7 @@ fn a_report_that_is_replaced_while_it_is_looked_at_is_left_to_the_next_check() {
 fn a_damaged_ticket_of_another_thread_hides_no_events() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = Worker::start(&dispatcher, "probe");
+    let worker = Worker::start(&dispatcher);
     let other = sandbox.add("Another");
     sandbox.write(&other.path, "<<<<<<< HEAD\n");
     let history = sandbox.path(&other.history_path());

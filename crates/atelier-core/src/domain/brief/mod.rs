@@ -7,6 +7,8 @@ use crate::domain::passage::Passage;
 use crate::domain::report::{Change, FollowUp, Judged, Verdict};
 use crate::domain::repository::PullRequest;
 use crate::domain::run::{self, Kind};
+use crate::domain::ticket;
+use crate::domain::title::Title;
 
 const REQUESTS: &str = include_str!("requests.md");
 const REPORT: &str = "End your work by calling the tool `atelier_report`. A report that is only in this chat doesn't count. The tool describes its fields and checks them. If it refuses the report, the answer names everything that is wrong: correct all of it and send the whole report again, until it is accepted.";
@@ -17,8 +19,16 @@ pub(crate) struct Brief<'a> {
     pub(crate) values: &'a Values<'a>,
     pub(crate) context: &'a Passage,
     pub(crate) start: Start<'a>,
+    pub(crate) probes: &'a [AnsweredProbe],
     pub(crate) about_repository: Option<&'a Passage>,
     pub(crate) instructions: &'a Instructions,
+}
+
+#[derive(Debug)]
+pub(crate) struct AnsweredProbe {
+    pub(crate) id: ticket::Id,
+    pub(crate) title: Title,
+    pub(crate) outcome: Passage,
 }
 
 #[derive(Debug)]
@@ -143,6 +153,15 @@ impl Display for Brief<'_> {
                 )?;
             }
         }
+        if !self.probes.is_empty() {
+            writeln!(
+                f,
+                "## Outcomes of probes\n\nThis ticket waited for these probes. Each entry says what the probe found and what the user decided because of it.\n"
+            )?;
+        }
+        for AnsweredProbe { id, title, outcome } in self.probes {
+            writeln!(f, "### {id}: {title}\n\n{outcome}\n")?;
+        }
         if !run.criteria.is_empty() {
             writeln!(f, "## Criteria\n")?;
             writeln!(
@@ -150,8 +169,7 @@ impl Display for Brief<'_> {
                 "{}\n",
                 match run.kind {
                     Kind::Change => "The change is checked against each of these:",
-                    Kind::Probe =>
-                        "The ticket will be checked against these later. This probe does not have to meet them:",
+                    Kind::Probe => "The answer is checked against each of these:",
                 }
             )?;
             for Criterion { id, text } in &run.criteria {
@@ -281,6 +299,11 @@ mod tests {
             },
             context: &"Keep `{{ base_branch }}` as it is.".parse().unwrap(),
             start,
+            probes: &[AnsweredProbe {
+                id: "t-3hq8".parse().unwrap(),
+                title: "How are PRs listed?".parse().unwrap(),
+                outcome: "By age.".parse().unwrap(),
+            }],
             about_repository: Some(&"Uses `make`.".parse().unwrap()),
             instructions: &Instructions {
                 work: "Work slowly.\n\n## Report\n\nNone.".parse().unwrap(),
@@ -324,6 +347,8 @@ mod tests {
                 "\n\n## Task\n\nKeep `{{ base_branch }}` as it is.\n\n",
                 "## What went wrong before\n\n",
                 "It hid them.\n\n",
+                "## Outcomes of probes\n\n",
+                "### t-3hq8: How are PRs listed?\n\nBy age.\n\n",
                 "## Criteria\n\n",
                 "- c1: Works\n\n",
                 "## About site\n\nUses `make`.\n\n",

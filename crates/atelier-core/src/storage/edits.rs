@@ -10,6 +10,7 @@ use crate::domain::{host, instructions, repository, ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::host::HOSTS;
 use crate::storage::instructions::{INSTRUCTIONS, name_of};
+use crate::storage::outcome::FILE as OUTCOME_FILE;
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
 use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE, REPOSITORIES};
 use crate::storage::run::RUNS;
@@ -22,6 +23,7 @@ const SPECS: &str = "specs";
 #[derive(Debug, Clone, Copy)]
 enum Text {
     Ticket,
+    Outcome,
     Workstream,
     Prose,
     RepositorySettings,
@@ -50,6 +52,8 @@ impl Text {
             [WORKSTREAMS, _, TICKETS, _, RUNS, ..] => Some(Self::Run),
             [INBOX, _, TICKET_FILE] => Some(Self::Ticket),
             [WORKSTREAMS, _, TICKETS, _, TICKET_FILE] => Some(Self::Ticket),
+            [INBOX, _, OUTCOME_FILE] => Some(Self::Outcome),
+            [WORKSTREAMS, _, TICKETS, _, OUTCOME_FILE] => Some(Self::Outcome),
             [WORKSTREAMS, _, WORKSTREAM_FILE] => Some(Self::Workstream),
             [WORKSTREAMS, _, SPECS, _, ..] => Some(Self::Prose),
             _ => None,
@@ -69,6 +73,7 @@ impl Storage {
                 .map_err(|_| Error::NotEditable(file.clone()))?;
             match Text::at(path) {
                 Some(Text::Ticket) => self.check_fields::<ticket::Fields>(path)?,
+                Some(Text::Outcome) => self.check_outcome(path)?,
                 Some(Text::Workstream) => self.check_fields::<workstream::Fields>(path)?,
                 Some(Text::StudioSettings) => self.check_settings::<Settings>(path)?,
                 Some(Text::RepositorySettings) => {
@@ -100,6 +105,16 @@ impl Storage {
         match self.git.is_tracked(path)? {
             true => Ok(()),
             false => Err(Error::NotCreatedHere(path.to_path_buf())),
+        }
+    }
+
+    fn check_outcome(&self, path: &Path) -> Result<(), Error> {
+        if !self.git.is_tracked(path)? {
+            return Err(Error::OutcomeNotSaved(path.to_path_buf()));
+        }
+        match self.read_outcome(path)? {
+            Some(_) => Ok(()),
+            None => Err(Error::EmptyOutcome(path.to_path_buf())),
         }
     }
 

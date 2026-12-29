@@ -42,10 +42,16 @@ pub enum Error {
     AlreadyExists(PathBuf),
     #[error("{} has uncommitted changes; commit or discard them first", .0.display())]
     UncommittedChanges(PathBuf),
-    #[error("{} is not the text of a ticket, workstream, spec, brief or instructions, nor a file of settings", .0.display())]
+    #[error("{} is not the text of a ticket, workstream, spec, outcome, brief or instructions, nor a file of settings", .0.display())]
     NotEditable(PathBuf),
     #[error("{} was not created by atelier; add tickets, workstreams and repositories with its commands", .0.display())]
     NotCreatedHere(PathBuf),
+    #[error("{} was not saved by atelier; move it out of the ticket's folder and accept the probe with it from there", .0.display())]
+    OutcomeNotSaved(PathBuf),
+    #[error("{} has uncommitted changes; move a new outcome out of the ticket's folder, restore what was there, and accept the probe with it from its new place", .0.display())]
+    UncommittedOutcome(PathBuf),
+    #[error("{} is empty, but other tickets rely on the outcome of the probe", .0.display())]
+    EmptyOutcome(PathBuf),
     #[error("{} is the record of a run, which only atelier writes; restore it", .0.display())]
     RunChangedByHand(PathBuf),
     #[error("{}: the field `{field}` was changed by hand; restore it and use a command to change it", path.display())]

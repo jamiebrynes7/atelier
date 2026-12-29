@@ -5,7 +5,7 @@ use crate::domain::instructions::Name;
 use crate::domain::passage::Passage;
 use crate::domain::repository;
 use crate::domain::run;
-use crate::domain::ticket::{self, Home, Status, Ticket};
+use crate::domain::ticket::{self, Status, Ticket};
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
@@ -19,7 +19,6 @@ use crate::studio::triage::refuse_closed;
 #[derive(Debug, Clone)]
 pub struct StartArgs {
     pub ticket: ticket::Id,
-    pub kind: run::Kind,
     pub repository: repository::Name,
     pub context: Passage,
     pub worker: WorkerChoice,
@@ -32,8 +31,11 @@ impl Studio {
         args: &StartArgs,
         thread: &agent::Id,
     ) -> Result<Dispatched, StudioError> {
-        let (id, kind) = (&args.ticket, args.kind);
-        check_dispatch(&self.storage.ticket(id)?.ticket, kind, thread)?;
+        let id = &args.ticket;
+        let ticket = self.storage.ticket(id)?.ticket;
+        check_dispatch(&ticket, thread)?;
+        self.answered_blockers(&ticket)?;
+        let kind = ticket.fields.kind;
         let earlier = self.storage.runs_of(id)?;
         refuse_open(&args.repository, &earlier)?;
         let prepared = self.prepare(&args.repository, Name::of_work(kind), &args.worker)?;
@@ -63,7 +65,10 @@ impl Studio {
 
         let reserved = self.once_there_is_room(None, |change| {
             let ticket = change.ticket(id)?.ticket;
-            check_dispatch(&ticket, kind, thread)?;
+            check_dispatch(&ticket, thread)?;
+            if ticket.fields.kind != kind {
+                return Err(StudioError::KindChanged(ticket.id));
+            }
             refuse_open(&args.repository, &self.storage.runs_of(id)?)?;
             let run = change.unused_run_id(id)?;
             let branch = run.branch(&ticket.fields.title);
@@ -75,7 +80,7 @@ impl Studio {
             }
             let reservation = Reservation {
                 id: run,
-                run: new_run(kind, repository, &ticket, branch, base_commit.clone())?,
+                run: new_run(repository, &ticket, branch, base_commit.clone())?,
                 ticket,
                 context: &args.context,
                 start: Start::Afresh {
@@ -111,17 +116,16 @@ impl Studio {
     }
 }
 
-fn check_dispatch(ticket: &Ticket, kind: run::Kind, thread: &agent::Id) -> Result<(), StudioError> {
+fn check_dispatch(ticket: &Ticket, thread: &agent::Id) -> Result<(), StudioError> {
     refuse_closed(ticket)?;
     check_holder(ticket, thread)?;
-    let id = ticket.id.clone();
-    let status = ticket.fields.status;
-    if !kind.accepts().contains(&status) {
-        return Err(StudioError::NotDispatchable { id, status, kind });
-    }
-    match (status, &ticket.home) {
-        (Status::Draft, Home::Inbox) => Err(StudioError::DraftInInbox { id }),
-        _ => Ok(()),
+    match ticket.fields.status {
+        Status::Ready => Ok(()),
+        status => Err(StudioError::NotDispatchable {
+            id: ticket.id.clone(),
+            status,
+            kind: ticket.fields.kind,
+        }),
     }
 }
 

@@ -9,6 +9,7 @@ use thiserror::Error;
 use crate::domain::agent;
 use crate::domain::criteria;
 use crate::domain::repository;
+use crate::domain::run;
 use crate::domain::title::Title;
 use crate::domain::workstream;
 
@@ -29,6 +30,7 @@ impl Ticket {
             home: Home::Inbox,
             fields: Fields {
                 title: args.title,
+                kind: args.kind,
                 status: Status::Draft,
                 priority: args.priority,
                 created_at,
@@ -59,6 +61,9 @@ impl Ticket {
         if let Some(title) = args.title {
             self.fields.title = title;
         }
+        if let Some(kind) = args.kind {
+            self.fields.kind = kind;
+        }
         if let Some(priority) = args.priority {
             self.fields.priority = priority;
         }
@@ -71,6 +76,8 @@ impl Ticket {
 #[serde(deny_unknown_fields)]
 pub struct Fields {
     pub title: Title,
+    #[serde(default, skip_serializing_if = "run::Kind::is_change")]
+    pub kind: run::Kind,
     pub status: Status,
     pub priority: Priority,
     pub created_at: Timestamp,
@@ -208,6 +215,7 @@ text_type!(Label, "a label");
 #[derive(Debug, Clone)]
 pub struct CreateArgs {
     pub title: Title,
+    pub kind: run::Kind,
     pub priority: Priority,
     pub labels: BTreeSet<Label>,
     pub repositories: BTreeSet<repository::Name>,
@@ -217,6 +225,7 @@ pub struct CreateArgs {
 #[derive(Debug, Clone)]
 pub struct EditArgs {
     pub title: Option<Title>,
+    pub kind: Option<run::Kind>,
     pub priority: Option<Priority>,
     pub labels: Diff<Label>,
     pub repositories: Diff<repository::Name>,
