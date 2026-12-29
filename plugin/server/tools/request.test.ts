@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import contract from "../../contract.json" with { type: "json" };
 import { request, requestDone } from "./request.ts";
-import { call, problems } from "./testing.ts";
+import { call, problems, untested } from "./testing.ts";
 
 const REVIEW = { kind: "review", ask: "Review the change", link: "obelus://session/ob-4k2m9x" };
 
@@ -16,6 +16,14 @@ test("an accepted call is answered with its time, in UTC", async () => {
     assert.match(time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     assert.ok(Date.parse(time) >= before && Date.parse(time) <= Date.now(), text);
   }
+});
+
+test("a request that the CLI reads is accepted", async () => {
+  for (const input of contract.requests) assert.deepEqual(await problems(request, input), []);
+});
+
+test("the CLI is tested with every field and value of a request", () => {
+  assert.deepEqual(untested(request, contract.requests), []);
 });
 
 test("only what is answered in the chat needs no link", async () => {

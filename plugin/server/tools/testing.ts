@@ -15,3 +15,39 @@ export async function problems(tool: AgentToolDefinition, input: unknown): Promi
   if (!heading?.startsWith("Refused")) throw new Error(`not a refusal: ${text}`);
   return listed.map((line) => line.replace(/^- /, ""));
 }
+
+type Schema = z.core.JSONSchema.JSONSchema;
+
+const LOOKED_INTO = ["properties", "items", "anyOf", "allOf", "enum", "type", "additionalProperties"];
+const WITHOUT_PARTS = ["$schema", "description", "required", "pattern", "format", "minLength", "maxLength"];
+const UNDERSTOOD = [...LOOKED_INTO, ...WITHOUT_PARTS];
+
+export function untested(tool: AgentToolDefinition, samples: unknown[]): string[] {
+  const tested = new Set(samples.flatMap((sample) => partsOfSample(sample)));
+  const parts = partsOfSchema(z.toJSONSchema(tool.input, { io: "input" }) as Schema);
+  return [...new Set(parts)].filter((part) => !tested.has(part));
+}
+
+function partsOfSample(value: unknown, at = ""): string[] {
+  if (Array.isArray(value)) return value.flatMap((entry) => partsOfSample(entry, `${at}[]`));
+  if (typeof value !== "object" || value === null) return [valueAt(at, value)];
+  return Object.entries(value).flatMap(([name, field]) => [`${at}.${name}`, ...partsOfSample(field, `${at}.${name}`)]);
+}
+
+function partsOfSchema(schema: Schema, at = ""): string[] {
+  const unknown = Object.keys(schema).filter((keyword) => !UNDERSTOOD.includes(keyword));
+  if (unknown.length > 0) throw new Error(`"${at}" has a schema with ${unknown.join(", ")}, which this doesn't look into`);
+  const { properties = {}, items, anyOf = [], allOf = [], enum: values = [], type, additionalProperties: others = false } = schema;
+  if (at !== "" && others !== false) throw new Error(`"${at}" takes any field, and the CLI ignores those it doesn't know`);
+  return [
+    ...Object.entries(properties).flatMap(([name, field]) => [`${at}.${name}`, ...partsOfSchema(field as Schema, `${at}.${name}`)]),
+    ...(items ? partsOfSchema(items as Schema, `${at}[]`) : []),
+    ...[...anyOf, ...allOf].flatMap((part) => partsOfSchema(part as Schema, at)),
+    ...values.map((value) => valueAt(at, value)),
+    ...(type === "null" ? [valueAt(at, null)] : []),
+  ];
+}
+
+function valueAt(at: string, value: unknown): string {
+  return `${at} = ${JSON.stringify(value)}`;
+}
