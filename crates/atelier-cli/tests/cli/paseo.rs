@@ -153,6 +153,7 @@ impl Paseo {
     pub fn recover_from(&self, fault: Fault) {
         let marker = match fault {
             Fault::Refusing(command) => marker("refusing", command),
+            Fault::GarbledAfter(command) => marker("garbled-after", command),
             Fault::Unreachable => "unreachable".to_owned(),
             other => panic!("the fake does not recover from {other:?}"),
         };
@@ -165,6 +166,18 @@ impl Paseo {
 
     pub fn resume(&self, command: &str) {
         fs::remove_file(self.path(&marker("paused", command))).unwrap();
+    }
+
+    pub fn hold_next(&self, command: &str) {
+        fs::write(self.path(&marker("hold", command)), "").unwrap();
+    }
+
+    pub fn is_holding(&self, command: &str) -> bool {
+        self.path(&marker("held", command)).exists()
+    }
+
+    pub fn let_go(&self, command: &str) {
+        fs::remove_file(self.path(&marker("held", command))).unwrap();
     }
 
     pub fn was_asked_to(&self, command: &str) -> bool {
@@ -182,6 +195,10 @@ impl Paseo {
 
     pub fn workspaces(&self) -> usize {
         fs::read_dir(self.path("workspaces")).unwrap().count()
+    }
+
+    pub fn lose_workspace(&self, id: &str) {
+        fs::remove_file(self.path("workspaces").join(id)).unwrap();
     }
 
     pub fn parent_of(&self, agent: &str) -> String {

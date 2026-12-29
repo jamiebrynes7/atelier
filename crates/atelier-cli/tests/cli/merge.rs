@@ -78,11 +78,6 @@ impl Dispatcher<'_> {
         self.sandbox.git(&status)
     }
 
-    fn status(&self) -> String {
-        let shown = self.sandbox.show(&self.ticket);
-        shown["status"].as_str().unwrap().to_owned()
-    }
-
     fn kinds_since(&self, count: usize) -> Vec<String> {
         let shown = self.sandbox.show(&self.ticket);
         let path = shown["path"].as_str().unwrap();
@@ -188,7 +183,7 @@ fn accepting_needs_a_saved_report_from_every_run_that_counts() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     delivered(&dispatcher);
-    let probing = Worker::start(&dispatcher, "probe");
+    let probing = Worker::start_elsewhere(&dispatcher, "probe");
     let error = dispatcher.accept_refused(&[HEAD]);
     assert!(
         error.contains(&probing.id()) && error.contains("no saved report"),
@@ -293,12 +288,12 @@ fn a_lease_that_ends_while_github_answers_stops_the_merge() {
 }
 
 #[test]
-fn a_run_that_was_rejected_while_github_answers_is_not_merged() {
+fn a_run_that_failed_while_github_answers_is_not_merged() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let worker = delivered(&dispatcher);
     dispatcher.accept(&[HEAD]);
-    worker.reports(2, &change("rejected"));
+    worker.reports(2, &change("failed"));
     let atelier = env!("CARGO_BIN_EXE_atelier");
     let studio = sandbox.path("").display().to_string();
     let run = worker.id();
@@ -309,7 +304,7 @@ fn a_run_that_was_rejected_while_github_answers_is_not_merged() {
     let error = sandbox.fail_as(ALICE, &merge);
     assert!(error.contains("merge again"), "{error}");
     assert!(sandbox.github.merges().is_empty());
-    assert_eq!(dispatcher.end_of(&worker)["outcome"], "rejected");
+    assert_eq!(dispatcher.end_of(&worker)["outcome"], "failed");
 }
 
 #[test]
@@ -376,7 +371,8 @@ fn accepting_names_the_criteria_that_the_latest_report_says_are_not_met() {
     let dispatcher = Dispatcher::ready(&sandbox);
     let earlier = Worker::start(&dispatcher, "change");
     deliver(&earlier, 1, PR);
-    let latest = Worker::start(&dispatcher, "change");
+    sandbox.paseo.end_turn(&earlier.agent);
+    let latest = earlier.continued("gap", &[]);
     let mut report = change("completed");
     report["criteria"] = json!([{"id": "c1", "met": false, "reason": "No dates"}]);
     latest.reports(2, &report);
@@ -460,6 +456,8 @@ fn a_run_that_delivered_nothing_does_not_keep_the_ticket_open() {
         let worker = Worker::start(&dispatcher, "change");
         worker.reports(1, &change(outcome));
         worker.collect();
+        sandbox.paseo.end_turn(&worker.agent);
+        sandbox.succeed(&["ticket", "ready", &dispatcher.ticket]);
     }
     let mut abandoned = dispatcher.recorded("03");
     abandoned["end"]["outcome"] = json!("abandoned");
@@ -479,7 +477,7 @@ fn a_run_that_delivered_nothing_does_not_keep_the_ticket_open() {
     assert_eq!(sandbox.commits(), commits + 1);
     let changes = sandbox.status_changes(&dispatcher.ticket);
     let last: Vec<_> = changes.iter().map(|(_, to)| to.as_str()).collect();
-    assert_eq!(last, ["ready", "accepted", "done"]);
+    assert_eq!(last, ["ready", "draft", "ready", "accepted", "done"]);
 }
 
 #[test]

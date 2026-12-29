@@ -1,6 +1,8 @@
 mod clean;
 mod commit;
+mod continuing;
 mod dispatcher;
+mod ending;
 mod github;
 mod history;
 mod import;
@@ -11,6 +13,7 @@ mod paseo;
 mod report;
 mod repository;
 mod run;
+mod sharing;
 mod studio;
 mod support;
 mod ticket;

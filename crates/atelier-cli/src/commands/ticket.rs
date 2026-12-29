@@ -78,7 +78,7 @@ enum TicketCommand {
     Release { id: ticket::Id },
     #[command(
         about = "Accept what a ticket's runs delivered, after checking it",
-        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. A ticket without a PR to merge is done with this. Only the thread that holds the ticket can accept it."
+        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. A ticket without a PR to merge is done with this, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
     )]
     Accept {
         id: ticket::Id,
@@ -91,7 +91,7 @@ enum TicketCommand {
     },
     #[command(
         about = "Merge the PRs of an accepted ticket, and close it",
-        long_about = "Merge the PRs of an accepted ticket, as the settings of their repositories say, and close the ticket once all have merged. Only the accepted commits are merged. PRs that were merged on GitHub are recorded, so this can be run again at any time. The workers are archived as by `atelier run clean`. Only the thread that holds the ticket can merge it."
+        long_about = "Merge the PRs of an accepted ticket, as the settings of their repositories say, and close the ticket once all have merged. Only the accepted commits are merged. PRs that were merged on GitHub are recorded, so this can be run again at any time. Once the ticket is closed, the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can merge it."
     )]
     Merge {
         id: ticket::Id,
@@ -101,7 +101,10 @@ enum TicketCommand {
         )]
         approved: bool,
     },
-    #[command(about = "Close a ticket that will not be done, and archive it")]
+    #[command(
+        about = "Close a ticket that will not be done, and archive it",
+        long_about = "Close a ticket that will not be done, and archive it. The workspaces of its runs are archived as by `atelier run clean`, and any that had to be kept are named."
+    )]
     Scrap { id: ticket::Id },
     #[command(about = "Return a closed ticket to draft, and reopen its workstream if needed")]
     Reopen { id: ticket::Id },
@@ -297,8 +300,13 @@ impl TicketArgs {
                 let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
                 let accepted = studio.accept_ticket(&id, &thread, &checked)?;
                 output::merging::unmet(&accepted.unmet);
+                output::unfinished(&accepted.cleaning);
                 match json {
-                    true => output::ticket_json(&accepted.stored, &Leases::held_by(thread))?,
+                    true => output::merging::settled_json(
+                        &accepted.stored,
+                        &accepted.cleaning,
+                        &Leases::held_by(thread),
+                    )?,
                     false => output::merging::accepted_text(&accepted)?,
                 }
                 Ok(())
@@ -310,6 +318,7 @@ impl TicketArgs {
                     false => Approval::NotGiven,
                 };
                 let merged = studio.merge_ticket(&id, &thread, approval)?;
+                output::unfinished(&merged.cleaning);
                 match json {
                     true => output::merging::merged_json(&merged)?,
                     false => output::merging::merged_text(&merged)?,
@@ -320,8 +329,17 @@ impl TicketArgs {
                 }
             }
             TicketCommand::Scrap { id } => {
-                let stored = studio.scrap_ticket(&id, calling_thread()?.as_ref())?;
-                report(json, &stored, &format!("scrapped {id}"))
+                let scrapped = studio.scrap_ticket(&id, calling_thread()?.as_ref())?;
+                output::unfinished(&scrapped.cleaning);
+                match json {
+                    true => output::merging::settled_json(
+                        &scrapped.stored,
+                        &scrapped.cleaning,
+                        &Leases::default(),
+                    )?,
+                    false => output::merging::scrapped_text(&scrapped)?,
+                }
+                Ok(())
             }
             TicketCommand::Reopen { id } => report(
                 json,

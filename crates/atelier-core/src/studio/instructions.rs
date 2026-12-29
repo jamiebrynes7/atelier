@@ -1,5 +1,4 @@
 use crate::domain::instructions::{Instructions, Name, Template, Values};
-use crate::domain::run;
 use crate::storage::instructions::{Text, filled};
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
@@ -24,9 +23,9 @@ impl Studio {
         Ok(self.storage.instructions(name)?)
     }
 
-    pub(crate) fn templates(&self, kind: run::Kind) -> Result<Templates, StudioError> {
+    pub(crate) fn templates(&self, work: Name) -> Result<Templates, StudioError> {
         Ok(Templates {
-            work: self.storage.template(Name::of_work(kind))?,
+            work: self.storage.template(work)?,
             asking: self.storage.template(Name::AskingTheUser)?,
         })
     }

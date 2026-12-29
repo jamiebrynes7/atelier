@@ -3,6 +3,23 @@
 Date: 2026-12-27
 Status: approved
 
+> **Changed on 2026-12-29, with `atelier run continue` and `atelier run end`:**
+>
+> - Workers are not resumed. When a PR needs more work, a new worker goes on in the same workspace, on
+>   the same branch and PR, with a short brief. That is a run of its own. It says in `run.json` which run
+>   it `continues`, why, and from which commit. An earlier run that has reported stays open, and both
+>   land with the PR.
+> - Nothing queues for a slot. With the host full, `run continue` is refused like `run start`. A run that
+>   continues one whose worker still held a slot takes over that slot.
+> - A fourth run for a failed CI on the same PR needs the user's approval, given as `--approved`.
+> - How to work in such a run is a text of its own, `instructions/continue.md`.
+> - `atelier run end` ends a run by hand as `abandoned` or `rejected`, with the runs that it continued.
+> - The runs of a ticket in one repository share one workspace. A new attempt gets a new branch from the
+>   latest base in the same worktree, and only once the earlier run has ended. So a ticket has at most
+>   one run or line of runs open for each repository, and delivers one PR there.
+> - Workspaces are archived when the ticket closes, and not when a run ends. An earlier worker is archived
+>   alone, once the next one in its workspace has started.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

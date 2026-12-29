@@ -113,6 +113,11 @@ impl Storage {
         Ok(runs)
     }
 
+    pub(crate) fn entries_of(&self, ticket: &ticket::Id) -> Result<Vec<Entry>, Error> {
+        let folder = self.ticket(ticket)?.folder().to_path_buf();
+        self.runs_in(ticket, &folder)
+    }
+
     fn runs_in(&self, ticket: &ticket::Id, folder: &Path) -> Result<Vec<Entry>, Error> {
         let mut runs = Vec::new();
         for folder in self.folders_in::<Number, InvalidNumber>(&folder.join(RUNS))? {

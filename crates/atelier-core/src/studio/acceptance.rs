@@ -8,6 +8,7 @@ use crate::github::pull_request::{PullRequest, Readiness, Target};
 use crate::program::ask_each;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
+use crate::studio::cleanup::Cleaning;
 use crate::studio::deliveries::{Delivered, Delivery, close_if_delivered};
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
@@ -19,6 +20,7 @@ pub struct Accepted {
     pub stored: StoredTicket,
     pub unmet: Vec<Unmet>,
     pub edited: Edited,
+    pub cleaning: Cleaning,
 }
 
 #[derive(Debug)]
@@ -113,8 +115,11 @@ impl Studio {
         if is_changed {
             change.commit(&format!("ticket: accept {id}"))?;
         }
+        drop(change);
+        let stored = self.ticket(id)?;
         Ok(Accepted {
-            stored: self.ticket(id)?,
+            cleaning: self.clean_if_closed(&stored),
+            stored,
             unmet,
             edited: match is_changed {
                 true => Edited::Changed,

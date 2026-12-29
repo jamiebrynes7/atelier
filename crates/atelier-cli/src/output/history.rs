@@ -1,8 +1,8 @@
 use std::io::{self, Write};
 
 use atelier_core::domain::history::{
-    ChangeReported, CiResult, Event, Holder, Kind, ProbeAnswered, Proposal, Requested, RunEnd,
-    RunStart, WorkerOf,
+    ChangeReported, CiResult, Continued, Event, Holder, Kind, ProbeAnswered, Proposal, Requested,
+    RunEnd, RunStart, WorkerOf,
 };
 use atelier_core::domain::repository::PullRequest;
 use atelier_core::domain::{run, ticket};
@@ -117,7 +117,16 @@ pub(crate) fn described(kind: &Kind) -> String {
             run_kind,
             repository,
             host,
-        }) => format!("run {run} started, a {run_kind} in {repository} on {host}"),
+            continued,
+        }) => {
+            let started = format!("run {run} started, a {run_kind} in {repository} on {host}");
+            match continued {
+                Some(Continued { continues, because }) => {
+                    format!("{started}; it continues {continues} because of `{because}`")
+                }
+                None => started,
+            }
+        }
         Kind::Reported(ChangeReported {
             run,
             outcome,

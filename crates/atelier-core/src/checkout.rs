@@ -144,8 +144,27 @@ impl Checkout {
         Ok(tip.parse()?)
     }
 
-    pub(crate) fn delete_branch(&self, branch: &Branch) -> Result<(), Error> {
-        Ok(self.git.delete_branch(branch.as_str())?)
+    pub(crate) fn delete_unless_changed(
+        &self,
+        branch: &Branch,
+        base: &Commit,
+    ) -> Result<(), KeptBranch> {
+        match self.tip_of(branch)? == *base {
+            true => Ok(self.git.delete_branch(branch.as_str())?),
+            false => Err(KeptBranch::HasCommits),
+        }
+    }
+
+    pub(crate) fn switch_to(&self, branch: &Branch) -> Result<(), Error> {
+        Ok(self.git.switch_to(branch.as_str())?)
+    }
+
+    pub(crate) fn switch_to_new(&self, branch: &Branch, base: &Commit) -> Result<(), Error> {
+        Ok(self.git.switch_to_new(branch.as_str(), base.as_str())?)
+    }
+
+    pub(crate) fn left_at(&self, base: &Commit) -> Result<Commit, Error> {
+        Ok(self.git.merge_base("HEAD", base.as_str())?.parse()?)
     }
 }
 
@@ -192,6 +211,16 @@ impl Root {
 pub(crate) struct Origin {
     pub(crate) base_commit: Commit,
     pub(crate) branches: Vec<Branch>,
+}
+
+#[derive(Debug, Error)]
+pub(crate) enum KeptBranch {
+    #[error("it has new commits")]
+    HasCommits,
+    #[error(transparent)]
+    Checkout(#[from] Error),
+    #[error(transparent)]
+    Git(#[from] GitError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

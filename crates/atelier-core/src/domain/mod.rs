@@ -5,6 +5,7 @@ pub(crate) mod text;
 
 pub mod agent;
 pub mod brief;
+pub mod continuation;
 pub mod criteria;
 pub mod history;
 pub mod host;

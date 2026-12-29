@@ -1,3 +1,4 @@
+pub(crate) mod archiving;
 pub mod chat;
 pub(crate) mod inspect;
 pub(crate) mod listing;
@@ -20,6 +21,7 @@ const PROGRAM: &str = "paseo";
 pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 const CALLER: &str = "PASEO_AGENT_ID";
 const AGENT_NOT_FOUND: &str = "AGENT_NOT_FOUND";
+const AGENT_ALREADY_ARCHIVED: &str = "AGENT_ALREADY_ARCHIVED";
 const IDLE: &str = "idle";
 const CLOSED: &str = "closed";
 const ERROR: &str = "error";
@@ -59,6 +61,17 @@ pub enum Error {
 impl Error {
     pub(crate) fn is_agent_not_found(&self) -> bool {
         matches!(self, Self::Refused { code, .. } if code == AGENT_NOT_FOUND)
+    }
+
+    pub(crate) fn may_have_been_carried_out(&self) -> bool {
+        match self {
+            Self::Refused { .. } | Self::Run(_) | Self::NotAsked => false,
+            Self::TimedOut(_)
+            | Self::Unexpected(_)
+            | Self::Failed(_)
+            | Self::NotListed
+            | Self::OtherAgent(_) => true,
+        }
     }
 }
 

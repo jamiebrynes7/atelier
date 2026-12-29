@@ -14,6 +14,7 @@ use crate::storage;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::outside::worker::{Idleness, see_workers};
+use crate::studio::runs::succession::replaced_by;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -63,13 +64,17 @@ impl Dossier {
         self.runs.iter().filter(|known| known.run.end.is_none())
     }
 
+    pub(crate) fn with_worker(&self) -> impl Iterator<Item = &KnownRun> {
+        self.active()
+            .filter(|known| replaced_by(&known.id, self.runs()).is_none())
+    }
+
     pub(crate) fn has_recorded(&self, event: &Event) -> bool {
         event.is_in(&self.recorded)
     }
 
-    fn run(&self, id: &run::Id) -> Option<&Run> {
-        let known = self.runs.iter().find(|known| known.id == *id)?;
-        Some(&known.run)
+    fn runs(&self) -> impl Iterator<Item = (&run::Id, &Run)> + Clone {
+        self.runs.iter().map(|known| (&known.id, &known.run))
     }
 }
 
@@ -102,14 +107,27 @@ impl Found {
         }
     }
 
-    fn belongs_to(&self, run: &Run) -> bool {
-        let is_request = matches!(
-            self.event.kind,
-            Kind::RequestOpened(_) | Kind::RequestClosed(_)
-        );
-        match &run.end {
-            None => true,
-            Some(end) => is_request && self.event.time <= end.at,
+    fn still_counts<'a>(
+        &self,
+        mut runs: impl Iterator<Item = (&'a run::Id, &'a Run)> + Clone,
+    ) -> bool {
+        let is_replaced = replaced_by(&self.run, runs.clone()).is_some();
+        let Some((_, run)) = runs.find(|(id, _)| **id == self.run) else {
+            return false;
+        };
+        match (&self.event.kind, &run.end) {
+            (
+                Kind::WorkerStopped(_)
+                | Kind::WorkerFailed(_)
+                | Kind::RequestOpened(_)
+                | Kind::RequestClosed(_),
+                _,
+            ) if is_replaced => false,
+            (_, None) => true,
+            (Kind::RequestOpened(_) | Kind::RequestClosed(_), Some(end)) => {
+                self.event.time <= end.at
+            }
+            (_, Some(_)) => false,
         }
     }
 
@@ -142,7 +160,8 @@ impl Studio {
         let active: Vec<_> = dossier.active().collect();
         let mut unreachable = Vec::new();
         let mut found = Vec::new();
-        for (run, seen) in see_workers(&active, &mut unreachable) {
+        let with_worker: Vec<_> = dossier.with_worker().collect();
+        for (run, seen) in see_workers(&with_worker, &mut unreachable) {
             let idleness = Idleness::without_observations(now);
             found.extend(seen.trouble(run, &dossier.recorded, idleness));
             match seen.requests(run) {

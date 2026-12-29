@@ -14,7 +14,6 @@ use crate::storage::place::Scope;
 use crate::storage::ticket::Damaged;
 use crate::storage::waits::{Mark, Notes, WaitFile};
 use crate::studio::Studio;
-use crate::studio::cleanup::Kept;
 use crate::studio::error::StudioError;
 use crate::studio::outside::pull_request::{PullRequestSeen, UnsettledCi};
 use crate::studio::outside::worker::{Idleness, WorkerSeen, see_workers};
@@ -36,7 +35,6 @@ pub(super) struct Watch<'a> {
     last_check: Moment,
     woke_at: Option<Timestamp>,
     held: BTreeSet<ticket::Id>,
-    pub(super) kept: Vec<Kept>,
     pub(super) ignored: Vec<IgnoredFields>,
     pub(super) unreadable: Vec<Unreadable>,
 }
@@ -80,7 +78,6 @@ impl<'a> Watch<'a> {
             last_check: now,
             woke_at: None,
             held: BTreeSet::new(),
-            kept: Vec::new(),
             ignored: Vec::new(),
             unreadable: Vec::new(),
         })
@@ -201,7 +198,7 @@ impl<'a> Watch<'a> {
         failures: &mut Vec<Failure>,
     ) -> Collecting {
         let mut collecting = Collecting::Unchanged;
-        let active: Vec<_> = active_runs(dossiers).collect();
+        let active: Vec<_> = dossiers.iter().flat_map(Dossier::with_worker).collect();
         for (run, worker) in see_workers(&active, failures) {
             let known = active.iter().find(|known| known.id == *run);
             let recorded = dossiers
@@ -285,7 +282,6 @@ impl<'a> Watch<'a> {
         };
         match self.studio.collect_report_made_at(run, time) {
             Ok(collected) => {
-                self.kept.extend(collected.kept);
                 if !collected.ignored.is_empty() {
                     self.ignored.push(IgnoredFields {
                         run: run.clone(),

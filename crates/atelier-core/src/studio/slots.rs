@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
 use crate::domain::{agent, host, run};
@@ -8,6 +8,7 @@ use crate::storage::Storage;
 use crate::storage::error::Unreadable;
 use crate::storage::run::Entry;
 use crate::studio::error::StudioError;
+use crate::studio::runs::succession::open_successor;
 
 #[derive(Debug)]
 pub struct Occupant {
@@ -57,10 +58,21 @@ impl Slots {
         storage: &Storage,
         host: host::Name,
         cap: usize,
+        successor_of: Option<&run::Id>,
     ) -> Result<Room, StudioError> {
         let mut runs = storage.runs()?;
-        runs.retain(|entry| self.may_occupy(entry, host));
-        if runs.len() < cap {
+        let known = runs
+            .iter()
+            .filter_map(|entry| Some((&entry.id, entry.run.as_ref().ok()?)));
+        let handed_over: BTreeSet<_> = runs
+            .iter()
+            .filter(|entry| self.may_occupy(entry, host))
+            .filter(|entry| open_successor(&entry.id, known.clone()).is_some())
+            .map(|entry| entry.id.clone())
+            .collect();
+        runs.retain(|entry| self.may_occupy(entry, host) && !handed_over.contains(&entry.id));
+        let is_replaced = |entry: &Entry| Some(&entry.id) == successor_of;
+        if runs.iter().filter(|entry| !is_replaced(entry)).count() < cap {
             return Ok(Room::Free);
         }
         let not_asked: Vec<_> = runs
@@ -71,6 +83,9 @@ impl Slots {
             .collect();
         if !not_asked.is_empty() {
             return Ok(Room::Unknown(not_asked));
+        }
+        if runs.iter().any(is_replaced) {
+            return Ok(Room::Free);
         }
         let occupants = runs.into_iter().map(|run| self.occupant(run)).collect();
         Ok(Room::Full(occupants))

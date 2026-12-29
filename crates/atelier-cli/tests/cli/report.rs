@@ -18,6 +18,7 @@ fn a_report_is_saved_whatever_became_of_the_worker_and_whatever_follows_it() {
         ("probe", probe("answered")),
     ] {
         for state in [Agent::Closed, Agent::Archived] {
+            let dispatcher = dispatcher.another();
             let worker = Worker::start(&dispatcher, kind);
             worker.reports(1, &report);
             let bash = json!({
@@ -94,6 +95,7 @@ fn a_report_that_settles_the_run_ends_it() {
         ("probe", probe("failed"), "answered"),
     ] {
         let outcome = &report["outcome"];
+        let dispatcher = dispatcher.another();
         let worker = Worker::start(&dispatcher, kind);
         worker.reports(1, &report);
 
@@ -112,13 +114,18 @@ fn a_report_that_settles_the_run_ends_it() {
         });
         assert_eq!(events[1..], [ended]);
         let folder = &dispatcher.folder;
-        let files = [
+        let mut files = vec![
             format!("{folder}/history.jsonl"),
             worker.path("report.json"),
             worker.path("run.json"),
         ];
+        let is_rejected = outcome == "rejected";
+        if is_rejected {
+            files.push(format!("{folder}/ticket.md"));
+        }
         assert_eq!(sandbox.files_in_last_commit(), files);
-        assert_eq!(sandbox.show(&dispatcher.ticket)["status"], "ready");
+        let status = if is_rejected { "draft" } else { "ready" };
+        assert_eq!(dispatcher.status(), status);
     }
 }
 
@@ -132,9 +139,10 @@ fn a_saved_report_frees_the_slot() {
         ("change", change("rejected")),
         ("probe", probe("answered")),
     ] {
+        let (dispatcher, next) = (dispatcher.another(), dispatcher.another());
         let worker = Worker::start(&dispatcher, kind);
         worker.reports(1, &report);
-        let error = dispatcher.fail("probe", &[]);
+        let error = next.fail("probe", &[]);
         assert!(error.contains("at its cap of 1"), "{error}");
         worker.collect();
     }
@@ -222,6 +230,7 @@ fn collecting_the_same_report_again_changes_nothing() {
         ("change", change("completed")),
         ("probe", probe("answered")),
     ] {
+        let dispatcher = dispatcher.another();
         let worker = Worker::start(&dispatcher, kind);
         worker.reports(1, &report);
         let first = worker.collect();
@@ -294,6 +303,7 @@ fn without_a_report_collecting_says_why() {
     let error = worker.refused();
     assert!(error.contains("deleted from Paseo"), "{error}");
 
+    dispatcher.end("01", "abandoned");
     sandbox.paseo.fail_with(Fault::Refusing("run"));
     dispatcher.fail("probe", &[]);
     let error = sandbox.fail(&["run", "collect", &dispatcher.run_id("02")]);
@@ -314,8 +324,9 @@ fn what_the_worker_really_got_is_recorded_after_the_start_or_with_the_report() {
         ["provider", "model", "permission_mode"].map(|field| worker[field].clone())
     };
     let everything = [json!("claude"), json!("large"), json!("auto")];
-    Worker::start(&dispatcher, "change");
+    let first = Worker::start(&dispatcher, "change");
     assert_eq!(got("01"), everything);
+    first.abandon();
 
     sandbox.paseo.fail_with(Fault::Vague);
     let worker = Worker::start(&dispatcher, "change");
@@ -334,7 +345,8 @@ fn what_the_worker_really_got_is_recorded_after_the_start_or_with_the_report() {
 fn a_dispatch_does_not_wait_for_what_the_worker_got() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    for (number, fault) in [("01", None), ("02", Some(Fault::Refusing("inspect")))] {
+    for fault in [None, Some(Fault::Refusing("inspect"))] {
+        let dispatcher = dispatcher.another();
         match fault {
             None => sandbox.paseo.pause("inspect"),
             Some(fault) => {
@@ -343,7 +355,7 @@ fn a_dispatch_does_not_wait_for_what_the_worker_got() {
             }
         }
         dispatcher.start("probe", &[]);
-        let worker = &dispatcher.recorded(number)["worker"];
+        let worker = &dispatcher.recorded("01")["worker"];
         assert_eq!(worker.as_object().unwrap().len(), 2, "{worker}");
     }
 }
@@ -352,8 +364,9 @@ fn a_dispatch_does_not_wait_for_what_the_worker_got() {
 fn the_open_requests_of_active_runs_are_listed_with_where_to_answer() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let [asking, chatting, reported] =
-        ["change", "probe", "change"].map(|kind| Worker::start(&dispatcher, kind));
+    let [asking, chatting] =
+        ["change", "probe"].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
+    let reported = Worker::start(&dispatcher, "change");
     reported.asks(1, "question", "Is it over?", None);
     reported.reports(2, &change("completed"));
     reported.collect();
@@ -429,7 +442,7 @@ fn a_chat_that_cannot_be_read_does_not_hide_the_other_requests() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let [deleted, damaged, asking] =
-        ["probe", "probe", "change"].map(|kind| Worker::start(&dispatcher, kind));
+        ["probe", "probe", "change"].map(|kind| Worker::start_elsewhere(&dispatcher, kind));
     asking.asks(1, "question", "Which date?", None);
     sandbox.paseo.set(&deleted.agent, Agent::Deleted);
     sandbox.write(&damaged.path("run.json"), "{");
@@ -456,7 +469,8 @@ fn a_chat_that_cannot_be_read_does_not_hide_the_other_requests() {
 fn all_chats_are_read_at_the_same_time() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    let workers = ["probe", "probe", "change"].map(|kind| Worker::start(&dispatcher, kind));
+    let kinds = ["probe", "probe", "change"];
+    let workers = kinds.map(|kind| Worker::start_elsewhere(&dispatcher, kind));
     sandbox.paseo.pause("logs");
     let mut requests = sandbox.atelier(&["run", "requests"]);
     let mut requests = requests.stdout(Stdio::null()).spawn().unwrap();
