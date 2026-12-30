@@ -10,7 +10,7 @@ use crate::domain::repository::InvalidName;
 use crate::domain::text::InvalidLine;
 use crate::domain::{id, instructions};
 use crate::storage::Storage;
-use crate::storage::error::{AtPath, Error, Unreadable};
+use crate::storage::error::{Error, Unreadable};
 
 const FENCE: &str = "---\n";
 
@@ -27,9 +27,9 @@ impl Storage {
     ) -> Result<Option<Result<Document<F>, Unreadable>>, Error> {
         let content = match fs::read(self.root.join(path)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            content => content.at_path(path)?,
+            content => content.map_err(Malformed::NotRead),
         };
-        Ok(Some(parse(content).map_err(|reason| Unreadable {
+        Ok(Some(content.and_then(parse).map_err(|reason| Unreadable {
             path: path.to_path_buf(),
             reason,
         })))
@@ -62,6 +62,8 @@ pub(crate) fn render(
 
 #[derive(Debug, Error)]
 pub enum Malformed {
+    #[error("it can't be read: {0}")]
+    NotRead(io::Error),
     #[error("the file is not UTF-8 text")]
     NotUtf8,
     #[error("the file does not start with a block of fields between `---` lines")]

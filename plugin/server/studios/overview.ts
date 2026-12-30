@@ -1,21 +1,16 @@
 import { execFile } from "node:child_process";
-import { z } from "zod";
-import type { Drafts } from "../../shared/studios.ts";
+import { type Answer, overview } from "../../shared/studios.ts";
 
 const PROGRAM = "atelier";
 const TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-const listing = z.object({
-  tickets: z.array(z.object({ status: z.string(), workstream: z.string().nullable() })),
-});
-
-export async function draftsIn(directory: string): Promise<Drafts> {
+export async function overviewOf(directory: string): Promise<Answer> {
   try {
-    const { tickets } = listing.parse(JSON.parse(await atelier(["ticket", "list", "--json", "--studio", directory])));
-    return { status: "counted", count: tickets.filter(({ status, workstream }) => status === "draft" && workstream === null).length };
+    const printed = await atelier(["overview", "--json", "--studio", directory]);
+    return { status: "read", overview: overview.parse(JSON.parse(printed)) };
   } catch (cause) {
-    return { status: "failed", error: cause instanceof RunFailed ? cause.message : `${PROGRAM} printed a list of tickets that can't be read` };
+    return { status: "failed", error: cause instanceof RunFailed ? cause.message : `${PROGRAM} printed an overview that can't be read` };
   }
 }
 

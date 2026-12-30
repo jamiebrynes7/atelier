@@ -38,6 +38,13 @@ pub(crate) fn open_successor<'a>(
     later.map(|(id, _)| id).max()
 }
 
+pub(crate) fn last_in_line<'a>(
+    runs: impl Iterator<Item = (&'a run::Id, &'a Run)> + Clone,
+) -> impl Iterator<Item = (&'a run::Id, &'a Run)> {
+    let open = runs.clone().filter(|(_, run)| run.end.is_none());
+    open.filter(move |(id, _)| open_successor(id, runs.clone()).is_none())
+}
+
 pub(crate) fn ancestry<'a>(
     id: &'a run::Id,
     run: &'a Run,

@@ -1,39 +1,40 @@
-import { type PluginSidebarViewProps, useRpc } from "@getpaseo/plugin/client";
+import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
-import { useQueries, useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
-import { countDrafts, listStudios } from "../shared/studios.ts";
-import { inboxesToShow } from "./inboxes.ts";
-import { OtherAgents } from "./other-agents.tsx";
-import { draftsQuery, studiosQuery } from "./queries.ts";
-import { Count, ErrorLine, Heading, Row, Rule, Title } from "./rows.tsx";
+import { OtherAgents, SectionRows } from "./agent-rows.tsx";
+import { grouped } from "./grouping.ts";
+import { useListedAgents, useSections, useStudios } from "./hooks.ts";
+import { Count, ErrorLine, Heading, Row, Rule, StudioHeading, Title } from "./rows.tsx";
 
 export function Sidebar(view: PluginSidebarViewProps) {
-  const { error, studios } = useInboxes();
+  const agents = useListedAgents();
+  const known = useStudios();
+  const sections = useSections();
+  const { studios, others } = grouped(agents, known.studios);
   return (
     <ScrollView>
-      {error !== null && <ErrorLine view={view} text={error} />}
-      {studios.map((studio) => (
-        <View key={studio.key}>
-          {studio.heading !== null && <Heading view={view} text={studio.heading} />}
-          {studio.error !== null && <ErrorLine view={view} text={studio.error} />}
+      {known.error !== null && <ErrorLine view={view} text={known.error} />}
+      {sections.error !== null && <ErrorLine view={view} text={sections.error} />}
+      {studios.map(({ of: { studio, heading, error, overview }, workstreams, inbox }) => (
+        <View key={studio.directory}>
+          {heading !== null && <StudioHeading view={view} text={heading} />}
+          {error !== null && <ErrorLine view={view} text={error} />}
+          {workstreams.map((workstream) => (
+            <View key={workstream.id}>
+              <Heading view={view} text={workstream.title} />
+              <SectionRows view={view} sections={sections} section={workstream} depth={0} />
+            </View>
+          ))}
+          {workstreams.length > 0 && <Rule view={view} />}
           <Row view={view}>
             <Title view={view} text="Inbox" />
-            {studio.drafts !== null && <Count view={view} value={studio.drafts} />}
+            {overview !== null && <Count view={view} value={overview.inbox_drafts} />}
           </Row>
+          <SectionRows view={view} sections={sections} section={inbox} depth={1} />
         </View>
       ))}
       {studios.length > 1 && <Rule view={view} />}
-      <OtherAgents view={view} />
+      <OtherAgents view={view} sections={sections} agents={others} />
     </ScrollView>
   );
-}
-
-function useInboxes() {
-  const list = useRpc(listStudios);
-  const count = useRpc(countDrafts);
-  const { data: studios, error } = useQuery(studiosQuery(() => list({})));
-  const drafts = useQueries({ queries: studios.map((studio) => draftsQuery(studio, count)) });
-  const inboxes = studios.map((studio, index) => ({ studio, drafts: drafts[index]?.data }));
-  return inboxesToShow(inboxes, error && error.message);
 }

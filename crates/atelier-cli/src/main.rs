@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use crate::commands::commit::CommitArgs;
+use crate::commands::overview::OverviewArgs;
 use crate::commands::reconcile::ReconcileArgs;
 use crate::commands::repository::RepositoryArgs;
 use crate::commands::run::RunArgs;
@@ -46,6 +47,11 @@ enum Command {
     #[command(about = "Start workers and record what they do")]
     Run(RunArgs),
     #[command(
+        about = "Show the workstreams, who holds which ticket, and the active runs",
+        long_about = "Show the workstreams, closed ones included, which thread holds which ticket, the runs that have not ended, and the number of drafts in the inbox. A run that another one continues is left out. It reads only the studio's files, so it is fast and works without Paseo and GitHub. It doesn't know whether an agent still exists. A file that can't be read is named, and everything else is shown."
+    )]
+    Overview(OverviewArgs),
+    #[command(
         about = "Wait until something happens to the runs of the calling thread",
         long_about = "Wait until something happens to the runs that have not ended, on the tickets that the calling thread holds: a report, a request for the user, CI that finished, a PR that was merged or closed or has a conflict, or a worker that failed, stopped without a report or needs a permission. Run it in the background and end the turn. A new report is checked and saved, as by `atelier run collect`. What it returns is in the ticket's history. It checks every 30 seconds, and returns each event once, also one that happened while nothing was waiting. Without a run in flight it returns at once."
     )]
@@ -67,6 +73,7 @@ fn main() -> ExitCode {
         Command::Thread(args) => args.run(),
         Command::Workstream(args) => args.run(),
         Command::Run(args) => args.run(),
+        Command::Overview(args) => args.run(),
         Command::Wait(args) => args.run(),
         Command::Reconcile(args) => args.run(),
         Command::Commit(args) => args.run(),

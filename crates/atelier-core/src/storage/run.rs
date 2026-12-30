@@ -104,7 +104,7 @@ impl Storage {
         self.runs_in(ticket, &folder)
     }
 
-    fn runs_in(&self, ticket: &ticket::Id, folder: &Path) -> Result<Vec<Entry>, Error> {
+    pub(crate) fn runs_in(&self, ticket: &ticket::Id, folder: &Path) -> Result<Vec<Entry>, Error> {
         let mut runs = Vec::new();
         for folder in self.folders_in::<Number, InvalidNumber>(&folder.join(RUNS))? {
             let Ok(number) = folder.id else {
@@ -139,14 +139,11 @@ impl Storage {
         let path = folder.join(FILE);
         let content = match fs::read(self.root.join(&path)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            content => content.at_path(&path)?,
+            content => content.map_err(Malformed::NotRead),
         };
-        Ok(Some(serde_json::from_slice(&content).map_err(|error| {
-            Unreadable {
-                path,
-                reason: Malformed::Record(error),
-            }
-        })))
+        let run =
+            content.and_then(|content| serde_json::from_slice(&content).map_err(Malformed::Record));
+        Ok(Some(run.map_err(|reason| Unreadable { path, reason })))
     }
 }
 

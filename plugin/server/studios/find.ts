@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Studio } from "../../shared/studios.ts";
 
@@ -11,8 +11,9 @@ interface Project {
 }
 
 export async function studiosAmong(projects: readonly Project[]): Promise<Studio[]> {
-  const found = await Promise.all(projects.map(async (project) => ((await isStudio(project.projectRootPath)) ? [studioOf(project)] : [])));
-  return found.flat().sort((a, b) => a.name.localeCompare(b.name) || a.directory.localeCompare(b.directory));
+  const found = await Promise.all(projects.map(async (project) => ((await isStudio(project.projectRootPath)) ? [await studioOf(project)] : [])));
+  const byDirectory = new Map(found.flat().map((studio) => [studio.directory, studio]));
+  return [...byDirectory.values()].sort((a, b) => a.name.localeCompare(b.name) || a.directory.localeCompare(b.directory));
 }
 
 async function isStudio(directory: string): Promise<boolean> {
@@ -20,6 +21,6 @@ async function isStudio(directory: string): Promise<boolean> {
   return config?.isFile() ?? false;
 }
 
-function studioOf({ projectRootPath, projectDisplayName, projectCustomName }: Project): Studio {
-  return { directory: projectRootPath, name: projectCustomName ?? projectDisplayName };
+async function studioOf({ projectRootPath, projectDisplayName, projectCustomName }: Project): Promise<Studio> {
+  return { directory: await realpath(projectRootPath), name: projectCustomName ?? projectDisplayName };
 }

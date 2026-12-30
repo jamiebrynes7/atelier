@@ -39,6 +39,7 @@ fn main() {
     measure("search with the archive", || {
         studio.tickets(&search).unwrap()
     });
+    measure("overview", || studio.overview().unwrap());
     measure("look up by id", || studio.ticket(&last).unwrap());
 }
 

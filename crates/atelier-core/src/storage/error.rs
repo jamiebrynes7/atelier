@@ -72,11 +72,38 @@ pub enum Error {
     UndoFailed { cause: Box<Error>, undo: Box<Error> },
 }
 
+impl Error {
+    pub(crate) fn into_unreadable(self) -> Result<Unreadable, Self> {
+        match self {
+            Self::File { path, source } => Ok(Unreadable {
+                path,
+                reason: Malformed::NotRead(source),
+            }),
+            error => Err(error),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 #[error("{}: {reason}", path.display())]
 pub struct Unreadable {
     pub path: PathBuf,
     pub reason: Malformed,
+}
+
+#[derive(Debug)]
+pub(crate) struct Readable<T> {
+    pub(crate) listing: T,
+    pub(crate) hidden: Vec<Unreadable>,
+}
+
+impl<T> Readable<T> {
+    pub(crate) fn complete(self) -> Result<T, Error> {
+        match self.hidden.into_iter().next() {
+            Some(hidden) => Err(hidden.into()),
+            None => Ok(self.listing),
+        }
+    }
 }
 
 pub(crate) trait AtPath<T> {
