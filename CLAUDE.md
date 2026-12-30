@@ -37,6 +37,8 @@ Nix sees only files git knows about, so `git add` a new file before a `nix` comm
   modules only from `client/`, `server/` and `shared/`. Node runs the tests and can't load `.tsx`, so
   logic that needs a test goes in a `.ts` file.
 - `plugin/contract.json`: what the CLI and the plugin must agree on. Tests on both sides read it.
+- `README.md`: a short introduction, not a reference. `docs/usage.md`: what a user needs that neither
+  `--help` nor the design spec says. A new feature belongs in its `--help` first.
 - `nix/project.nix`: the packages, checks and devShell, for each system in `flake.nix`. The plugin's
   are in `nix/plugin.nix`.
 
