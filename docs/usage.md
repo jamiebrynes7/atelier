@@ -1,0 +1,129 @@
+# Using Atelier
+
+How to set up and look after a studio. `atelier <command> --help` describes each command, and the
+[design spec](specs/2026-12-27-atelier-design.md) the ideas and terms. The spec is a record of the plan, so
+parts of it aren't built, and the layout of a studio is the one below.
+
+## Find your way around a studio
+
+```
+atelier.toml              # defaults for workers
+hosts/local/config.toml   # this computer: where checkouts are, how many workers may run
+repositories/<name>/
+  config.toml             # one repository's settings
+  brief.md                # added to the brief of every worker in that repository
+instructions/             # your own instructions for workers, if you write any
+inbox/<ticket>/           # tickets without a workstream
+workstreams/<workstream>/
+  workstream.md
+  specs/
+  tickets/<ticket>/
+archive/                  # closed tickets and workstreams, in the same layout
+```
+
+A ticket's folder holds `ticket.md`, its history, its runs and, for a finished probe, `outcome.md`.
+
+You can edit settings, briefs, instructions, specs and the text of tickets, workstreams and outcomes by
+hand. Run `atelier commit <files>` afterwards, which checks them first. The fields at the top of a ticket
+or workstream change only through commands. Atelier commits to the studio but never pushes it.
+
+## Change the settings
+
+`hosts/local/config.toml`, which you create yourself:
+
+```toml
+checkout_root = "~/code"
+worker_cap = 3
+```
+
+`checkout_root` is an absolute path or starts with `~/`. Checkouts are laid out below it as
+[ghq](https://github.com/x-motemen/ghq) does it. `worker_cap` is how many workers may run at a time, 3 if
+you leave it out.
+
+`atelier.toml` says which agent the workers use:
+
+```toml
+[worker]
+provider = "claude"
+model = "<model>"
+permission_mode = "auto"
+```
+
+`provider` is required before a worker can start. The other two are optional. All three take the names that
+Paseo uses. A `[worker]` table in a repository's `config.toml` overrides them there, and
+`atelier repository show <name>` prints the result.
+
+## Use the sidebar
+
+The plugin has a sidebar that lists your agents and counts the drafts in the inbox. Select it in Paseo
+under Settings → Sidebar → Sidebar view. It is offered once a studio's folder is a project in Paseo.
+Paseo's daemon needs `atelier` on its `PATH` for the count.
+
+## Set up merging on GitHub
+
+`merge_policy` and `merge_method` in a repository's `config.toml` say how its pull requests are merged.
+They take the values that `atelier repository add --help` lists for `--merge` and `--merge-method`. The
+repository on GitHub has to allow the method.
+
+GitHub decides whether a pull request is ready to merge. Add a ruleset there that names your CI checks as
+required. Without one, a pull request can be merged before a check that starts late has appeared.
+
+## Change how workers work
+
+Workers follow built-in instructions, and you can replace each of these texts with a file in the studio:
+
+| File in `instructions/` | Tells a worker |
+|---|---|
+| `change.md` | how to deliver a change |
+| `continue.md` | how to go on with an earlier run's work |
+| `probe.md` | how to answer a question |
+| `asking-the-user.md` | how to reach you |
+
+Start from the text in use:
+
+```bash
+mkdir -p instructions
+atelier studio instructions change > instructions/change.md
+atelier commit instructions/change.md
+```
+
+To return to the built-in text, `git rm` the file and commit that with git.
+
+The files are [Jinja templates](https://docs.rs/minijinja/latest/minijinja/syntax/). They can use `run`,
+`ticket`, `title`, `repository`, `branch`, `base_branch` and `base_commit`. `change.md` and `continue.md`
+also have `review_level`, which is `full` or `light`:
+
+```
+{% if review_level == "full" %}
+Ask the user to review the change.
+{% endif %}
+```
+
+Filters, tests such as `is defined`, and including other files are not available.
+
+## Update Atelier and its plugin
+
+```bash
+nix profile upgrade atelier --refresh
+nix build github:jamiebrynes7/atelier#plugin --refresh --out-link ~/.local/state/atelier/plugin
+paseo plugin reload atelier
+```
+
+## Find out why the plugin doesn't work
+
+`atelier run start` is refused while the plugin isn't running. Then `paseo plugin ls` shows its state and
+`paseo plugin logs atelier` its output.
+
+## Pick up work that was left behind
+
+If you archive or delete a thread, its tickets have nobody to look after them. `atelier reconcile` finds
+them, corrects what is safe and lists the rest with what you can do about it. With `--json`, each
+entry has its next steps in `options`, and one of these as its `finding`:
+
+| `finding` | Meaning |
+|---|---|
+| `thread_gone` | A run or pull request is open without a thread |
+| `not_merged` | The ticket is accepted, but its pull request isn't merged |
+| `merged_unaccepted` | Something was merged that wasn't accepted |
+| `closed_unmerged` | The pull request was closed without a merge |
+| `worker_gone` | The worker is gone and never reported |

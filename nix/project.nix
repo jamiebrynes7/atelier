@@ -34,7 +34,13 @@ let
     // {
       cargoArtifacts = craneLib.buildDepsOnly (commonArgs // { doCheck = false; });
       doCheck = false;
-      meta.mainProgram = "atelier";
+      meta = {
+        license = with lib.licenses; [
+          mit
+          asl20
+        ];
+        mainProgram = "atelier";
+      };
     }
   );
 
