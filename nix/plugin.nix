@@ -5,11 +5,15 @@ let
   root = ../plugin;
   source = lib.fileset.difference root (lib.fileset.maybeMissing ../plugin/node_modules);
   isTest = file: lib.hasSuffix ".test.ts" file.name || file.name == "testing.ts";
+  sourcesIn = lib.fileset.fileFilter (file: (file.hasExt "ts" || file.hasExt "tsx") && !isTest file);
   shipped = lib.fileset.unions [
     ../plugin/package.json
     ../plugin/paseo-plugin.json
+    ../plugin/index.client.tsx
     ../plugin/index.server.ts
-    (lib.fileset.fileFilter (file: file.hasExt "ts" && !isTest file) ../plugin/server)
+    (sourcesIn ../plugin/client)
+    (sourcesIn ../plugin/server)
+    (sourcesIn ../plugin/shared)
   ];
   copyOf = fileset: lib.fileset.toSource { inherit root fileset; };
 
@@ -44,6 +48,7 @@ in
         shipped
         ../plugin/package-lock.json
         ../plugin/tsconfig.json
+        ../plugin/tsconfig.client.json
       ]
     );
     plugin-test = npmCheck "test" source;

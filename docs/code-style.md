@@ -7,7 +7,7 @@ and code review holds new code to it.
 
 | Rule | Tool | Says |
 |---|---|---|
-| `no-comments-*` | ast-grep | No comments in `.rs`, `.ts`, `.nix`, `.yml`. Reasoning goes in names, types, tests and the commit message. |
+| `no-comments-*` | ast-grep | No comments in `.rs`, `.ts`, `.tsx`, `.nix`, `.yml`. Reasoning goes in names, types, tests and the commit message. |
 | `no-reexport` | ast-grep | No `pub use` / `pub(crate) use`. Use an item at the path of the module that defines it. |
 | `underscore-name-one-word` | ast-grep | An `_`-prefixed binding, parameter or field is one word: `_guard`, not `_held_until_the_commit`. |
 | `no-sibling-test-module` | ast-grep | No `mod foo_tests;`. Tests live in the module they test. |

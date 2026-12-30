@@ -73,5 +73,7 @@
     { "kind": "ui_check", "ask": "Look at the list", "link": "https://example.com/list" },
     { "kind": "decision", "ask": "Which layout?", "link": "obelus://session/ob-7h3n2p" },
     { "kind": "question", "ask": "Which one?" }
-  ]
+  ],
+  "studio": "atelier.toml",
+  "idea": { "status": "draft", "workstream": null }
 }

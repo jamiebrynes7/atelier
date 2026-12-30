@@ -160,6 +160,10 @@ paseo plugin install ~/.local/state/atelier/plugin
 
 After an update of Atelier, build it again and run `paseo plugin reload atelier`.
 
+The plugin also has a sidebar, which lists every agent and shows how many ideas wait in the inbox. Select
+it in Paseo under Settings → Sidebar → Sidebar view. It is offered once a project in Paseo is a studio,
+on one host only, and that host's daemon needs `atelier` on its `PATH`.
+
 Three commands read what workers said through those tools:
 
 ```bash
