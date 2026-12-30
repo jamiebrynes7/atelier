@@ -74,6 +74,15 @@
     { "kind": "decision", "ask": "Which layout?", "link": "obelus://session/ob-7h3n2p" },
     { "kind": "question", "ask": "Which one?" }
   ],
+  "open_requests": [
+    { "calls": [], "open": null },
+    { "calls": [{ "tool": "atelier_request", "ask": "First?" }], "open": "First?" },
+    { "calls": [{ "tool": "atelier_request", "ask": "First?" }, { "tool": "atelier_request", "ask": "Second?" }], "open": "Second?" },
+    { "calls": [{ "tool": "atelier_request", "ask": "First?" }, { "tool": "atelier_request_done" }], "open": null },
+    { "calls": [{ "tool": "atelier_request", "ask": "First?" }, { "tool": "atelier_report" }], "open": null },
+    { "calls": [{ "tool": "atelier_report" }, { "tool": "atelier_request", "ask": "Again?" }], "open": "Again?" },
+    { "calls": [{ "tool": "atelier_request_done" }, { "tool": "atelier_request", "ask": "Again?" }], "open": "Again?" }
+  ],
   "studio": "atelier.toml",
   "studio_label": { "link": "link", "to": "real", "given": "link", "label": "real" },
   "labels": {
@@ -110,7 +119,8 @@
         "worker": "5d1c6c2e-8f0b-4a53-9a70-0f6f5e4b7c11",
         "repository": "site",
         "host": "local",
-        "dispatched_at": "2026-12-30T10:00:00Z"
+        "dispatched_at": "2026-12-30T10:00:00Z",
+        "stage": "reported"
       },
       {
         "id": "t-2m8x-01",
@@ -120,7 +130,19 @@
         "worker": null,
         "repository": "site",
         "host": "local",
-        "dispatched_at": "2026-12-30T11:00:00Z"
+        "dispatched_at": "2026-12-30T11:00:00Z",
+        "stage": "working"
+      },
+      {
+        "id": "t-9b3c-01",
+        "ticket": { "id": "t-9b3c", "title": "Import labels" },
+        "workstream": "w-3hq8",
+        "thread": null,
+        "worker": "c2a7e9d0-6b1f-4f0e-8a55-3d9b7c1e2f48",
+        "repository": "site",
+        "host": "local",
+        "dispatched_at": "2026-12-30T12:00:00Z",
+        "stage": "accepted"
       }
     ],
     "inbox_drafts": 1,

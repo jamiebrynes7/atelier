@@ -32,6 +32,7 @@ const run = (id: string, thread: string | null, worker: string | null, workstrea
   worker,
   repository: "site",
   host: "local",
+  stage: "working" as const,
 });
 const workerOf = (thread: string, id: string, workstream?: string): Labels => ({
   studio: WORK,

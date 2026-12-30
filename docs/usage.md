@@ -59,7 +59,7 @@ The plugin has a sidebar that lists your threads by workstream, each with its ac
 drafts in the inbox. A thread from before Atelier labelled threads is under "Other agents" until it holds a
 ticket. Select it in Paseo
 under Settings → Sidebar → Sidebar view. It is offered once a studio's folder is a project in Paseo.
-Paseo's daemon needs `atelier` on its `PATH`, in a version that has `atelier overview`.
+Paseo's daemon needs `atelier` on its `PATH`, in the version that the plugin comes from.
 
 ## Set up merging on GitHub
 

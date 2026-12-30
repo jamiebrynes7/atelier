@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::dispatcher::{ALICE, BOB, Dispatcher, sandbox};
 use crate::paseo::Fault;
 use crate::support::Sandbox;
-use crate::worker::{Worker, change};
+use crate::worker::{Worker, at, change};
 
 const CREATED_AT: &str = "2026-12-28T10:00:00Z";
 
@@ -56,7 +56,9 @@ fn the_plugin_can_read_the_overview_of_a_studio() {
     }
     for run in expected["runs"].as_array().unwrap() {
         let home = &run["workstream"];
-        write_ticket(&sandbox, home, &run["ticket"], "ready", &run["thread"]);
+        let is_accepted = run["stage"] == "accepted";
+        let status = if is_accepted { "accepted" } else { "ready" };
+        write_ticket(&sandbox, home, &run["ticket"], status, &run["thread"]);
         let mut record = json!({
             "kind": "change",
             "repository": run["repository"],
@@ -69,8 +71,12 @@ fn the_plugin_can_read_the_overview_of_a_studio() {
         if !run["worker"].is_null() {
             record["worker"] = json!({"agent": run["worker"], "workspace": "wks_1"});
         }
-        let path = format!("{}/runs/01/run.json", folder(home, &run["ticket"]));
-        sandbox.write(&path, &record.to_string());
+        let folder = format!("{}/runs/01", folder(home, &run["ticket"]));
+        sandbox.write(&format!("{folder}/run.json"), &record.to_string());
+        if run["stage"] != "working" {
+            let report = at(1, change("completed"));
+            sandbox.write(&format!("{folder}/report.json"), &report.to_string());
+        }
     }
     for lease in expected["leases"].as_array().unwrap() {
         let home = &lease["workstream"];
@@ -156,6 +162,21 @@ fn a_run_belongs_to_whoever_holds_its_ticket_now() {
     assert_eq!(holder(), Value::Null);
     sandbox.succeed_as(BOB, &["ticket", "claim", &dispatcher.ticket]);
     assert_eq!(holder(), BOB);
+}
+
+#[test]
+fn a_run_has_reported_once_its_report_is_saved_and_a_continued_one_works_again() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let first = Worker::start(&dispatcher);
+    let stage = || overview(&sandbox)["runs"][0]["stage"].take();
+    first.reports(1, &change("completed"));
+    assert_eq!(stage(), "working");
+    first.collect();
+    assert_eq!(stage(), "reported");
+    sandbox.paseo.end_turn(&first.agent);
+    first.continued("ci", &[]);
+    assert_eq!(stage(), "working");
 }
 
 #[test]
