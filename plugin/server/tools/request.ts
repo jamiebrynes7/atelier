@@ -23,6 +23,7 @@ You have one open request at a time. A newer one replaces it, and atelier_reques
     ANSWERED_ELSEWHERE.some((elsewhere) => elsewhere === kind) && link === undefined
       ? [`link: a ${kind} needs the address where the user answers`]
       : [],
+  notesWhenAccepted: ({ ask }, requested_at) => ({ request: { ask: String(ask).trim(), requested_at } }),
 });
 
 export const requestDone = checkedTool({
@@ -30,4 +31,5 @@ export const requestDone = checkedTool({
   title: "The user has answered",
   description: "Tell Atelier that the user's answer to your open request has come. Call it as soon as you have the answer, before you act on it. It takes no input.",
   fields: {},
+  notesWhenAccepted: () => ({ request: null }),
 });

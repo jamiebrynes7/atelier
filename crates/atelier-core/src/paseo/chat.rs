@@ -324,22 +324,40 @@ mod tests {
 
     #[test]
     fn a_request_is_open_until_it_is_answered_replaced_or_followed_by_a_report() {
-        let done = call("atelier_request_done", &json!({}), &accepted());
-        let report = call("atelier_report", &json!({}), &accepted());
-        let mut refused = request("Third?");
-        refused["status"] = json!("failed");
-        for (items, open) in [
-            (vec![], None),
-            (vec![request("First?")], Some("First?")),
-            (vec![request("First?"), request("Second?")], Some("Second?")),
-            (vec![request("First?"), refused], Some("First?")),
-            (vec![request("First?"), done.clone()], None),
-            (vec![request("First?"), report.clone()], None),
-            (vec![report, request("Again?")], Some("Again?")),
-            (vec![done, request("Again?")], Some("Again?")),
-        ] {
-            assert_eq!(open_ask(&items).as_deref(), open, "{items:?}");
+        #[derive(Deserialize)]
+        struct Contract {
+            open_requests: Vec<Sequence>,
         }
+        #[derive(Deserialize)]
+        struct Sequence {
+            calls: Vec<Made>,
+            open: Option<String>,
+        }
+        #[derive(Debug, Deserialize)]
+        struct Made {
+            tool: String,
+            ask: Option<String>,
+        }
+        let contract = include_str!("../../../../plugin/contract.json");
+        let Contract { open_requests } = serde_json::from_str(contract).unwrap();
+        assert!(!open_requests.is_empty());
+        for Sequence { calls, open } in open_requests {
+            let items: Vec<_> = calls
+                .iter()
+                .map(|Made { tool, ask }| {
+                    let input = match ask {
+                        Some(ask) => json!({"kind": "question", "ask": ask}),
+                        None => json!({}),
+                    };
+                    call(tool, &input, &accepted())
+                })
+                .collect();
+            assert_eq!(open_ask(&items), open, "{calls:?}");
+        }
+        let mut refused = request("Second?");
+        refused["status"] = json!("failed");
+        let open = open_ask(&[request("First?"), refused]);
+        assert_eq!(open.as_deref(), Some("First?"));
     }
 
     #[test]

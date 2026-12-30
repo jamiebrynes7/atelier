@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use atelier_core::domain::title::Title;
 use atelier_core::domain::{agent, host, repository, run, ticket, workstream};
-use atelier_core::studio::overview::{ActiveRun, Overview, Subject};
+use atelier_core::studio::overview::{ActiveRun, Overview, Stage, Subject};
 use jiff::Timestamp;
 use serde::Serialize;
 
@@ -47,6 +47,7 @@ struct RunJson<'a> {
     repository: &'a repository::Name,
     host: host::Name,
     dispatched_at: Timestamp,
+    stage: Stage,
 }
 
 impl<'a> From<&'a Subject> for TicketJson<'a> {
@@ -63,6 +64,7 @@ impl<'a> From<&'a ActiveRun> for RunJson<'a> {
         let ActiveRun {
             id,
             run,
+            stage,
             thread,
             subject,
         } = active;
@@ -75,6 +77,7 @@ impl<'a> From<&'a ActiveRun> for RunJson<'a> {
             repository: &run.repository,
             host: run.host,
             dispatched_at: run.dispatched_at,
+            stage: *stage,
         }
     }
 }
@@ -123,14 +126,14 @@ pub(crate) fn text(overview: &Overview) -> io::Result<()> {
     }
     writeln!(out, "active runs:")?;
     for active in &overview.runs {
-        let ActiveRun { id, run, .. } = active;
+        let ActiveRun { id, run, stage, .. } = active;
         let worker = match &run.worker {
             Some(worker) => format!("worker {}", worker.agent),
             None => "no worker yet".to_owned(),
         };
         writeln!(
             out,
-            "  {id}  {}  ({} on {}, {worker})",
+            "  {id}  {}  ({stage}, {} on {}, {worker})",
             active.subject.title, run.repository, run.host
         )?;
     }

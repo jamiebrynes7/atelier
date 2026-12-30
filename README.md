@@ -11,7 +11,7 @@ at any time, and there is no promise of support.
 
 ## Install
 
-You need macOS on Apple silicon or Linux on x86-64, [Nix](https://nixos.org) with flakes, Paseo 0.22.4 or
+You need macOS on Apple silicon or Linux on x86-64, [Nix](https://nixos.org) with flakes, Paseo 0.23.0 or
 later with plugins turned on (`paseo daemon config set pluginsEnabled true`), a coding agent that Paseo can
 run, such as Claude Code, and [`gh`](https://cli.github.com), logged in.
 

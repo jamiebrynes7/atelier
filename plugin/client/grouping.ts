@@ -1,15 +1,16 @@
 import type { Overview, Studio } from "../shared/studios.ts";
 import type { Titles } from "../shared/titles.ts";
 import type { ListedAgent } from "./agents.ts";
-import { type WorkState, workStateOf } from "./state.ts";
+import { runStanding, type Standing, threadStanding } from "./standing.ts";
 
 export interface KnownStudio {
   studio: Studio;
   overview: Overview | null;
+  isPending: boolean;
   titles: Titles;
 }
 
-type Worked = { worker: ListedAgent; state: WorkState } | { worker: null; state: "starting" | "unreachable" };
+type Worked = (Standing & { agent: ListedAgent }) | { agent: null; state: "starting" | "unreachable"; need: null };
 
 export type Run = Worked & {
   id: string;
@@ -19,12 +20,11 @@ export type Run = Worked & {
   host: string | null;
 };
 
-export interface Thread {
+export type Thread = Standing & {
   agent: ListedAgent;
   title: string;
-  state: WorkState;
   runs: Run[];
-}
+};
 
 export interface Section {
   threads: Thread[];
@@ -61,48 +61,64 @@ interface PlacedThread extends Place {
   thread: Thread;
 }
 
-export function grouped<Known extends KnownStudio>(agents: readonly ListedAgent[], studios: readonly Known[]): Groups<Known> {
-  const runs = studios.flatMap((studio) => (studio.overview ? recordedRuns(studio, studio.overview, agents) : labelledRuns(studio, agents)));
-  const workers = new Set(runs.map(({ run }) => run.worker?.ref.id));
-  const threads = new Map<string, PlacedThread>();
+interface Holder extends Place {
+  agent: ListedAgent;
+  title: string;
+  holdsLease: boolean;
+  runs: Run[];
+}
+
+export function grouped<Known extends KnownStudio>(agents: readonly ListedAgent[], studios: readonly Known[], now: number): Groups<Known> {
+  const runs = studios.flatMap((studio) => (studio.overview ? recordedRuns(studio, studio.overview, agents, now) : labelledRuns(studio, agents, now)));
+  const workers = new Set(runs.map(({ run }) => run.agent?.ref.id));
+  const holders = new Map<string, Holder>();
   const others: ListedAgent[] = [];
   for (const agent of agents) {
     if (workers.has(agent.ref.id)) continue;
-    const thread = threadOf(agent, studios);
-    if (thread) threads.set(agent.ref.id, thread);
+    const holder = holderOf(agent, studios);
+    if (holder) holders.set(agent.ref.id, holder);
     else others.push(agent);
   }
   const loose: PlacedRun[] = [];
   for (const placed of runs) {
-    const holder = placed.thread === null ? undefined : threads.get(placed.thread);
-    if (holder) holder.thread.runs.push(placed.run);
+    const holder = placed.thread === null ? undefined : holders.get(placed.thread);
+    if (holder) holder.runs.push(placed.run);
     else loose.push(placed);
   }
-  return { studios: studios.map((studio) => ({ of: studio, ...groupsOf(studio, [...threads.values()], loose) })), others };
+  const threads = [...holders.values()].map((holder) => threadOf(holder, now));
+  return { studios: studios.map((studio) => ({ of: studio, ...groupsOf(studio, threads, loose) })), others };
 }
 
-export function failedIn(runs: readonly Run[]): number {
-  return runs.filter(({ state }) => state === "failed").length;
+export function runsThat(is: Standing["state"], runs: readonly Run[]): number {
+  return runs.filter(({ state }) => state === is).length;
 }
 
-function recordedRuns(studio: KnownStudio, { runs }: Overview, agents: readonly ListedAgent[]): PlacedRun[] {
-  return runs.map(({ id, ticket, workstream, thread, worker: workerId, repository, host }) => {
-    const worker = agents.find(({ ref }) => ref.id === workerId);
-    const worked: Worked = worker ? { worker, state: workStateOf(worker) } : { worker: null, state: workerId === null ? "starting" : "unreachable" };
+function recordedRuns(studio: KnownStudio, { runs }: Overview, agents: readonly ListedAgent[], now: number): PlacedRun[] {
+  return runs.map(({ id, ticket, workstream, thread, worker, repository, host, stage }) => {
+    const agent = agents.find(({ ref }) => ref.id === worker);
+    const worked: Worked = agent
+      ? { agent, ...runStanding(agent, { title: ticket.title, stage }, now) }
+      : { agent: null, state: worker === null ? "starting" : "unreachable", need: null };
     return { studio, workstream, thread, run: { id, ticket: ticket.id, title: ticket.title, repository, host, ...worked } };
   });
 }
 
-function labelledRuns(studio: KnownStudio, agents: readonly ListedAgent[]): PlacedRun[] {
-  return agents.flatMap((worker) => {
-    const { run: id, ticket = id, workstream = null, thread = null, repository = null, studio: directory } = worker.labels;
+function labelledRuns(studio: KnownStudio, agents: readonly ListedAgent[], now: number): PlacedRun[] {
+  return agents.flatMap((agent) => {
+    const { run: id, ticket = id, workstream = null, thread = null, repository = null, studio: directory } = agent.labels;
     if (id === undefined || ticket === undefined || directory !== studio.studio.directory) return [];
     const title = studio.titles.tickets[ticket] ?? ticket;
-    return [{ studio, workstream, thread, run: { id, ticket, title, repository, host: null, worker, state: workStateOf(worker) } }];
+    const standing = runStanding(agent, { title, stage: null }, now);
+    return [{ studio, workstream, thread, run: { id, ticket, title, repository, host: null, agent, ...standing } }];
   });
 }
 
-function threadOf(agent: ListedAgent, studios: readonly KnownStudio[]): PlacedThread | null {
+function threadOf({ studio, workstream, agent, title, holdsLease, runs }: Holder, now: number): PlacedThread {
+  const standing = threadStanding(agent, { title, holdsLease, hasRuns: runs.length > 0 }, now);
+  return { studio, workstream, thread: { agent, title, runs, ...standing } };
+}
+
+function holderOf(agent: ListedAgent, studios: readonly KnownStudio[]): Holder | null {
   const { labels } = agent;
   const own = studios.find(({ studio }) => studio.directory === labels.studio);
   const ownFirst = own ? [own, ...studios.filter((studio) => studio !== own)] : studios;
@@ -116,9 +132,8 @@ function threadOf(agent: ListedAgent, studios: readonly KnownStudio[]): PlacedTh
   const inInbox = held[0] ?? (own && !isWorker ? { studio: own, workstream: null } : null);
   const place = leased ?? labelled ?? inInbox;
   if (!place) return null;
-  const { studio, workstream } = place;
   const title = agent.title || (leased ?? held[0])?.ticket.title || agent.provider;
-  return { studio, workstream, thread: { agent, title, state: workStateOf(agent), runs: [] } };
+  return { ...place, agent, title, holdsLease: held.length > 0, runs: [] };
 }
 
 function labelledPlace({ labels }: ListedAgent, own: KnownStudio | undefined, studios: readonly KnownStudio[]): Place | null {

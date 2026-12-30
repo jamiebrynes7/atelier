@@ -3,7 +3,8 @@ import { test } from "node:test";
 import type { Overview } from "../shared/studios.ts";
 import { NO_TITLES, type Titles } from "../shared/titles.ts";
 import type { Labels, ListedAgent } from "./agents.ts";
-import { failedIn, grouped, type KnownStudio, type Section } from "./grouping.ts";
+import { grouped, type KnownStudio, runsThat, type Section } from "./grouping.ts";
+import { agent, NOW } from "./testing.ts";
 
 const EMPTY: Overview = { workstreams: [], leases: [], runs: [], inbox_drafts: 0 };
 const IMPORTER = { id: "w-imp", title: "Importer" };
@@ -11,15 +12,9 @@ const BILLING = { id: "w-bill", title: "Billing" };
 const WORK = "/work";
 const HOME = "/home";
 
-function agent(id: string, labels: Labels = {}, changes: Partial<ListedAgent> = {}): ListedAgent {
-  const ref = { kind: "agent", key: `host/${id}`, hostId: "host", id } as const;
-  const state = { status: "idle", attentionReason: null, requiresAttention: false, backgroundWork: { count: 0 } } as const;
-  return { ref, title: `Agent ${id}`, provider: "claude", createdAt: "2026-12-30", labels, ...state, ...changes };
-}
-
 function studio(overview: Partial<Overview> | null, titles: Titles = NO_TITLES, directory = WORK): KnownStudio {
   const known = overview && { ...EMPTY, workstreams: [IMPORTER, BILLING], ...overview };
-  return { studio: { directory, name: directory }, overview: known, titles };
+  return { studio: { directory, name: directory }, overview: known, isPending: false, titles };
 }
 
 const ticket = (id: string) => ({ id, title: `Ticket ${id}` });
@@ -32,6 +27,7 @@ const run = (id: string, thread: string | null, worker: string | null, workstrea
   worker,
   repository: "site",
   host: "local",
+  stage: "working" as const,
 });
 const workerOf = (thread: string, id: string, workstream?: string): Labels => ({
   studio: WORK,
@@ -43,7 +39,7 @@ const workerOf = (thread: string, id: string, workstream?: string): Labels => ({
 });
 
 function shown(agents: ListedAgent[], studios: KnownStudio[]) {
-  const { studios: groups, others } = grouped(agents, studios);
+  const { studios: groups, others } = grouped(agents, studios, NOW);
   const rows = ({ threads, runs }: Section) => [
     ...threads.map(({ title, runs }) => (runs.length > 0 ? { [title]: runs.map(({ title }) => title) } : title)),
     ...runs.map(({ title }) => `run: ${title}`),
@@ -121,9 +117,9 @@ test("a worker that has no active run any more is another agent", () => {
 test("a run says how its worker is, or that there is none to open", () => {
   const states = [run("t-1", null, "w1"), run("t-2", null, "w2"), run("t-3", null, "offline"), run("t-4", null, null)];
   const agents = [agent("w1", {}, { status: "running" }), agent("w2", {}, { status: "error" })];
-  const { runs } = grouped(agents, [studio({ runs: states })]).studios[0]!.workstreams[0]!;
-  assert.deepEqual(runs.map(({ state, worker }) => [state, worker?.ref.id]), [["running", "w1"], ["failed", "w2"], ["unreachable", undefined], ["starting", undefined]]);
-  assert.equal(failedIn(runs), 1);
+  const { runs } = grouped(agents, [studio({ runs: states })], NOW).studios[0]!.workstreams[0]!;
+  assert.deepEqual(runs.map(({ state, agent }) => [state, agent?.ref.id]), [["running", "w1"], ["failed", "w2"], ["unreachable", undefined], ["starting", undefined]]);
+  assert.equal(runsThat("failed", runs), 1);
   assert.deepEqual([runs[2]!.ticket, runs[2]!.repository, runs[2]!.host], ["t-3", "site", "local"]);
 });
 

@@ -19,12 +19,14 @@ export const overview = z.object({
       worker: z.string().nullable(),
       repository: z.string(),
       host: z.string(),
+      stage: z.enum(["working", "reported", "accepted"]),
     }),
   ),
   inbox_drafts: z.number(),
 });
 
 export type Overview = z.output<typeof overview>;
+export type Stage = Overview["runs"][number]["stage"];
 
 const answer = z.discriminatedUnion("status", [
   z.object({ status: z.literal("read"), overview }),

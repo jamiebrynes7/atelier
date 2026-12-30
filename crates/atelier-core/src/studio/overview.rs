@@ -1,5 +1,10 @@
+use std::collections::BTreeSet;
+use std::fmt::{self, Display, Formatter};
+
+use serde::Serialize;
+
 use crate::domain::run::{self, Run};
-use crate::domain::ticket::{self, Home, Ticket};
+use crate::domain::ticket::{self, Home, Status, Ticket};
 use crate::domain::title::Title;
 use crate::domain::{agent, workstream};
 use crate::storage::error::{Readable, Unreadable};
@@ -28,8 +33,37 @@ pub struct Lease {
 pub struct ActiveRun {
     pub id: run::Id,
     pub run: Run,
+    pub stage: Stage,
     pub thread: Option<agent::Id>,
     pub subject: Subject,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Working,
+    Reported,
+    Accepted,
+}
+
+impl Stage {
+    fn of(ticket: &Ticket, has_report: bool) -> Self {
+        match ticket.fields.status {
+            Status::Accepted => Self::Accepted,
+            _ if has_report => Self::Reported,
+            _ => Self::Working,
+        }
+    }
+}
+
+impl Display for Stage {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Working => "working",
+            Self::Reported => "reported",
+            Self::Accepted => "accepted",
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -56,7 +90,16 @@ impl Overview {
             self.inbox_drafts += 1;
         }
         let mut runs = Vec::new();
-        for Entry { id, run, .. } in entries {
+        let mut reported = BTreeSet::new();
+        for Entry {
+            id,
+            run,
+            has_report,
+        } in entries
+        {
+            if has_report {
+                reported.insert(id.clone());
+            }
             match run {
                 Ok(run) => runs.push((id, run)),
                 Err(unreadable) => self.unreadable.push(unreadable),
@@ -66,6 +109,7 @@ impl Overview {
         self.runs.extend(active.map(|(id, run)| ActiveRun {
             id: id.clone(),
             run: run.clone(),
+            stage: Stage::of(ticket, reported.contains(id)),
             thread: ticket.fields.lease.clone(),
             subject: subject.clone(),
         }));

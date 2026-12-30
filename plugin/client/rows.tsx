@@ -2,6 +2,7 @@ import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { Standing } from "./standing.ts";
 import type { AgentState } from "./state.ts";
 
 type Look = Pick<PluginSidebarViewProps, "theme" | "layout">;
@@ -57,13 +58,14 @@ interface CountButtonProps {
   view: Look;
   label: string;
   value: number;
-  hasFailure: boolean;
+  tone: "danger" | "warning" | "muted";
   expanded: boolean;
   onPress(): void;
 }
 
-export function CountButton({ view, label, value, hasFailure, expanded, onPress }: CountButtonProps) {
-  const { border, statusDanger } = view.theme.colors;
+export function CountButton({ view, label, value, tone, expanded, onPress }: CountButtonProps) {
+  const { border, statusDanger, statusWarning, foregroundMuted } = view.theme.colors;
+  const color = { danger: statusDanger, warning: statusWarning, muted: foregroundMuted }[tone];
   return (
     <Pressable
       accessibilityRole="button"
@@ -72,7 +74,7 @@ export function CountButton({ view, label, value, hasFailure, expanded, onPress 
       onPress={onPress}
       style={({ pressed }) => [styles.countButton, heightOf(view), pressed && { backgroundColor: border }]}
     >
-      <Text style={[mutedText(view), hasFailure && { color: statusDanger }]}>{value}</Text>
+      <Text style={[mutedText(view), { color }]}>{value}</Text>
       <Chevron view={view} expanded={expanded} />
     </Pressable>
   );
@@ -121,9 +123,17 @@ function WithIcon({ view, icon, text }: { view: Look; icon: "FolderGit2" | "Lapt
   );
 }
 
-export function Title({ view, text }: { view: Look; text: string }) {
+export function Title({ view, text, lines = 1 }: { view: Look; text: string; lines?: number }) {
   return (
-    <Text numberOfLines={1} style={[styles.title, { color: view.theme.colors.foreground, fontSize: view.theme.fontSize?.base ?? 14 }]}>
+    <Text numberOfLines={lines} style={[styles.title, { color: view.theme.colors.foreground, fontSize: titleSize(view), lineHeight: titleLine(view) }]}>
+      {text}
+    </Text>
+  );
+}
+
+export function Subtitle({ view, text }: { view: Look; text: string }) {
+  return (
+    <Text numberOfLines={1} style={mutedText(view)}>
       {text}
     </Text>
   );
@@ -146,7 +156,7 @@ export function StudioHeading({ view, text }: { view: Look; text: string }) {
     <Text
       accessibilityRole="header"
       numberOfLines={1}
-      style={[styles.heading, styles.studio, { color: view.theme.colors.foreground, fontSize: view.theme.fontSize?.base ?? 14 }]}
+      style={[styles.heading, styles.studio, { color: view.theme.colors.foreground, fontSize: titleSize(view) }]}
     >
       {text}
     </Text>
@@ -167,20 +177,26 @@ export function Rule({ view }: { view: Look }) {
 
 interface DotProps {
   view: Look;
-  state: AgentState;
+  state: AgentState | Standing["state"];
   marksIdle?: boolean;
 }
 
 export function Dot({ view, state, marksIdle }: DotProps) {
-  const color = marksIdle && state === "idle" ? view.theme.colors.foregroundMuted : colorOf(state, view);
+  const { foregroundMuted } = view.theme.colors;
+  const look =
+    state === "waiting"
+      ? [styles.hollow, { borderColor: foregroundMuted }]
+      : state === "idle"
+        ? [styles.idle, marksIdle && { backgroundColor: foregroundMuted }]
+        : { backgroundColor: colorOf(state, view) };
   return (
-    <View style={styles.dotColumn}>
-      <View style={[styles.dot, state === "idle" && styles.idle, { backgroundColor: color }]} />
+    <View style={[styles.dotColumn, { height: titleLine(view) }]}>
+      <View style={[styles.dot, look]} />
     </View>
   );
 }
 
-function colorOf(state: AgentState, { theme: { colors } }: Look): string {
+function colorOf(state: Exclude<DotProps["state"], "idle" | "waiting">, { theme: { colors } }: Look): string {
   switch (state) {
     case "needs you":
       return colors.statusWarning;
@@ -189,14 +205,21 @@ function colorOf(state: AgentState, { theme: { colors } }: Look): string {
     case "running":
       return RUNNING_BLUE;
     case "finished":
+    case "accepted":
       return colors.statusSuccess;
-    case "idle":
-      return "transparent";
   }
 }
 
 function heightOf({ layout }: Look) {
   return { minHeight: layout.compact ? 44 : 32 };
+}
+
+function titleSize({ theme }: Look): number {
+  return theme.fontSize?.base ?? 14;
+}
+
+function titleLine(view: Look): number {
+  return Math.round(titleSize(view) * 1.2);
 }
 
 function mutedText({ theme }: Look) {
@@ -218,10 +241,11 @@ const styles = StyleSheet.create({
   error: { paddingHorizontal: EDGE, paddingVertical: 4 },
   guide: { position: "absolute", top: 0, bottom: 0, width: 1, opacity: 0.3, pointerEvents: "none" },
   rule: { height: 1, marginVertical: 8 },
-  dotColumn: { width: DOT_COLUMN, alignItems: "center" },
+  dotColumn: { width: DOT_COLUMN, alignItems: "center", justifyContent: "center" },
   idle: { opacity: 0.45 },
   twoLines: { flex: 1 },
-  firstLine: { flexDirection: "row", alignItems: "center", gap: GAP },
+  firstLine: { flexDirection: "row", gap: GAP },
   secondLine: { paddingLeft: INDENT },
   dot: { width: 7, height: 7, borderRadius: 4 },
+  hollow: { width: 8, height: 8, borderWidth: 1.5 },
 });

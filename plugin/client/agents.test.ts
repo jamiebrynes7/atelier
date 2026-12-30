@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import contract from "../contract.json" with { type: "json" };
-import { agentsIn, groupKeyOf, labelsIn } from "./agents.ts";
+import { metadataOf } from "../shared/notes.ts";
+import { agentKeys, agentsIn, labelsIn } from "./agents.ts";
+
+const groupKeyOf = agentKeys();
 
 function snapshot(id: string, createdAt: string, changes: Partial<PluginAgentSnapshot> = {}): PluginAgentSnapshot {
   const ref = { kind: "agent", key: `host/${id}`, hostId: "host", id };
-  const state = { status: "idle", attentionReason: null, requiresAttention: false, backgroundWork: { count: 0 } };
-  return { ref, title: id, provider: "claude", createdAt, labels: {}, ...state, ...changes } as PluginAgentSnapshot;
+  const state = { status: "idle", attentionReason: null, requiresAttention: false, backgroundWork: { count: 0 }, pendingPermissions: [] };
+  return { ref, title: id, provider: "claude", createdAt, lastActivityAt: createdAt, labels: {}, metadata: {}, ...state, ...changes } as PluginAgentSnapshot;
 }
+
+const ask = (id: string, title: string) => ({ id, provider: "claude", name: "AskUserQuestion", kind: "question" as const, title });
 
 test("the labels of the CLI are known by its names", () => {
   assert.deepEqual(labelsIn({ ...contract.labels, other: "x" }), {
@@ -30,8 +35,23 @@ test("agents are listed oldest first, also when Paseo groups equal ones", () => 
 
 test("only a change that the sidebar shows makes it draw again", () => {
   const agent = snapshot("a", "2026-12-28");
-  assert.equal(groupKeyOf({ ...agent, updatedAt: "2026-12-31", labels: { other: "x" } }), groupKeyOf(agent));
-  for (const change of [{ title: "b" }, { status: "running" as const }, { labels: contract.labels }]) {
+  assert.equal(groupKeyOf({ ...agent, updatedAt: "2026-12-31", lastActivityAt: "2026-12-31", labels: { other: "x" }, metadata: { other: 1 } }), groupKeyOf(agent));
+  const pendingPermissions = [ask("p", "Which one?")];
+  const metadata = metadataOf({ report: { reported_at: "2026-12-30T10:00:00Z" } });
+  for (const change of [{ title: "b" }, { status: "running" as const }, { labels: contract.labels }, { pendingPermissions }, { metadata }]) {
     assert.notEqual(groupKeyOf({ ...agent, ...change }), groupKeyOf(agent));
   }
+});
+
+test("the first open question is shown, and waits since it was first seen, whatever its agent does", () => {
+  const keyOf = agentKeys();
+  const question = (lastActivityAt: string, pendingPermissions: ReturnType<typeof ask>[]) => {
+    const agent = snapshot("a", "2026-12-28", { lastActivityAt, pendingPermissions });
+    return agentsIn([{ key: keyOf(agent), items: [agent.ref] }])[0]!.question;
+  };
+  assert.deepEqual(question("10:00", [ask("p", "First?"), ask("q", "Second?")]), { text: "First?", since: "10:00" });
+  assert.deepEqual(question("10:05", [ask("p", "First?"), ask("q", "Second?")]), { text: "First?", since: "10:00" });
+  assert.deepEqual(question("10:08", [ask("q", "Second?")]), { text: "Second?", since: "10:00" });
+  assert.deepEqual(question("10:10", [ask("r", "Third?")]), { text: "Third?", since: "10:10" });
+  assert.equal(question("10:15", []), null);
 });
