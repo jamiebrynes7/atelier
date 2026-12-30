@@ -40,9 +40,9 @@ Needs you
 Importer
   * Epics and ids              2 v
       * Parse epics
-        atelier on macbook
+        atelier [] macbook
       * Keep blockers
-        obelus on macbook
+        obelus [] macbook
   * Priorities                 1 >
 
 Billing export
@@ -57,7 +57,7 @@ Other agents                   2 >
 | Needs you | One row per request: what is asked, with the workstream as a subtle subtitle. Errors first, then the longest waiting. Hidden when empty. | Opens the agent's chat |
 | Workstream | A heading, for each open workstream with a live thread or an active run | Nothing |
 | Thread | Its Paseo title and its number of active runs | Name: opens its chat. Count: expands its runs. |
-| Run | The ticket's title, with "repository on host" as a subtitle | Opens the worker's chat |
+| Run | The ticket's title, with the repository and the host as a subtitle | Opens the worker's chat |
 | Inbox | The number of drafts to triage, then any threads working on inbox tickets | Opens the board |
 | Other agents | Collapsed. Every agent Atelier doesn't know. | Expands |
 
@@ -66,6 +66,10 @@ Other agents                   2 >
 - Workstreams, and the threads in them, are listed oldest first, so rows don't move as states change.
 - Threads start collapsed. Which ones are expanded is remembered on each device.
 - A workstream without live threads or active runs appears only on the board.
+- What is nested has a faint vertical line down from its parent, as in Paseo's file tree: the runs of a
+  thread, and the agents under "Other agents".
+- A run's subtitle looks like the second line of a workspace in Paseo's sidebar: the repository, then a
+  small laptop icon (`[]` above) with the host's name.
 - Finished threads are hidden. The menu can show them.
 - Actions are in a menu, opened by right-click or long press. On a thread: archive. On a workstream:
   show finished threads, and archive them all.
@@ -169,8 +173,13 @@ sidebar view (client) --- agents, status, questions, labels ------ Paseo
   stores the request it found in the agent's Paseo metadata. It clears unread state. It holds no
   other state.
 - **The client half** draws the sidebar from Paseo's live agent data, the metadata, and the query.
-- **Studios** are found by looking for `atelier.toml` in the directories of Paseo's
-  workspaces.
+- **Studios** are found by looking for `atelier.toml` in the directories of Paseo's projects, without
+  the CLI, so that a missing CLI shows its error instead of hiding the view.
+- **The view is offered by the plugin of the host that has a studio.** Paseo draws the view of the
+  first host, sorted by server id, whose plugin has registered it, and the view's server calls always
+  go to that host. So the client half registers the view only once its own server half has found a
+  studio, and a host that only runs workers never offers it. Studios on several hosts at once are not
+  supported, and moving the only studio to another host takes a reload of the plugin on the old one.
 
 ### Labels
 
@@ -192,7 +201,9 @@ thread that has never leased a ticket appears under "Other agents".
 - **The CLI is missing or fails.** One line at the top gives its error. Agents stay grouped by their
   labels, using the last known titles, or ids if there are none. The inbox count, accepted state and
   workers' requests are missing until it works again.
-- **One studio fails.** Only that studio shows the error.
+- **One studio fails or hangs.** Only that studio is affected: each is asked in its own call.
+- **A ticket can't be read.** It isn't counted in the inbox, and the sidebar doesn't say so.
+  `atelier ticket list` names it.
 - **Paseo or GitHub lookups are slow or fail.** The query returns what the files say, and marks what
   it couldn't check.
 - **A host is offline.** Its runs stay listed as the CLI last recorded them, marked as unreachable.
@@ -213,6 +224,11 @@ thread that has never leased a ticket appears under "Other agents".
 - `paseo logs --filter tools --json` shows `set_status` calls with their full input, and
   `AskUserQuestion` calls with their text, in a Claude agent's chat.
 - `paseo run --label` and `paseo agent update --label` set labels.
+- A sidebar view, which is drawn once for all hosts, can call the server half of the plugin that
+  registered it, and a view that is registered late is still drawn.
+- The agents that `useAgents` and `useAgent` return don't have their pending permissions, and an agent
+  with an open question looks like a running one. "Needs you" has to read them from the SDK's agent
+  list, for each host.
 
 From Paseo's documentation, not tested:
 
@@ -224,8 +240,6 @@ From Paseo's documentation, not tested:
 
 ## To verify before relying on them
 
-- That a sidebar view, which is drawn once for all hosts, can call the plugin's server half on the
-  studio's host.
 - That `AskUserQuestion` arrives as a pending question with its text.
 - That clearing unread state right after a turn ends isn't overwritten by Paseo setting it.
 - That a long press or right-click menu can be built with what plugins may import.

@@ -1,0 +1,6 @@
+id: no-comments-tsx
+valid:
+  - 'const link = <a href="https://example.com">there</a>;'
+invalid:
+  - '// a line comment'
+  - 'const view = <View>{/* a child */}</View>;'

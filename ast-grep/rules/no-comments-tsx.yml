@@ -1,0 +1,7 @@
+id: no-comments-tsx
+language: tsx
+severity: error
+message: comments are not allowed
+note: 'Put the reasoning in names, types, tests or the commit message.'
+rule:
+  kind: comment

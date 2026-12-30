@@ -15,6 +15,7 @@ const WORKER = { [contract.label]: CHANGE!.value };
 async function toolsGivenTo(request: Partial<Open>): Promise<string[]> {
   let handler: Handler | undefined;
   contribute({
+    handle: () => {},
     addHook: (_name: string, added: Handler) => {
       handler = added;
       return () => {};

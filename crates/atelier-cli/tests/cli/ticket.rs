@@ -39,6 +39,31 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
 }
 
 #[test]
+fn the_plugin_recognises_a_studio() {
+    let contract = include_str!("../../../../plugin/contract.json");
+    let contract: serde_json::Value = serde_json::from_str(contract).unwrap();
+    let sandbox = Sandbox::studio();
+    assert!(sandbox.path(contract["studio"].as_str().unwrap()).is_file());
+}
+
+#[test]
+fn the_plugin_recognises_an_idea_in_the_inbox() {
+    let contract = include_str!("../../../../plugin/contract.json");
+    let contract: serde_json::Value = serde_json::from_str(contract).unwrap();
+    let sandbox = Sandbox::studio();
+    let idea = sandbox.add("Fix the board");
+    let listed = || {
+        let ticket = sandbox.json(&["ticket", "list"])["tickets"][0].take();
+        json!({ "status": ticket["status"], "workstream": ticket["workstream"] })
+    };
+    assert_eq!(listed(), contract["idea"]);
+
+    let workstream = sandbox.add_workstream("Board");
+    sandbox.succeed(&["ticket", "move", &idea.id, &workstream.id]);
+    assert_eq!(listed()["workstream"], workstream.id);
+}
+
+#[test]
 fn a_ticket_keeps_the_priority_labels_repositories_and_body_it_was_given() {
     let sandbox = Sandbox::studio();
     sandbox.add_repository("obelus");
