@@ -11,6 +11,7 @@ use crate::commands::reconcile::ReconcileArgs;
 use crate::commands::repository::RepositoryArgs;
 use crate::commands::run::RunArgs;
 use crate::commands::studio::StudioCommand;
+use crate::commands::thread::ThreadArgs;
 use crate::commands::ticket::TicketArgs;
 use crate::commands::wait::WaitArgs;
 use crate::commands::workstream::WorkstreamArgs;
@@ -38,6 +39,8 @@ enum Command {
     Repository(RepositoryArgs),
     #[command(about = "Capture, triage and list tickets")]
     Ticket(TicketArgs),
+    #[command(about = "Manage the calling thread, the Paseo agent that runs the command")]
+    Thread(ThreadArgs),
     #[command(about = "Group tickets into workstreams, and close those")]
     Workstream(WorkstreamArgs),
     #[command(about = "Start workers and record what they do")]
@@ -61,6 +64,7 @@ fn main() -> ExitCode {
         Command::Studio(command) => command.run(),
         Command::Repository(args) => args.run(),
         Command::Ticket(args) => args.run(),
+        Command::Thread(args) => args.run(),
         Command::Workstream(args) => args.run(),
         Command::Run(args) => args.run(),
         Command::Wait(args) => args.run(),

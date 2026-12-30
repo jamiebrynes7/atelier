@@ -52,6 +52,9 @@ Status: approved
 >   without that lock was interrupted, whatever its age.
 > - What it can't check is named, changes nothing, and makes it exit with an error.
 
+> **Changed on 2026-12-30, with one workstream per thread:** a thread serves one workstream, and names
+> itself. See "One workstream per thread" under "Leases and reconcile".
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.
@@ -91,7 +94,7 @@ Short-lived **workers** do it, each in its own Paseo worktree of the project con
 | Term | Meaning |
 |---|---|
 | Studio | The orchestrator repository: a private git repository holding tickets, specs and configuration. A person may have several, for example personal and work. |
-| Thread | A Paseo agent running in the orchestrator repository. It works through the tickets of a workstream, or a one-off from the inbox. |
+| Thread | A Paseo agent running in the orchestrator repository. It works through the tickets of one workstream, and one-offs from the inbox. |
 | Worker | A Paseo agent in a project worktree, executing one run. |
 | Ticket | One outcome that can be checked in one go. |
 | Workstream | A goal with an end, holding its specs and tickets. The only grouping of tickets. |
@@ -122,7 +125,7 @@ Short-lived **workers** do it, each in its own Paseo worktree of the project con
 
 ### What the CLI enforces
 
-- One live thread per ticket.
+- One live thread per ticket, and one workstream per thread.
 - Change runs only for `ready` tickets.
 - The cap on active workers per host, for dispatches and resumes.
 - A brief is frozen at dispatch.
@@ -315,6 +318,35 @@ closed keeps the lease. Archiving or deleting the thread drops it.
 | Host unreachable | Report it and change nothing. Unreachable does not mean dead. |
 
 A merge alone never closes a ticket that has not been accepted.
+
+### One workstream per thread
+
+A thread can lease tickets from one workstream, and from the inbox. The first ticket it leases in a
+workstream settles which one, for as long as the thread lives.
+
+- `ticket claim` refuses a ticket of another workstream. It names the one that the thread serves, and
+  says to use a new thread. A ticket that the thread already holds can always be claimed again.
+- `ticket move` refuses to move a leased ticket into a workstream if its holder serves another one,
+  unless Paseo says that the holder is archived or deleted. If Paseo can't be reached, it is refused. A
+  holder that serves none yet serves this one from then on.
+- The workstream isn't stored. It follows from the `leased` events in the histories of all tickets,
+  archived ones included, and from the folder that each of those tickets is in now. So the rule holds
+  without Paseo, after the leases ended, and after the workstream was closed. Only these two commands
+  read the histories, under the same lock as their write.
+- A ticket that is moved after its lease ended still counts, in its new place. So it can give a thread
+  several workstreams. Then a ticket that the thread still holds counts before one that it released, and
+  among those the one it leased last. A thread that holds nothing can get another workstream this way, or
+  its first one if it only leased from the inbox.
+- A history that can't be read is left out, and a warning or the refusal names it. One damaged file must
+  not stop all claims.
+
+At each lease the CLI labels the thread in Paseo, and it labels each worker at dispatch. The sidebar's
+spec lists the labels.
+
+A thread names itself with `atelier thread name "<name>"`, which sets its Paseo title. A name is one line
+of 1 to 40 characters. `ticket claim` reminds a thread of this at its first lease, and says to leave a
+name alone that the user chose. The CLI can't check that, because Paseo doesn't say whether a title was
+automatic.
 
 ## Workflow
 

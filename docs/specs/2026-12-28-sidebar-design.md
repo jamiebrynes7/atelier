@@ -61,8 +61,9 @@ Other agents                   2 >
 | Inbox | The number of drafts to triage, then any threads working on inbox tickets | Opens the board |
 | Other agents | Collapsed. Every agent Atelier doesn't know. | Expands |
 
-- A workstream can have several threads. A thread is named when it is started, and otherwise takes
-  the title of its first ticket. The name is the Paseo title, so renaming it in Paseo is enough.
+- A workstream can have several threads, and a thread serves one workstream. A thread names itself with
+  `atelier thread name`, and is reminded of that at its first lease. The name is the Paseo title, so
+  renaming it in Paseo is enough.
 - Workstreams, and the threads in them, are listed oldest first, so rows don't move as states change.
 - Threads start collapsed. Which ones are expanded is remembered on each device.
 - A workstream without live threads or active runs appears only on the board.
@@ -187,14 +188,21 @@ The CLI labels agents in Paseo, so they can be grouped without it:
 
 | Label | On | Set |
 |---|---|---|
-| `atelier.studio` | Threads, workers | At the first lease, or at dispatch |
-| `atelier.workstream` | Threads, workers | At each lease, or at dispatch. Absent for inbox tickets. |
+| `atelier.studio` | Threads, workers | At each lease, or at dispatch |
+| `atelier.workstream` | Threads, workers | At each lease, if the thread has a workstream; at dispatch, if the ticket has one |
 | `atelier.thread` | Workers | At dispatch, and again when a replacement takes over |
 | `atelier.ticket`, `atelier.run`, `atelier.repository` | Workers | At dispatch |
 
-Labels hold ids, never titles, apart from the repository's name. They are a copy: where they
-disagree with the CLI, the CLI wins. A thread keeps its last workstream after its leases end. A
-thread that has never leased a ticket appears under "Other agents".
+Labels hold ids, never titles, apart from the repository's name and the studio, which is its absolute
+directory with symlinks resolved. `atelier.thread` is the thread that dispatched the worker. "At
+dispatch" covers `run start` and `run continue`: the labels are part of the call that starts the worker,
+so it never runs without them.
+
+They are a copy: where they disagree with the CLI, the CLI wins. A thread keeps its workstream while it
+works on an inbox ticket and after its leases end, with the exception that the main design gives under
+"One workstream per thread". It also gets that label when a ticket it holds is moved out of the inbox. A
+thread that has never leased a ticket appears under "Other agents". Agents from before the labels are
+not converted.
 
 ## Error handling
 
@@ -207,6 +215,10 @@ thread that has never leased a ticket appears under "Other agents".
 - **Paseo or GitHub lookups are slow or fail.** The query returns what the files say, and marks what
   it couldn't check.
 - **A host is offline.** Its runs stay listed as the CLI last recorded them, marked as unreachable.
+- **A thread can't be labelled.** The lease counts anyway, and the CLI warns with the reason. The next
+  lease sets the labels again, and so does claiming the same ticket again. Paseo can't put a value with
+  a comma, or with spaces around it, on a running agent. A studio in such a directory is never set as a
+  thread's label, and its other labels are.
 - **`set_status` input can't be read.** It is treated as if the call wasn't made.
 - **The view throws.** Paseo offers to switch back to its default view.
 
@@ -223,7 +235,8 @@ thread that has never leased a ticket appears under "Other agents".
 
 - `paseo logs --filter tools --json` shows `set_status` calls with their full input, and
   `AskUserQuestion` calls with their text, in a Claude agent's chat.
-- `paseo run --label` and `paseo agent update --label` set labels.
+- `paseo run --label` and `paseo agent update --label` set labels. The second splits its value at commas
+  and trims it (0.23.0), and no command removes a label.
 - A sidebar view, which is drawn once for all hosts, can call the server half of the plugin that
   registered it, and a view that is registered late is still drawn.
 - The agents that `useAgents` and `useAgent` return don't have their pending permissions, and an agent

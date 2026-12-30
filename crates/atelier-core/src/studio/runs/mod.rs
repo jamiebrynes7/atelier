@@ -10,6 +10,7 @@ pub(crate) mod succession;
 use std::time::Duration;
 
 use crate::checkout::Checkout;
+use crate::domain::agent;
 use crate::domain::brief::{self, Brief};
 use crate::domain::continuation::Continuation;
 use crate::domain::history::{Continued, Event, Kind, RunStart};
@@ -21,6 +22,7 @@ use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
 use crate::domain::ticket::{self, Status, Ticket};
 use crate::domain::worker::{self, Model, PermissionMode, Provider};
 use crate::paseo::inspect::Inspected;
+use crate::paseo::labels::{Labels, StudioDirectory};
 use crate::paseo::plugin::{Plugin, Unavailable, WorkerLabel};
 use crate::paseo::provider;
 use crate::paseo::workspace::NewAgent;
@@ -45,6 +47,7 @@ pub struct Dispatched {
 
 #[derive(Debug)]
 struct Prepared {
+    studio: StudioDirectory,
     repository: Repository,
     templates: Templates,
     assignment: Assignment,
@@ -57,6 +60,7 @@ struct Reserved {
     run: Run,
     ticket: Ticket,
     brief: String,
+    labels: Labels,
     _lock: Lock,
 }
 
@@ -137,6 +141,7 @@ struct Reservation<'a> {
     id: run::Id,
     run: Run,
     ticket: Ticket,
+    thread: &'a agent::Id,
     context: &'a Passage,
     start: brief::Start<'a>,
 }
@@ -157,6 +162,7 @@ impl Studio {
             .availability()?;
         let project = self.checkout_of(&repository)?;
         Ok(Prepared {
+            studio: self.studio_directory()?,
             repository,
             templates,
             assignment,
@@ -201,6 +207,7 @@ impl Studio {
             id,
             mut run,
             ticket,
+            thread,
             context,
             start,
         } = reservation;
@@ -245,7 +252,16 @@ impl Studio {
         change.record(id.ticket.clone(), started);
         change.add_run(id.clone(), run.clone(), brief.clone());
         change.commit(&format!("run: dispatch {id}"))?;
+        let labels = Labels::of_worker(
+            WorkerLabel::of(&run).into(),
+            &prepared.studio,
+            ticket.home.workstream(),
+            thread,
+            &id,
+            &repository.name,
+        );
         Ok(Reserved {
+            labels,
             id,
             run,
             ticket,
@@ -266,7 +282,7 @@ impl Studio {
             model: assignment.model.as_ref(),
             permission_mode: assignment.permission_mode.as_ref(),
             title: &reserved.title(),
-            label: &WorkerLabel::of(&reserved.run),
+            labels: &reserved.labels,
             prompt: &reserved.brief,
         });
         let launched = match launched {

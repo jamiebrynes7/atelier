@@ -12,12 +12,13 @@ use crate::domain::{agent, criteria, host, repository, ticket, workstream};
 use crate::github;
 use crate::github::pull_request::{LookUpFailed, Obstacle};
 use crate::paseo;
-use crate::paseo::{chat, plugin};
+use crate::paseo::{chat, labels, plugin};
 use crate::storage;
 use crate::storage::host::settings_file;
 use crate::studio::import;
 use crate::studio::outside::Source;
 use crate::studio::slots::Occupant;
+use crate::studio::threads::Conflict;
 
 #[derive(Debug, Error)]
 pub enum StudioError {
@@ -50,6 +51,30 @@ pub enum StudioError {
     LeaseUnclear {
         id: ticket::Id,
         holder: agent::Id,
+        reason: paseo::Error,
+    },
+    #[error(
+        "this thread serves another workstream than that of {id}: {conflict}; a thread serves only one, so claim it from a new thread"
+    )]
+    ServesAnother {
+        id: ticket::Id,
+        conflict: Box<Conflict>,
+    },
+    #[error(
+        "{id} is leased by thread {holder}, which serves another workstream, {conflict}; release it first, and claim it from a new thread once it has moved"
+    )]
+    HolderServesAnother {
+        id: ticket::Id,
+        holder: agent::Id,
+        conflict: Box<Conflict>,
+    },
+    #[error(
+        "{id} is leased by thread {holder}, which serves another workstream, {conflict}, and Paseo could not say whether that thread is gone: {reason}"
+    )]
+    HolderUnclear {
+        id: ticket::Id,
+        holder: agent::Id,
+        conflict: Box<Conflict>,
         reason: paseo::Error,
     },
     #[error("{id} is not leased, so there is nothing to release")]
@@ -298,6 +323,8 @@ pub enum StudioError {
     #[error(transparent)]
     Paseo(#[from] paseo::Error),
     #[error(transparent)]
+    Labels(#[from] labels::Error),
+    #[error(transparent)]
     Import(#[from] import::Error),
     #[error(
         "this thread is already waiting; one wait covers all its runs, also those that start later"
@@ -327,7 +354,7 @@ fn held(occupants: &[Occupant]) -> String {
     }
 }
 
-fn list(ids: &[impl ToString]) -> String {
+pub(crate) fn list(ids: &[impl ToString]) -> String {
     ids.iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>()

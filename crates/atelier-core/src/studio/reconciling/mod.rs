@@ -294,7 +294,7 @@ impl Studio {
     }
 
     fn begin_if_unchanged(&self, record: &Record) -> Result<Option<Change<'_>>, StudioError> {
-        let (change, ticket) = self.begin_unless_held(&record.ticket.id)?;
+        let (change, ticket) = self.begin_unless_held(&record.ticket.id, None)?;
         let is_unchanged =
             ticket == record.ticket && self.dossier(&ticket.id)?.runs == record.dossier.runs;
         Ok(is_unchanged.then_some(change))

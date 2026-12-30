@@ -6,7 +6,7 @@ use serde_json::error::Category;
 use thiserror::Error;
 
 use crate::domain::history::Event;
-use crate::domain::ticket;
+use crate::domain::ticket::{self, Home};
 use crate::storage::Storage;
 use crate::storage::error::{AtPath, Error};
 use crate::storage::ticket::Damaged;
@@ -20,6 +20,12 @@ pub struct Stored {
     pub path: PathBuf,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Listing {
+    pub(crate) histories: Vec<(Home, Vec<Event>)>,
+    pub(crate) unreadable: Vec<Error>,
+}
+
 impl Storage {
     pub fn history(&self, id: &ticket::Id) -> Result<Stored, Error> {
         let path = self.ticket(id)?.folder().join(FILE);
@@ -29,6 +35,19 @@ impl Storage {
             unreadable,
             path,
         })
+    }
+
+    pub(crate) fn histories(&self) -> Result<Listing, Error> {
+        let mut listing = Listing::default();
+        for ticket in self.ticket_folders()? {
+            let path = ticket.path.join(FILE);
+            let content = self.history_content(&path);
+            match content.and_then(|content| Lines::parse(&content).complete(&path)) {
+                Ok(events) => listing.histories.push((ticket.home, events)),
+                Err(error) => listing.unreadable.push(error),
+            }
+        }
+        Ok(listing)
     }
 
     pub(crate) fn history_of_damaged(&self, ticket: &Damaged) -> Result<Vec<Event>, Error> {
@@ -64,6 +83,16 @@ impl Lines {
         }
         lines.events.sort_by_key(|event| event.time);
         lines
+    }
+
+    pub(crate) fn complete(self, path: &Path) -> Result<Vec<Event>, Error> {
+        match self.unreadable.first() {
+            Some(&line) => Err(Error::UnreadableHistory {
+                path: path.to_path_buf(),
+                line,
+            }),
+            None => Ok(self.events),
+        }
     }
 }
 

@@ -24,7 +24,7 @@ pub(crate) enum Failure {
     Outcome(io::Error),
     #[error("the outcome is what other tickets build on: {0}")]
     BlankOutcome(passage::Blank),
-    #[error("only a Paseo agent can hold a lease, and {AGENT_ID} is not set")]
+    #[error("only a Paseo agent can do this, and {AGENT_ID} is not set")]
     OutsidePaseo,
     #[error("{AGENT_ID}: {0}")]
     AgentId(#[from] agent::InvalidId),

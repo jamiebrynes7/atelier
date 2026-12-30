@@ -26,6 +26,7 @@ use atelier_core::studio::leases::{Lease, Leases, State};
 use atelier_core::studio::outcomes::ShownTicket;
 use atelier_core::studio::outside::Failure;
 use atelier_core::studio::repositories::{Refresh, RefreshReport};
+use atelier_core::studio::threads::{Caveats, Unlabelled};
 use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::WorkstreamListing;
 use serde::Serialize;
@@ -50,6 +51,12 @@ struct TicketJson<'a> {
 struct LeaseJson<'a> {
     thread: &'a agent::Id,
     state: &'static str,
+}
+
+#[derive(Serialize)]
+struct NamedThreadJson<'a> {
+    thread: &'a agent::Id,
+    name: &'a str,
 }
 
 #[derive(Serialize)]
@@ -249,6 +256,33 @@ pub(crate) fn unfinished(cleaning: &Cleaning) {
     }
 }
 
+pub(crate) fn caveats(caveats: &Caveats) {
+    for error in &caveats.left_out {
+        eprintln!(
+            "atelier: left a ticket out when looking for the workstream of the thread: {error}"
+        );
+    }
+    if let Some(unlabelled) = &caveats.unlabelled {
+        let Unlabelled { thread, reason } = unlabelled;
+        let advice = match unlabelled.is_lasting() {
+            true => "",
+            false => {
+                "; the next `atelier ticket claim` of the thread tries again, also for a ticket that it holds"
+            }
+        };
+        eprintln!(
+            "atelier: not every label of thread {thread} could be set in Paseo: {reason}{advice}"
+        );
+    }
+}
+
+pub(crate) fn naming_reminder() {
+    eprintln!(
+        "atelier: this is the first lease of this thread, so name it after its work with `atelier thread name \"<name>\"`, in at most {} characters; if the user already chose a name, leave it alone",
+        agent::Name::LONGEST
+    );
+}
+
 pub(crate) fn skipped(unreadable: &[Unreadable]) {
     for unreadable in unreadable {
         eprintln!("atelier: skipped {unreadable}");
@@ -283,6 +317,13 @@ pub(crate) fn instructions_text(text: &instructions::Text) -> io::Result<()> {
     let mut out = io::stdout().lock();
     out.write_all(text.content.as_bytes())?;
     out.flush()
+}
+
+pub(crate) fn named_thread_json(thread: &agent::Id, name: &agent::Name) -> io::Result<()> {
+    json(&NamedThreadJson {
+        thread,
+        name: name.as_ref(),
+    })
 }
 
 pub(crate) fn line(text: &str) -> io::Result<()> {

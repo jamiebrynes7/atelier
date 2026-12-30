@@ -3,7 +3,7 @@ cd "$(dirname "$0")/.." || exit 70
 state=$PWD
 echo "$1 $2 $3" >> calls
 command="$1"
-case $1 in workspace | provider | plugin) command="$1-$2" ;; esac
+case $1 in workspace | provider | plugin | agent) command="$1-$2" ;; esac
 refuse() {
     echo "{\"error\":{\"code\":\"$1\",\"message\":\"$2\"}}" >&2
     exit 1
@@ -19,6 +19,10 @@ change_agent() {
 }
 archive_agent() {
     change_agent "$1" 's/"Archived":false/"Archived":true/; s/"archivedAt":null/"archivedAt":"2040-01-01T11:00:00Z"/'
+}
+label_agent() {
+    mkdir -p "labels/$1"
+    printf '%s' "${2#*=}" > "labels/$1/${2%%=*}"
 }
 got() {
     echo "\"Provider\":\"$provider\",\"Model\":\"${model:-large}\",\"Mode\":\"${mode:-auto}\",\"AvailableModes\":[{\"id\":\"auto\"},{\"id\":\"plan\"}]"
@@ -116,21 +120,46 @@ workspace-archive)
     done
     answer "{\"status\":\"archived\"$kept}"
     ;;
+agent-update)
+    agent=$3
+    [ -f "agents/$agent" ] || refuse AGENT_NOT_FOUND "Agent not found: $agent"
+    shift 3
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --name) printf '%s' "$2" > "names/$agent" && shift ;;
+        --label)
+            rest="$2,"
+            while [ -n "$rest" ]; do
+                label=$(printf '%s' "${rest%%,*}" | sed 's/^ *//; s/ *$//')
+                case $label in *=*) ;; *) refuse INVALID_LABEL "Invalid label format: $label" ;; esac
+                label_agent "$agent" "$label"
+                rest=${rest#*,}
+            done
+            shift
+            ;;
+        esac
+        shift
+    done
+    answer "{\"agentId\":\"$agent\"}"
+    ;;
 run)
+    agent="$id-0000-4000-8000-000000000000"
     while [ $# -gt 0 ]; do
         case $1 in
         --workspace) workspace=$2 ;;
         --provider) provider=$2 ;;
         --model) model=$2 ;;
         --mode) mode=$2 ;;
-        --label) label=$2 ;;
+        --label)
+            label_agent "$agent" "$2"
+            names="$names,\"${2%%=*}\":\"\""
+            ;;
         --) break ;;
         esac
         shift
     done
     [ -f "workspaces/$workspace" ] || refuse WORKSPACE_NOT_FOUND "Workspace not found: $workspace"
-    agent="$id-0000-4000-8000-000000000000"
-    listed="\"id\":\"$agent\",\"status\":\"running\",\"updatedAt\":\"2040-01-01T09:00:00Z\",\"lastUserMessageAt\":\"2040-01-01T09:00:00Z\",\"archivedAt\":null,\"workspaceId\":\"$workspace\",\"labels\":{\"${label%%=*}\":\"\"}"
+    listed="\"id\":\"$agent\",\"status\":\"running\",\"updatedAt\":\"2040-01-01T09:00:00Z\",\"lastUserMessageAt\":\"2040-01-01T09:00:00Z\",\"archivedAt\":null,\"workspaceId\":\"$workspace\",\"labels\":{${names#,}}"
     echo "{$listed,\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" > "agents/$agent"
     printf '%s' "$PASEO_AGENT_ID" > "parents/$agent"
     echo "Using workspace $workspace" >&2

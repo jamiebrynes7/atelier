@@ -7,12 +7,21 @@ use crate::domain::{agent, criteria, workstream};
 use crate::studio::Studio;
 use crate::studio::cleanup::Cleaning;
 use crate::studio::error::StudioError;
+use crate::studio::leases::Objection;
+use crate::studio::threads::{Caveats, Past};
 use crate::studio::tickets::{Edited, StoredTicket, now};
 
 #[derive(Debug)]
 pub struct Scrapped {
     pub stored: StoredTicket,
     pub cleaning: Cleaning,
+}
+
+#[derive(Debug)]
+pub struct Moved {
+    pub stored: StoredTicket,
+    pub edited: Edited,
+    pub caveats: Caveats,
 }
 
 impl Studio {
@@ -133,22 +142,38 @@ impl Studio {
         })
     }
 
-    pub fn move_ticket(
-        &self,
-        id: &ticket::Id,
-        to: &workstream::Id,
-    ) -> Result<(StoredTicket, Edited), StudioError> {
-        self.change_ticket(id, &format!("ticket: move {id} to {to}"), |ticket| {
+    pub fn move_ticket(&self, id: &ticket::Id, to: &workstream::Id) -> Result<Moved, StudioError> {
+        let target = Home::Workstream(to.clone());
+        let (change, before, membership) = self.begin_unless_objected(id, |change, ticket| {
             refuse_closed(ticket)?;
-            let status = self.storage.workstream(to)?.workstream.fields.status;
+            let status = change.workstream(to)?.workstream.fields.status;
             if status.is_closed() {
                 return Err(StudioError::WorkstreamClosed {
                     id: to.clone(),
                     status,
                 });
             }
-            ticket.home = Home::Workstream(to.clone());
-            Ok(())
+            let holder = match &ticket.fields.lease {
+                Some(holder) if ticket.home != target => holder,
+                Some(_) | None => return Ok((None, None)),
+            };
+            Ok(match Past::of(holder, change)?.joining(&target, change) {
+                Ok(membership) => (Some(membership), None),
+                Err(conflict) => (None, Some(Objection::for_serving_another(holder, conflict))),
+            })
+        })?;
+        let mut ticket = before.clone();
+        ticket.home = target;
+        let message = format!("ticket: move {id} to {to}");
+        let (stored, edited) = self.save_if_changed(change, &before, ticket, &message)?;
+        let caveats = match (&before.fields.lease, membership) {
+            (Some(holder), Some(membership)) => self.label_member(holder, membership),
+            _ => Caveats::default(),
+        };
+        Ok(Moved {
+            stored,
+            edited,
+            caveats,
         })
     }
 
@@ -158,11 +183,11 @@ impl Studio {
         thread: Option<&agent::Id>,
     ) -> Result<Scrapped, StudioError> {
         let message = format!("ticket: scrap {id}");
-        let (stored, _) = self.change_unless_held(id, thread, &message, |ticket| {
-            refuse_closed(ticket)?;
-            ticket.fields.status = ticket::Status::Scrapped;
-            Ok(())
-        })?;
+        let (change, before) = self.begin_unless_held(id, thread)?;
+        refuse_closed(&before)?;
+        let mut ticket = before.clone();
+        ticket.fields.status = ticket::Status::Scrapped;
+        let (stored, _) = self.save_if_changed(change, &before, ticket, &message)?;
         Ok(Scrapped {
             cleaning: self.clean_if_closed(&stored),
             stored,

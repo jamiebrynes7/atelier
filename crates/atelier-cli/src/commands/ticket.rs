@@ -54,7 +54,10 @@ enum TicketCommand {
         #[arg(long = "on", value_name = "ID", required = true)]
         blockers: Vec<ticket::Id>,
     },
-    #[command(about = "Move a ticket into a workstream")]
+    #[command(
+        about = "Move a ticket into a workstream",
+        long_about = "Move a ticket into a workstream. A thread serves one workstream, so this is refused if the thread that holds the ticket serves another one, unless that thread is archived or deleted. If the thread has no workstream yet, it serves this one from then on."
+    )]
     Move {
         id: ticket::Id,
         workstream: workstream::Id,
@@ -73,7 +76,7 @@ enum TicketCommand {
     },
     #[command(
         about = "Lease a ticket to the calling thread, before working on it",
-        long_about = "Lease a ticket to the calling thread, the Paseo agent that runs this command. Refused while another thread holds the ticket; the lease of an archived or deleted thread is taken over."
+        long_about = "Lease a ticket to the calling thread, the Paseo agent that runs this command. Refused while another thread holds the ticket; the lease of an archived or deleted thread is taken over. A thread serves one workstream, that of the first ticket it leases outside the inbox, for as long as it lives: tickets of other workstreams are refused, and need a new thread. Tickets in the inbox can always be claimed. The thread is labelled in Paseo with its studio and its workstream. If that fails, the lease counts anyway, and claiming the ticket again sets the labels."
     )]
     Claim { id: ticket::Id },
     #[command(about = "End the calling thread's lease on a ticket")]
@@ -279,12 +282,13 @@ impl TicketArgs {
                 studio.remove_blockers(&id, &BTreeSet::from_iter(blockers))?,
             ),
             TicketCommand::Move { id, workstream } => {
-                let (stored, edited) = studio.move_ticket(&id, &workstream)?;
-                let text = match edited {
+                let moved = studio.move_ticket(&id, &workstream)?;
+                output::caveats(&moved.caveats);
+                let text = match moved.edited {
                     Edited::Changed => format!("moved {id} to {workstream}"),
                     Edited::Unchanged => format!("{id} is already in {workstream}"),
                 };
-                report(json, &stored, &text)
+                report(json, &moved.stored, &text)
             }
             TicketCommand::Ready { id, review } => {
                 let (stored, edited) = studio.mark_ready(&id, review)?;
@@ -299,14 +303,18 @@ impl TicketArgs {
             }
             TicketCommand::Claim { id } => {
                 let thread = calling_thread()?.ok_or(Failure::OutsidePaseo)?;
-                let (stored, edited) = studio.claim_ticket(&id, &thread)?;
-                let text = match edited {
+                let claimed = studio.claim_ticket(&id, &thread)?;
+                output::caveats(&claimed.caveats);
+                let text = match claimed.edited {
                     Edited::Changed => format!("leased {id} to thread {thread}"),
                     Edited::Unchanged => format!("{id} is already leased to thread {thread}"),
                 };
                 match json {
-                    true => output::ticket_json(&stored, &Leases::held_by(thread))?,
+                    true => output::ticket_json(&claimed.stored, &Leases::held_by(thread))?,
                     false => output::line(&text)?,
+                }
+                if claimed.is_first_lease {
+                    output::naming_reminder();
                 }
                 Ok(())
             }

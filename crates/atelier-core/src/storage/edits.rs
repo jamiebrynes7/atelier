@@ -64,7 +64,7 @@ impl Text {
 impl Storage {
     pub fn commit_edits(&self, files: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
         let _change = self.begin()?;
-        let root = self.root.canonicalize().at_path(&self.root)?;
+        let root = self.resolved_root()?;
         let mut edited = BTreeSet::new();
         for file in files {
             let absolute = file.canonicalize().at_path(file)?;
