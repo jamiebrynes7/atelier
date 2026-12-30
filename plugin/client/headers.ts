@@ -10,6 +10,7 @@ export interface StudioHeader {
   heading: string | null;
   error: string | null;
   overview: Overview | null;
+  isPending: boolean;
 }
 
 export interface Shown {
@@ -28,6 +29,7 @@ export function studiosToShow(asked: readonly Asked[], unreachable: string | nul
       heading: asked.length > 1 ? studio.name : null,
       error: shared === null ? errors[index]! : null,
       overview: unreachable === null && answer?.status === "read" ? answer.overview : null,
+      isPending: unreachable === null && answer === undefined,
     })),
   };
 }

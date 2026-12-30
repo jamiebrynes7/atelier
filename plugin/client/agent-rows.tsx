@@ -2,14 +2,43 @@ import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { View } from "react-native";
 import { OTHER_AGENTS } from "../shared/sections.ts";
 import type { ListedAgent } from "./agents.ts";
-import { failedIn, type Run, type Section, type Thread } from "./grouping.ts";
+import { type Run, runsThat, type Section, type Thread } from "./grouping.ts";
 import type { useSections } from "./hooks.ts";
-import { Chevron, Count, CountButton, Dot, Place, PressableRow, Title, TwoLines } from "./rows.tsx";
+import type { NeedRow } from "./needs.ts";
+import { Chevron, Count, CountButton, Dot, Heading, Place, PressableRow, Subtitle, Title, TwoLines } from "./rows.tsx";
 import { stateOf } from "./state.ts";
 
 interface Props {
   view: PluginSidebarViewProps;
   sections: ReturnType<typeof useSections>;
+}
+
+export function NeedsYou({ view, rows }: { view: PluginSidebarViewProps; rows: readonly NeedRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <View>
+      <Heading view={view} text="Needs you" />
+      {rows.map(({ agent, state, text, place }) => (
+        <PressableRow
+          key={agent.ref.key}
+          view={view}
+          label={`${text}, ${place}, ${state}`}
+          selected={isActive(view, agent)}
+          onPress={() => view.navigation.openAgent(agent.ref)}
+        >
+          <TwoLines
+            first={
+              <>
+                <Dot view={view} state={state} />
+                <Title view={view} text={text} lines={2} />
+              </>
+            }
+            second={<Subtitle view={view} text={place} />}
+          />
+        </PressableRow>
+      ))}
+    </View>
+  );
 }
 
 export function SectionRows({ view, sections, section, depth }: Props & { section: Section; depth: number }) {
@@ -28,8 +57,9 @@ export function SectionRows({ view, sections, section, depth }: Props & { sectio
 function ThreadRow({ view, sections, thread, depth }: Props & { thread: Thread; depth: number }) {
   const { agent, title, state, runs } = thread;
   const isExpanded = sections.isExpanded(agent.ref.id);
-  const failed = failedIn(runs);
-  const count = `Runs of ${title}, ${runs.length}${failed > 0 ? `, ${failed} failed` : ""}`;
+  const failed = runsThat("failed", runs);
+  const needing = runsThat("needs you", runs);
+  const notable = [failed > 0 && `${failed} failed`, needing > 0 && `${needing} needs you`].filter(Boolean);
   return (
     <View>
       <PressableRow
@@ -42,9 +72,9 @@ function ThreadRow({ view, sections, thread, depth }: Props & { thread: Thread; 
           runs.length > 0 && (
             <CountButton
               view={view}
-              label={count}
+              label={[`Runs of ${title}`, runs.length, ...notable].join(", ")}
               value={runs.length}
-              hasFailure={failed > 0}
+              tone={failed > 0 ? "danger" : needing > 0 ? "warning" : "muted"}
               expanded={isExpanded}
               onPress={() => sections.toggle(agent.ref.id)}
             />
@@ -60,23 +90,23 @@ function ThreadRow({ view, sections, thread, depth }: Props & { thread: Thread; 
 }
 
 function RunRow({ view, run, depth }: { view: PluginSidebarViewProps; run: Run; depth: number }) {
-  const { ticket, title, repository, host, worker, state } = run;
+  const { ticket, title, repository, host, agent, state } = run;
   return (
     <PressableRow
       view={view}
       label={[title, ticket, repository, host, state].filter(Boolean).join(", ")}
       depth={depth}
-      selected={worker !== null && isActive(view, worker)}
-      onPress={worker ? () => view.navigation.openAgent(worker.ref) : undefined}
+      selected={agent !== null && isActive(view, agent)}
+      onPress={agent ? () => view.navigation.openAgent(agent.ref) : undefined}
     >
       <TwoLines
         first={
           <>
-            <Dot view={view} state={worker ? state : "idle"} marksIdle />
+            <Dot view={view} state={agent ? state : "idle"} marksIdle />
             <Title view={view} text={title} />
           </>
         }
-        second={<Place view={view} ticket={ticket} repository={repository} host={host} note={worker ? null : state} />}
+        second={<Place view={view} ticket={ticket} repository={repository} host={host} note={agent ? null : state} />}
       />
     </PressableRow>
   );

@@ -1,13 +1,25 @@
 import { useAgents, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sections, toggled } from "../shared/sections.ts";
 import { listStudios, readOverview } from "../shared/studios.ts";
 import { lastTitles, NO_TITLES, remembering } from "../shared/titles.ts";
-import { agentsIn, groupKeyOf, type ListedAgent } from "./agents.ts";
+import { agentKeys, agentsIn, type ListedAgent } from "./agents.ts";
 import type { KnownStudio } from "./grouping.ts";
 import { studiosToShow, type StudioHeader } from "./headers.ts";
 import { overviewQuery, studiosQuery } from "./queries.ts";
+
+const groupKeyOf = agentKeys();
+const CLOCK_MS = 5_000;
+
+export function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const clock = setInterval(() => setNow(Date.now()), CLOCK_MS);
+    return () => clearInterval(clock);
+  }, []);
+  return now;
+}
 
 export function useListedAgents(): ListedAgent[] {
   return agentsIn(useAgents({ where: ({ background }) => !background, groupBy: groupKeyOf }));

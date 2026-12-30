@@ -61,6 +61,13 @@ test("a studio that is still being counted is shown without a number", () => {
   assert.deepEqual(studios.map(({ heading, drafts }) => [heading, drafts]), [["a", 4], ["b", null]]);
 });
 
+test("a studio is pending until it has answered or the host can't be reached", () => {
+  const asked = [counted("a", 4), failed("b", "broken"), { studio: { directory: "/c", name: "c" }, answer: undefined }];
+  const pending = (unreachable: string | null) => studiosToShow(asked, unreachable).studios.map(({ isPending }) => isPending);
+  assert.deepEqual(pending(null), [false, false, true]);
+  assert.deepEqual(pending("offline"), [false, false, false]);
+});
+
 test("a host without studios shows neither an inbox nor an error", () => {
   assert.deepEqual(shown([], null), { error: null, studios: [] });
 });

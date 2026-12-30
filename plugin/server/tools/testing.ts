@@ -1,10 +1,11 @@
 import type { AgentToolContext, AgentToolDefinition } from "@getpaseo/plugin/server";
 import { z } from "zod";
+import { FakePaseo } from "../notes/testing.ts";
 
-export async function call(tool: AgentToolDefinition, input: unknown) {
+export async function call(tool: AgentToolDefinition, input: unknown, paseo = new FakePaseo()) {
   const servedByPaseo = z.fromJSONSchema(z.toJSONSchema(tool.input, { io: "input" }) as Parameters<typeof z.fromJSONSchema>[0]);
   const received = tool.input.parse(servedByPaseo.parse(input));
-  const { isError = false, text = "" } = await tool.execute(received, {} as AgentToolContext);
+  const { isError = false, text = "" } = await tool.execute(received, { agent: { id: "a" }, paseo: paseo.api } as AgentToolContext);
   return { isError, text };
 }
 

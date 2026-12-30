@@ -46,7 +46,9 @@ Importer
   * Priorities                 1 >
 
 Billing export
-  o CSV export                 1 >
+  o CSV export                 1 v
+      * Page breaks
+        t-4p6r {} site [] mini
 -----------------------------------
 Inbox                            4
 Other agents                   2 >
@@ -54,7 +56,7 @@ Other agents                   2 >
 
 | Part | Shows | Click |
 |---|---|---|
-| Needs you | One row per request: what is asked, with the workstream as a subtle subtitle. Errors first, then the longest waiting. Hidden when empty. | Opens the agent's chat |
+| Needs you | One row per agent that needs the user: what is asked, with the workstream, or "Inbox", as a subtle subtitle. Errors first, then the longest waiting. Hidden when empty. | Opens the agent's chat |
 | Workstream | A heading, for each workstream with a live thread or an active run | Nothing |
 | Thread | Its Paseo title, and its number of active runs if it has any | Name: opens its chat. Count: expands its runs. |
 | Run | The ticket's title, with the ticket's id, the repository and the host as a subtitle | Opens the worker's chat |
@@ -75,9 +77,9 @@ Other agents                   2 >
 - A run's subtitle looks like the second line of a workspace in Paseo's sidebar: the ticket's id, a small
   folder icon (`{}` above) with the repository, and a small laptop icon (`[]`) with the host's name. Its
   dot is level with the title.
-- Finished threads are hidden. The menu can show them.
+- Finished threads are never hidden. They stay where they are until the user archives them.
 - Actions are in a menu, opened by right-click or long press. On a thread: archive. On a workstream:
-  show finished threads, and archive them all.
+  archive all finished threads.
 - With more than one studio, each gets a heading above its workstreams. With one, there is none.
 - A sidebar row opens the board, which is a full-page screen instead of a workspace tab.
 - "Needs you" lists only what an agent is blocked on, or work that has stopped. Drafts to triage and
@@ -115,39 +117,80 @@ A thread is placed by the first of these that applies:
 | Yellow | It needs the user | Its worker needs the user |
 | Blue | Running | Running |
 | Green | | Its ticket is accepted and waiting to merge |
-| Hollow | Waiting for something in flight | Handed over, and waiting for the thread, CI or a merge |
+| Hollow | Idle, with something in flight | Idle, and handed over or with something in flight |
+| Grey | Finished, or none of the above | None of the above |
 
-So far there are red, blue, and yellow for a pending permission. A thread or run with none of these has a
-grey dot, also when its turn has finished. The agents under "Other agents" have the dots of Paseo's own
-sidebar instead: green for a finished turn, and none when idle. An agent has failed until it runs again,
-also after the user has opened its chat.
+The first match in this order counts, apart from a finished thread: that is grey also with background work.
+So once a studio has answered, red and yellow are exactly its agents with a row in "Needs you". An open
+request makes a dot yellow also while its worker runs. "Who needs the user" says what failed, in flight and
+finished mean.
+
+The agents under "Other agents" have the dots of Paseo's own sidebar instead: yellow for an open question or
+permission, green for a finished turn, blue also for background work, and none when idle.
 
 A thread's dot is about the thread alone. Its count turns yellow when one of its runs needs the
-user, and red when one failed, so a collapsed thread still shows it. So far it only turns red.
+user, and red when one failed, so a collapsed thread still shows it.
 
 ## Who needs the user
 
-An agent needs the user when one of these holds. The first match gives the row its text.
+A thread, or the worker of an active run, needs the user when one of these holds. The first match gives the
+row its text, apart from a failure:
 
 | Signal | Applies to | Text | Clears when |
 |---|---|---|---|
-| The agent failed | Both | "<name> failed" | It runs again |
-| A pending permission or question in Paseo, which should include `AskUserQuestion` | Both | The question, or what is to be allowed | It is answered |
-| An open request block in the worker's chat, as listed by the CLI | Workers | What the request asks | As `atelier-1r9z` defines: closed, replaced or reported |
+| Paseo calls the agent failed | Both | The open question or request, if there is one, else "<name> failed" | It runs again |
+| A pending permission or question in Paseo | Both | The question, or what is to be allowed | It is answered |
+| An open request, as the plugin noted it | Workers | What the request asks | Closed, replaced or reported |
 | The last turn's final `set_status` call has `needs_user` | Threads | The value of `needs_user` | The thread's next turn starts |
-| It is idle, with none of the above, nothing in flight, and not finished | Both | "Stopped without a request" | It runs again |
+| It is idle for 30 seconds, with none of the above, nothing in flight, and not finished | Both | "Stopped without a request" | It runs again |
 
-- **`needs_user` is a new optional field of `set_status`**, saying what the user has to do or decide,
+- **Failures are never hidden.** An agent that Paseo calls failed always has a red dot, and a row once its
+  studio has answered, also when the row shows its question, and also after the user has opened its chat.
+- **A permission** says what is to be allowed, such as "Allow: touch made.txt". With several open questions,
+  the row shows the first.
+- **`needs_user` is an optional field of `set_status`**, saying what the user has to do or decide,
   in at most 60 characters. `waiting_on` is then only for other things, such as CI. A call can set
   one of `needs_user`, `waiting_on` and `archivable`. Atelier reads fields only and never interprets
   their text, so a `waiting_on` that mentions the user doesn't count.
-- **In flight** means, for a thread: an active run it holds, or background work such as
-  `atelier wait`. For a worker: it has handed over its PR or report.
-- **Finished** means that a thread's last `set_status` call said `archivable` and it holds no lease.
-  A thread that says so while holding a ticket has stopped without a request.
+- **In flight** means an active run that the thread holds, background work, a running subagent of the
+  agent's own, or a last status with `waiting_on`. For a worker, it also means that it has handed over: the
+  plugin has accepted its `atelier_report`, or the CLI has saved one. An agent that waits for something that
+  never comes gets no row.
+- **Finished** means that a thread's last status has `archivable` and it holds no lease. It has a grey dot
+  and no row. A thread that says so while holding a ticket has stopped without a request.
+- **Idle** includes an agent that is `closed`, as all are after a restart of Paseo's daemon. A turn that the
+  restart cut off counts as ended, and the subagents of a closed agent as gone.
+- **An agent without a noted turn**, such as any from before the plugin was updated, gets no "Stopped" row
+  until it has ended one. A noted status that the app can't read, because a newer plugin stored it, counts as
+  none.
+- Agents under "Other agents" get no row, nor does a run that is starting or unreachable. A row goes away
+  when Paseo no longer lists its agent.
+- A request waits since it was made, and a question or permission since the app first saw it, which after a
+  reload is its agent's last activity, because Paseo gives no time for it. Everything else waits since the
+  agent's last turn ended.
+- A studio has no rows until its query has answered once, because only that says which runs are active. Until
+  then its dots, also red and yellow ones, do without its leases and stages. If the query fails, the rows do
+  too, so a failure still shows.
 - The tools recognised in a thread's chat are a list in the plugin, so another one can be added
   without changing the rest. Nothing requires `set_status`: without it, an idle thread shows as
   stopped, and the user archives it by hand.
+
+### What the plugin notes
+
+The plugin of each host notes these in the Paseo metadata of its own agents, and the sidebar reads them from
+all hosts that the app is connected to:
+
+| Key | Holds | Written |
+|---|---|---|
+| `atelier.request` | What the worker's open request asks, and since when | When `atelier_request` is accepted. Removed by `atelier_request_done` and `atelier_report`. |
+| `atelier.report` | When the worker handed over | When `atelier_report` is accepted |
+| `atelier.turn` | That a turn has started. Once it has ended: when, whether a subagent still ran, and which of `needs_user`, `waiting_on` and `archivable` its last valid `set_status` call had | At the start and the end of each turn |
+
+- A refused call changes nothing. If a note can't be stored, the call is accepted all the same, because the
+  CLI reads requests and reports from the chat, and the plugin's log says why.
+- The end of a turn isn't noted once a newer one has started.
+- Every agent's turns are noted, apart from Paseo's hidden helpers, because an agent can become a thread at
+  any time and a label can be missing.
 
 ## Unread agents
 
@@ -195,23 +238,24 @@ sidebar view (client) --- agents, status, questions, labels ------ Paseo
         |
         +--- plugin server half --- atelier CLI --- studio files
                   |
-                  +--- on turn end: read the thread's request, clear unread
+                  +--- on turns, requests and reports: note them on the agent
+                  +--- on turn end: clear unread
                   +--- on archive: atelier reconcile
 ```
 
 - **The CLI** owns all studio data and rules. Archiving, handing over and stopping runs are CLI commands.
 - **One query**, `atelier overview --json`, returns what the sidebar and the board need from one studio:
   all workstreams, closed ones included; the current leases; the active runs with their ticket, thread,
-  worker, repository and host; the number of inbox drafts; and the files that couldn't be read. A run is
+  worker, repository, host and stage; the number of inbox drafts; and the files that couldn't be read. A run is
   active until it has ended or another one continues it. `null` says that a ticket is in the inbox, that
-  nobody holds it, or that a run has no worker yet. Other fields are added when something needs them.
+  nobody holds it, or that a run has no worker yet. A run's `stage` is `accepted` once its ticket is, else
+  `reported` once its report is saved, else `working`. Other fields are added when something needs them.
 - **The query reads the studio's files only.** It asks neither Paseo nor GitHub, so neither can slow it
-  down or break it. Whether an agent is alive, running or failed comes from Paseo's live data. Workers'
-  open requests stay in `atelier run requests`. The plugin asks each studio every 3 seconds, and there is no
-  daemon or cache.
-- **The plugin's server half** runs the CLI, reads the last turn of a thread when it ends, and
-  stores the request it found in the agent's Paseo metadata. It clears unread state. It holds no
-  other state.
+  down or break it. Whether an agent is alive, running or failed comes from Paseo's live data, and what it
+  asks from there and from the plugin's notes. `atelier run requests` is for threads. The plugin asks
+  each studio every 3 seconds, and there is no daemon or cache.
+- **The plugin's server half** runs the CLI, and notes turns, requests and reports in the agents' Paseo
+  metadata. It clears unread state. It holds no other state.
 - **The client half** draws the sidebar from Paseo's live agent data, the metadata, and the query. On each
   device it remembers which rows are expanded, and the last titles of workstreams and of the 500 newest
   tickets. It writes titles only when one is new or has changed.
@@ -251,7 +295,8 @@ not converted.
   labels, using the last known titles, or ids if there are none. A worker is under the thread that its
   label names, or under its workstream if that thread is gone. Labels don't say that a run has ended, so
   a worker whose run ended or was replaced still counts as one. The inbox count, the hosts of runs, runs
-  without a listed worker, accepted state and workers' requests are missing until it works again.
+  without a listed worker, and accepted state are missing until it works again. Leases are unknown, so a
+  thread that said it is finished counts as finished.
 - **One studio fails or hangs.** Only that studio is affected: each is asked in its own call.
 - **A file or folder can't be read.** The query names it and returns the rest. The sidebar doesn't say
   so. The lease and the runs of such a ticket are missing, so its worker is under "Other agents". A
@@ -262,7 +307,8 @@ not converted.
   lease sets the labels again, and so does claiming the same ticket again. Paseo can't put a value with
   a comma, or with spaces around it, on a running agent. A studio in such a directory is never set as a
   thread's label, and its other labels are.
-- **`set_status` input can't be read.** It is treated as if the call wasn't made.
+- **`set_status` input can't be read, or the call was refused.** It is treated as if the call wasn't made.
+- **A turn can't be read when it ends.** It counts as one without a status, and the plugin's log says why.
 - **The view throws.** Paseo offers to switch back to its default view.
 
 ## Testing seams
@@ -271,10 +317,10 @@ not converted.
   the query, labels at lease and dispatch, and the replacement: name, leases, handover, two
   reconciles at once, and a failed start.
 - **Plugin, pure functions:** from agents, metadata and the query to the rows of the sidebar, and
-  from a turn's tool calls to a request. Every table in this spec is a set of cases here.
+  from a turn's tool calls to a status. Every table in this spec is a set of cases here.
 - **By hand, once:** the plugin in Paseo on desktop and on a phone, in a dark and a light theme.
 
-## Verified facts (Paseo 0.22.4)
+## Verified facts (Paseo 0.23.0)
 
 - `paseo logs --filter tools --json` shows `set_status` calls with their full input, and
   `AskUserQuestion` calls with their text, in a Claude agent's chat.
@@ -282,28 +328,30 @@ not converted.
   and trims it (0.23.0), and no command removes a label.
 - A sidebar view, which is drawn once for all hosts, can call the server half of the plugin that
   registered it, and a view that is registered late is still drawn.
-- The agents that `useAgents` and `useAgent` return don't have their pending permissions, and an agent
-  with an open question looks like a running one. "Needs you" has to read them from the SDK's agent
-  list, for each host.
+- The agents that `useAgents` and `useAgent` return have their metadata, background work and pending
+  permissions, on every host that the app is connected to. While a question or permission is open, the agent's
+  `status` is `running` and its `attentionReason` is `null`. `AskUserQuestion` is one of kind `question`, with
+  its text as the title, and a permission has the tool's name and a `detail`, such as the command.
+- Background work doesn't include an agent's own subagents. `providerSubagents.list()` does, with a status,
+  and Paseo starts a new turn of the agent when a subagent ends.
+- `agent.turn.before` and `agent.turn.after` also run for the turns that background work or a subagent
+  starts. A restart of the daemon in the middle of a turn runs no `agent.turn.after`.
+- A refused tool call has the status `failed` in the timeline.
 
 From Paseo's documentation, not tested:
 
 - `addSidebarView` replaces the sidebar list. The user selects it once in Settings.
-- A plugin can read agent labels, metadata, pending permissions and background work, and can clear
-  an agent's unread state.
+- A plugin can clear an agent's unread state.
 - `workspace.archive.before` can warn and block. For agents there is only `agent.archive.after`.
 - Child agents raise no attention. Detached ones do.
 
 ## To verify before relying on them
 
-- That `AskUserQuestion` arrives as a pending question with its text.
 - That clearing unread state right after a turn ends isn't overwritten by Paseo setting it.
 - That a long press or right-click menu can be built with what plugins may import.
 
 ## Delivery
 
 Part of the first version, with the board. It depends on leases, dispatch, reports and reconcile, and
-on `needs_user` in the `agent-status` plugin in the user's dotfiles. That change comes first and covers
-the tool's schema and description, the status card, and the Stop hook's reminder. Statuses saved
-before it stay valid. On
+on `needs_user` in the `agent-status` plugin in the user's dotfiles. On
 one host, the host in a run's subtitle is always the same; it is shown from the start.

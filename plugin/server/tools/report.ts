@@ -4,7 +4,11 @@ import type { Worker } from "./worker.ts";
 
 const COMPLETED = "completed";
 
-const IDENTITY = { name: "atelier_report", title: "Report" };
+const COMMON = {
+  name: "atelier_report",
+  title: "Report",
+  notesWhenAccepted: (_input, reported_at) => ({ request: null, report: { reported_at } }),
+} satisfies Partial<CheckedTool>;
 
 const HOW_TO_REPORT =
   "Report the result of your run to Atelier. Call it when you are done, and again if your work changes after that: the latest report counts, and each one is complete by itself. No text may be blank.";
@@ -15,7 +19,7 @@ export function report(worker: Worker) {
 
 function changeReport(criteria: string[]): CheckedTool {
   return {
-    ...IDENTITY,
+    ...COMMON,
     description: `${HOW_TO_REPORT} Every field is required.
 
 - outcome: "completed", "rejected" if the user turned the design down, or "failed" if you could not deliver.
@@ -40,7 +44,7 @@ function changeReport(criteria: string[]): CheckedTool {
 }
 
 const probeReport: CheckedTool = {
-  ...IDENTITY,
+  ...COMMON,
   description: `${HOW_TO_REPORT} Every field is required.
 
 - outcome: "answered", or "failed" if you could not find out.

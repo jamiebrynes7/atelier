@@ -56,7 +56,8 @@ Paseo uses. A `[worker]` table in a repository's `config.toml` overrides them th
 ## Use the sidebar
 
 The plugin has a sidebar that lists your threads by workstream, each with its active runs, and counts the
-drafts in the inbox. A thread from before Atelier labelled threads is under "Other agents" until it holds a
+drafts in the inbox. "Needs you" at its top lists what your agents are blocked on: click a row to open the
+chat. A thread from before Atelier labelled threads is under "Other agents" until it holds a
 ticket. Select it in Paseo
 under Settings → Sidebar → Sidebar view. It is offered once a studio's folder is a project in Paseo.
 Paseo's daemon needs `atelier` on its `PATH`, in the version that the plugin comes from.

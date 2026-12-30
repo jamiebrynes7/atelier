@@ -16,8 +16,8 @@ async function toolsGivenTo(request: Partial<Open>): Promise<string[]> {
   let handler: Handler | undefined;
   contribute({
     handle: () => {},
-    addHook: (_name: string, added: Handler) => {
-      handler = added;
+    addHook: (name: string, added: Handler) => {
+      if (name === "agent.open.before") handler = added;
       return () => {};
     },
   } as unknown as PluginServerContext);
