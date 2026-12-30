@@ -116,3 +116,37 @@ impl Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde::Deserialize;
+
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Contract {
+        labels: BTreeMap<String, String>,
+    }
+
+    #[test]
+    fn the_plugin_reads_the_labels_of_a_worker() {
+        let contract = include_str!("../../../../plugin/contract.json");
+        let Contract { labels } = serde_json::from_str(contract).unwrap();
+        let tools = Label::new("tools", String::new());
+        let set = Labels::of_worker(
+            tools,
+            &StudioDirectory(labels[STUDIO].clone()),
+            Some(&labels[WORKSTREAM].parse().unwrap()),
+            &labels[THREAD].parse().unwrap(),
+            &labels[RUN].parse().unwrap(),
+            &labels[REPOSITORY].parse().unwrap(),
+        );
+        let set = set.0.into_iter().skip(1);
+        let set: BTreeMap<_, _> = set
+            .map(|label| (label.name.to_owned(), label.value))
+            .collect();
+        assert_eq!(set, labels);
+    }
+}

@@ -7,7 +7,7 @@ use crate::domain::id;
 use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::workstream;
 use crate::storage::Storage;
-use crate::storage::error::{AtPath, Error};
+use crate::storage::error::{AtPath, Error, Unreadable};
 
 pub(crate) const INBOX: &str = "inbox";
 pub(crate) const WORKSTREAMS: &str = "workstreams";
@@ -116,6 +116,17 @@ impl Storage {
         }
         folders.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(folders)
+    }
+
+    pub(crate) fn readable_folders_in<I: FromStr<Err = E>, E>(
+        &self,
+        parent: &Path,
+        hidden: &mut Vec<Unreadable>,
+    ) -> Result<Vec<Folder<I, E>>, Error> {
+        self.folders_in(parent).or_else(|error| {
+            hidden.push(error.into_unreadable()?);
+            Ok(Vec::new())
+        })
     }
 
     pub(crate) fn ticket_folders(&self) -> Result<Vec<TicketFolder>, Error> {

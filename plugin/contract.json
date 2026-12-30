@@ -75,5 +75,61 @@
     { "kind": "question", "ask": "Which one?" }
   ],
   "studio": "atelier.toml",
+  "studio_label": { "link": "link", "to": "real", "given": "link", "label": "real" },
+  "labels": {
+    "atelier.studio": "/work/studio",
+    "atelier.workstream": "w-3hq8",
+    "atelier.thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+    "atelier.ticket": "t-7k2m",
+    "atelier.run": "t-7k2m-01",
+    "atelier.repository": "site"
+  },
+  "overview": {
+    "workstreams": [
+      { "id": "w-9d4k", "title": "Old reports", "status": "done", "created_at": "2026-12-28T10:00:00Z" },
+      { "id": "w-3hq8", "title": "Importer", "status": "open", "created_at": "2026-12-29T10:00:00Z" }
+    ],
+    "leases": [
+      {
+        "thread": "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa",
+        "ticket": { "id": "t-4p6r", "title": "Fix the login page" },
+        "workstream": null
+      },
+      {
+        "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+        "ticket": { "id": "t-7k2m", "title": "Parse epics" },
+        "workstream": "w-3hq8"
+      }
+    ],
+    "runs": [
+      {
+        "id": "t-7k2m-01",
+        "ticket": { "id": "t-7k2m", "title": "Parse epics" },
+        "workstream": "w-3hq8",
+        "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+        "worker": "5d1c6c2e-8f0b-4a53-9a70-0f6f5e4b7c11",
+        "repository": "site",
+        "host": "local",
+        "dispatched_at": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "t-2m8x-01",
+        "ticket": { "id": "t-2m8x", "title": "Keep blockers" },
+        "workstream": "w-3hq8",
+        "thread": null,
+        "worker": null,
+        "repository": "site",
+        "host": "local",
+        "dispatched_at": "2026-12-30T11:00:00Z"
+      }
+    ],
+    "inbox_drafts": 1,
+    "unreadable": [
+      {
+        "path": "inbox/t-6w3z/ticket.md",
+        "reason": "the file does not start with a block of fields between `---` lines"
+      }
+    ]
+  },
   "idea": { "status": "draft", "workstream": null }
 }

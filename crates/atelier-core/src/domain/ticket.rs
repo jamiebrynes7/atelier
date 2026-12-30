@@ -45,6 +45,10 @@ impl Ticket {
         }
     }
 
+    pub(crate) fn is_inbox_draft(&self) -> bool {
+        self.home == Home::Inbox && self.fields.status == Status::Draft
+    }
+
     pub(crate) fn mentions(&self, text: &str) -> bool {
         let text = text.to_lowercase();
         let fields = &self.fields;

@@ -8,7 +8,7 @@ use crate::studio::outside::pull_request::PullRequestSeen;
 use crate::studio::outside::worker::WorkerSeen;
 use crate::studio::outside::{KnownRun, Outside};
 use crate::studio::reconciling::Record;
-use crate::studio::runs::succession::{ancestry, open_successor};
+use crate::studio::runs::succession::{ancestry, last_in_line};
 
 #[derive(Debug)]
 pub struct Finding {
@@ -40,12 +40,9 @@ impl Finding {
         outside: &Outside,
         left_open: &[PullRequestSeen],
     ) -> Vec<Self> {
-        let runs = record.dossier.runs();
-        let last_in_line = record
-            .dossier
-            .active()
-            .filter(|known| open_successor(&known.id, runs.clone()).is_none());
-        let started = last_in_line.filter(|known| known.run.worker.is_some());
+        let last = last_in_line(record.dossier.runs());
+        let last = last.filter_map(|(id, _)| record.dossier.run(id));
+        let started = last.filter(|known| known.run.worker.is_some());
         let open = started.filter_map(|known| Self::about(record, known, outside));
         let ended = left_open.iter().filter_map(|seen| {
             let known = record.dossier.run(&seen.run)?;

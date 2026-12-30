@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::domain::agent;
-use crate::domain::ticket::{self, Home, Ticket};
+use crate::domain::ticket::{self, Ticket};
 use crate::paseo;
 use crate::paseo::presence::Presence;
 use crate::storage::change::Change;
@@ -84,7 +84,7 @@ impl Studio {
         let (change, before, (membership, is_first_lease)) =
             self.begin_unless_objected(id, |change, ticket| {
                 refuse_closed(ticket)?;
-                if ticket.fields.status == ticket::Status::Draft && ticket.home == Home::Inbox {
+                if ticket.is_inbox_draft() {
                     return Err(StudioError::DraftInInbox { id: id.clone() });
                 }
                 let past = Past::of(thread, change)?;

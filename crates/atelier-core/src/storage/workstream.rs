@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::domain::ticket::{self, Home};
 use crate::domain::workstream::{Fields, Id, Workstream};
 use crate::storage::document::{Document, Malformed};
-use crate::storage::error::{Error, Unreadable};
+use crate::storage::error::{Error, Readable, Unreadable};
 use crate::storage::place::{Scope, Shelf};
 use crate::storage::{self, Storage};
 
@@ -57,9 +57,14 @@ impl Storage {
     }
 
     pub fn workstreams(&self, scope: Scope) -> Result<Listing, Error> {
+        self.readable_workstreams(scope)?.complete()
+    }
+
+    pub(crate) fn readable_workstreams(&self, scope: Scope) -> Result<Readable<Listing>, Error> {
         let mut listing = Listing::default();
+        let mut hidden = Vec::new();
         for shelf in scope.shelves() {
-            for folder in self.folders_in(&shelf.workstreams())? {
+            for folder in self.readable_folders_in(&shelf.workstreams(), &mut hidden)? {
                 let path = folder.path.join(FILE);
                 let Some(document) = self.read_document(&path)? else {
                     continue;
@@ -77,7 +82,7 @@ impl Storage {
                 }
             }
         }
-        Ok(listing)
+        Ok(Readable { listing, hidden })
     }
 
     pub fn open_tickets_in(&self, id: &Id) -> Result<Vec<ticket::Id>, Error> {

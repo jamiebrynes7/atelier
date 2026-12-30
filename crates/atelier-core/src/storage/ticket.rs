@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::domain::ticket::{Fields, Home, Id, Ticket};
 use crate::domain::workstream;
 use crate::storage::document::{Document, Malformed};
-use crate::storage::error::{Error, Unreadable};
+use crate::storage::error::{Error, Readable, Unreadable};
 use crate::storage::place::{Folder, Scope, Shelf};
 use crate::storage::{self, Storage};
 
@@ -75,10 +75,18 @@ impl Storage {
     }
 
     pub fn tickets(&self, scope: Scope) -> Result<Listing, Error> {
+        self.readable_tickets(scope)?.complete()
+    }
+
+    pub(crate) fn readable_tickets(&self, scope: Scope) -> Result<Readable<Listing>, Error> {
         let mut listing = Listing::default();
+        let mut hidden = Vec::new();
         for &shelf in scope.shelves() {
             let mut homes = vec![Home::Inbox];
-            for workstream in self.folders_in::<workstream::Id, _>(&shelf.workstreams())? {
+            let workstreams = shelf.workstreams();
+            for workstream in
+                self.readable_folders_in::<workstream::Id, _>(&workstreams, &mut hidden)?
+            {
                 let path = workstream.path.join(storage::workstream::FILE);
                 match workstream.id {
                     Ok(id) => homes.push(Home::Workstream(id)),
@@ -90,12 +98,12 @@ impl Storage {
                 }
             }
             for home in homes {
-                for folder in self.folders_in(&shelf.tickets(&home))? {
+                for folder in self.readable_folders_in(&shelf.tickets(&home), &mut hidden)? {
                     self.list_ticket(&mut listing, shelf, &home, folder)?;
                 }
             }
         }
-        Ok(listing)
+        Ok(Readable { listing, hidden })
     }
 
     fn list_ticket(
