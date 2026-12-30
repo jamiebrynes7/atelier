@@ -1,21 +1,9 @@
 # Atelier
 
-Freshness: 2026-12-28
+Freshness: 2026-12-30
 
 Orchestrates coding agents across many repositories, on top of Paseo. Design and vocabulary:
 `docs/specs/2026-12-27-atelier-design.md`.
-
-## Tickets
-
-Atelier tracks its own work, in the studio at `~/workspace/github.com/jamiebrynes7/studio`. There are
-no beans here. Run the CLI from this checkout, for example to list the open tickets:
-
-```bash
-export ATELIER_STUDIO=~/workspace/github.com/jamiebrynes7/studio
-direnv exec . cargo run -q -p atelier-cli -- ticket list
-```
-
-Only the user decides that a ticket is `ready`.
 
 ## Commands
 
@@ -59,4 +47,3 @@ Shared dependencies go in the root `[workspace.dependencies]`.
   it. Put the reasoning in names, types, tests and the commit message.
 - **Commit subjects** are `<area>: <imperative summary>`, without Conventional Commits prefixes.
   Areas are `core:`, `cli:`, `plugin:`, `flake.nix:`, `ci:` and `docs:`.
-- **Commits for a ticket** end with a `Ticket: <id>` trailer.
