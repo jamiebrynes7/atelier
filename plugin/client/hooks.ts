@@ -1,0 +1,58 @@
+import { useAgents, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { sections, toggled } from "../shared/sections.ts";
+import { listStudios, readOverview } from "../shared/studios.ts";
+import { lastTitles, NO_TITLES, remembering } from "../shared/titles.ts";
+import { agentsIn, groupKeyOf, type ListedAgent } from "./agents.ts";
+import type { KnownStudio } from "./grouping.ts";
+import { studiosToShow, type StudioHeader } from "./headers.ts";
+import { overviewQuery, studiosQuery } from "./queries.ts";
+
+export function useListedAgents(): ListedAgent[] {
+  return agentsIn(useAgents({ where: ({ background }) => !background, groupBy: groupKeyOf }));
+}
+
+export function useStudios(): { error: string | null; studios: (StudioHeader & KnownStudio)[] } {
+  const list = useRpc(listStudios);
+  const ask = useRpc(readOverview);
+  const { data: studios, error } = useQuery(studiosQuery(() => list({})));
+  const answers = useQueries({ queries: studios.map((studio) => overviewQuery(studio, ask)) });
+  const asked = studios.map((studio, index) => ({ studio, answer: answers[index]?.data }));
+  const shown = studiosToShow(asked, error && error.message);
+  const titles = useLastTitles(shown.studios);
+  return {
+    error: shown.error,
+    studios: shown.studios.map((header) => ({ ...header, titles: titles[header.studio.directory] ?? NO_TITLES })),
+  };
+}
+
+function useLastTitles(studios: readonly Omit<KnownStudio, "titles">[]) {
+  const settings = useSettings(lastTitles);
+  const lastTry = useRef("");
+  const saved = settings.status === "ready" ? settings.values : settings.status === "invalid" ? { studios: {} } : null;
+  const next = saved
+    ? remembering(saved, studios.flatMap(({ studio: { directory }, overview }) => (overview ? [{ directory, overview }] : [])))
+    : null;
+  useEffect(() => {
+    if (settings.status === "loading" || settings.status === "error" || next === null || settings.saving) return;
+    const attempt = JSON.stringify([settings.revision, next]);
+    if (attempt === lastTry.current) return;
+    lastTry.current = attempt;
+    void settings.save(next, settings.revision).then((isSaved) => (isSaved ? undefined : settings.reload()));
+  });
+  return saved?.studios ?? {};
+}
+
+export function useSections() {
+  const settings = useSettings(sections);
+  const saved = settings.status === "ready" ? settings.values.expanded : [];
+  return {
+    isExpanded: (section: string) => saved.includes(section),
+    error: settings.status === "error" ? settings.error : settings.saveError,
+    toggle(section: string) {
+      if (settings.status === "error") void settings.reload();
+      else if (settings.status !== "loading" && !settings.saving) void settings.save({ expanded: toggled(saved, section) }, settings.revision);
+    },
+  };
+}

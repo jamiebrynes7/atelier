@@ -4,9 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import contract from "../../contract.json" with { type: "json" };
-import { draftsIn } from "./drafts.ts";
-
-const IDEA = contract.idea;
+import { overviewOf } from "./overview.ts";
 
 class FakeStudio {
   readonly root: string;
@@ -38,8 +36,8 @@ class FakeStudio {
     await chmod(this.path("bin", "atelier"), 0o755);
   }
 
-  async list(tickets: object[], unreadable: object[] = []) {
-    await this.install(`console.log(${JSON.stringify(JSON.stringify({ tickets, unreadable }))});`);
+  async print(overview: object) {
+    await this.install(`console.log(${JSON.stringify(JSON.stringify(overview))});`);
   }
 
   async calls(): Promise<string[]> {
@@ -47,38 +45,38 @@ class FakeStudio {
   }
 }
 
-const counted = (count: number) => ({ status: "counted", count });
 const failed = (error: string) => ({ status: "failed", error });
 
-test("only a draft in no workstream waits in the inbox", async (t) => {
+const { overview } = contract;
+const shown = {
+  workstreams: overview.workstreams.map(({ id, title }) => ({ id, title })),
+  leases: overview.leases,
+  runs: overview.runs.map(({ dispatched_at, ...run }) => run),
+  inbox_drafts: overview.inbox_drafts,
+};
+
+test("the overview that the CLI prints is read, in one call", async (t) => {
   const studio = await FakeStudio.create(t);
-  await studio.list([IDEA, IDEA, { ...IDEA, status: "ready" }, { ...IDEA, workstream: "w-3hq8" }]);
-  assert.deepEqual(await draftsIn(studio.root), counted(2));
-  assert.deepEqual(await studio.calls(), [`ticket list --json --studio ${studio.root}`]);
+  await studio.print(overview);
+  assert.deepEqual(await overviewOf(studio.root), { status: "read", overview: shown });
+  assert.deepEqual(await studio.calls(), [`overview --json --studio ${studio.root}`]);
 });
 
-test("a CLI that breaks after a count shows its error, and recovers", async (t) => {
+test("a CLI that breaks shows its error, and recovers", async (t) => {
   const studio = await FakeStudio.create(t);
-  await studio.list([IDEA]);
-  assert.deepEqual(await draftsIn(studio.root), counted(1));
+  await studio.print(overview);
   await rm(studio.path("bin", "atelier"));
-  assert.deepEqual(await draftsIn(studio.root), failed("atelier is not on the PATH of Paseo's daemon"));
-  await studio.list([IDEA, IDEA]);
-  assert.deepEqual(await draftsIn(studio.root), counted(2));
-});
-
-test("a ticket that the CLI can't read isn't counted", async (t) => {
-  const studio = await FakeStudio.create(t);
-  await studio.list([IDEA], [{ path: "inbox/t-7k2m/ticket.md", reason: "no title" }]);
-  assert.deepEqual(await draftsIn(studio.root), counted(1));
+  assert.deepEqual(await overviewOf(studio.root), failed("atelier is not on the PATH of Paseo's daemon"));
+  await studio.print(overview);
+  assert.equal((await overviewOf(studio.root)).status, "read");
 });
 
 test("a failure gives the CLI's own error", async (t) => {
   const studio = await FakeStudio.create(t);
   await studio.install('console.error("atelier: the settings are broken"); process.exit(1);');
-  assert.deepEqual(await draftsIn(studio.root), failed("atelier: the settings are broken"));
-  for (const output of ["", "[]", '{"tickets":[{"id":"t-7k2m"}]}']) {
+  assert.deepEqual(await overviewOf(studio.root), failed("atelier: the settings are broken"));
+  for (const output of ["", "[]", '{"workstreams":[]}']) {
     await studio.install(`console.log(${JSON.stringify(output)});`);
-    assert.deepEqual(await draftsIn(studio.root), failed("atelier printed a list of tickets that can't be read"));
+    assert.deepEqual(await overviewOf(studio.root), failed("atelier printed an overview that can't be read"));
   }
 });

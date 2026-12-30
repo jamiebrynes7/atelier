@@ -40,9 +40,9 @@ Needs you
 Importer
   * Epics and ids              2 v
       * Parse epics
-        atelier [] macbook
+        t-8n2f {} atelier [] macbook
       * Keep blockers
-        obelus [] macbook
+        t-fs93 {} obelus [] macbook
   * Priorities                 1 >
 
 Billing export
@@ -55,22 +55,26 @@ Other agents                   2 >
 | Part | Shows | Click |
 |---|---|---|
 | Needs you | One row per request: what is asked, with the workstream as a subtle subtitle. Errors first, then the longest waiting. Hidden when empty. | Opens the agent's chat |
-| Workstream | A heading, for each open workstream with a live thread or an active run | Nothing |
-| Thread | Its Paseo title and its number of active runs | Name: opens its chat. Count: expands its runs. |
-| Run | The ticket's title, with the repository and the host as a subtitle | Opens the worker's chat |
-| Inbox | The number of drafts to triage, then any threads working on inbox tickets | Opens the board |
-| Other agents | Collapsed. Every agent Atelier doesn't know. | Expands |
+| Workstream | A heading, for each workstream with a live thread or an active run | Nothing |
+| Thread | Its Paseo title, and its number of active runs if it has any | Name: opens its chat. Count: expands its runs. |
+| Run | The ticket's title, with the ticket's id, the repository and the host as a subtitle | Opens the worker's chat |
+| Inbox | The number of drafts to triage, then the threads whose place is the inbox | Opens the board |
+| Other agents | Collapsed. Every agent that has no other place. | Expands |
 
 - A workstream can have several threads, and a thread serves one workstream. A thread names itself with
   `atelier thread name`, and is reminded of that at its first lease. The name is the Paseo title, so
   renaming it in Paseo is enough.
 - Workstreams, and the threads in them, are listed oldest first, so rows don't move as states change.
 - Threads start collapsed. Which ones are expanded is remembered on each device.
-- A workstream without live threads or active runs appears only on the board.
+- A workstream without live threads or active runs appears only on the board. A closed one stays until
+  its last thread is archived.
+- An agent is live if Paseo lists it and it isn't archived. Workstreams go by when they were created,
+  and threads by when Paseo created the agent.
 - What is nested has a faint vertical line down from its parent, as in Paseo's file tree: the runs of a
-  thread, and the agents under "Other agents".
-- A run's subtitle looks like the second line of a workspace in Paseo's sidebar: the repository, then a
-  small laptop icon (`[]` above) with the host's name.
+  thread, the threads under "Inbox", and the agents under "Other agents".
+- A run's subtitle looks like the second line of a workspace in Paseo's sidebar: the ticket's id, a small
+  folder icon (`{}` above) with the repository, and a small laptop icon (`[]`) with the host's name. Its
+  dot is level with the title.
 - Finished threads are hidden. The menu can show them.
 - Actions are in a menu, opened by right-click or long press. On a thread: archive. On a workstream:
   show finished threads, and archive them all.
@@ -78,6 +82,30 @@ Other agents                   2 >
 - A sidebar row opens the board, which is a full-page screen instead of a workspace tab.
 - "Needs you" lists only what an agent is blocked on, or work that has stopped. Drafts to triage and
   workstreams to confirm stay on the board.
+
+### Where an agent is listed
+
+A thread is placed by the first of these that applies:
+
+1. It holds a workstream ticket: under that workstream.
+2. It has an `atelier.workstream` label: under that one.
+3. It holds an inbox ticket, or has the `atelier.studio` label: under Inbox.
+4. Otherwise: under "Other agents".
+
+- A thread without a Paseo title has that of a ticket it holds.
+- A run is listed under the thread that holds its ticket now, also when the ticket belongs somewhere
+  else. If nobody holds it, or the thread is gone, the run is directly under its ticket's workstream, or
+  under Inbox.
+- The worker of an active run appears only as that run. One without an active run, for example because it
+  was replaced, is under "Other agents". So no agent ever disappears from the sidebar.
+- A run whose worker Paseo doesn't list, because the agent is gone or its host is offline, is marked
+  "unreachable". A run that is still being dispatched is marked "starting". Both have a grey dot,
+  and neither opens anything.
+- A label that names a workstream which the query doesn't know counts as no label, unless this device
+  remembers its title. Such a workstream exists, but its file or folder can't be read now.
+- With several studios, the rules go over all of them, and the one that the agent's `atelier.studio` label
+  names goes first. A workstream label counts only in that studio. Without a studio label, it counts in the
+  studio that has the workstream.
 
 ### Dots
 
@@ -89,8 +117,13 @@ Other agents                   2 >
 | Green | | Its ticket is accepted and waiting to merge |
 | Hollow | Waiting for something in flight | Handed over, and waiting for the thread, CI or a merge |
 
+So far there are red, blue, and yellow for a pending permission. A thread or run with none of these has a
+grey dot, also when its turn has finished. The agents under "Other agents" have the dots of Paseo's own
+sidebar instead: green for a finished turn, and none when idle. An agent has failed until it runs again,
+also after the user has opened its chat.
+
 A thread's dot is about the thread alone. Its count turns yellow when one of its runs needs the
-user, and red when one failed, so a collapsed thread still shows it.
+user, and red when one failed, so a collapsed thread still shows it. So far it only turns red.
 
 ## Who needs the user
 
@@ -160,20 +193,28 @@ listed directly under its workstream, and "Needs you" says "<ticket> has no thre
 ```
 sidebar view (client) --- agents, status, questions, labels ------ Paseo
         |
-        +--- plugin server half --- atelier CLI --- studio files, Paseo, gh
+        +--- plugin server half --- atelier CLI --- studio files
                   |
                   +--- on turn end: read the thread's request, clear unread
                   +--- on archive: atelier reconcile
 ```
 
-- **The CLI** owns all studio data and rules. One JSON query returns what the sidebar and the board
-  need: open workstreams, leases, active runs with their ticket, repository, host, worker and stage,
-  open requests, and the number of inbox drafts. Archiving, handing over and stopping runs are CLI
-  commands too.
+- **The CLI** owns all studio data and rules. Archiving, handing over and stopping runs are CLI commands.
+- **One query**, `atelier overview --json`, returns what the sidebar and the board need from one studio:
+  all workstreams, closed ones included; the current leases; the active runs with their ticket, thread,
+  worker, repository and host; the number of inbox drafts; and the files that couldn't be read. A run is
+  active until it has ended or another one continues it. `null` says that a ticket is in the inbox, that
+  nobody holds it, or that a run has no worker yet. Other fields are added when something needs them.
+- **The query reads the studio's files only.** It asks neither Paseo nor GitHub, so neither can slow it
+  down or break it. Whether an agent is alive, running or failed comes from Paseo's live data. Workers'
+  open requests stay in `atelier run requests`. The plugin asks each studio every 3 seconds, and there is no
+  daemon or cache.
 - **The plugin's server half** runs the CLI, reads the last turn of a thread when it ends, and
   stores the request it found in the agent's Paseo metadata. It clears unread state. It holds no
   other state.
-- **The client half** draws the sidebar from Paseo's live agent data, the metadata, and the query.
+- **The client half** draws the sidebar from Paseo's live agent data, the metadata, and the query. On each
+  device it remembers which rows are expanded, and the last titles of workstreams and of the 500 newest
+  tickets. It writes titles only when one is new or has changed.
 - **Studios** are found by looking for `atelier.toml` in the directories of Paseo's projects, without
   the CLI, so that a missing CLI shows its error instead of hiding the view.
 - **The view is offered by the plugin of the host that has a studio.** Paseo draws the view of the
@@ -207,13 +248,15 @@ not converted.
 ## Error handling
 
 - **The CLI is missing or fails.** One line at the top gives its error. Agents stay grouped by their
-  labels, using the last known titles, or ids if there are none. The inbox count, accepted state and
-  workers' requests are missing until it works again.
+  labels, using the last known titles, or ids if there are none. A worker is under the thread that its
+  label names, or under its workstream if that thread is gone. Labels don't say that a run has ended, so
+  a worker whose run ended or was replaced still counts as one. The inbox count, the hosts of runs, runs
+  without a listed worker, accepted state and workers' requests are missing until it works again.
 - **One studio fails or hangs.** Only that studio is affected: each is asked in its own call.
-- **A ticket can't be read.** It isn't counted in the inbox, and the sidebar doesn't say so.
-  `atelier ticket list` names it.
-- **Paseo or GitHub lookups are slow or fail.** The query returns what the files say, and marks what
-  it couldn't check.
+- **A file or folder can't be read.** The query names it and returns the rest. The sidebar doesn't say
+  so. The lease and the runs of such a ticket are missing, so its worker is under "Other agents". A
+  workstream whose file is damaged, or whose folder can't be read, keeps its last known title and the
+  threads with its label.
 - **A host is offline.** Its runs stay listed as the CLI last recorded them, marked as unreachable.
 - **A thread can't be labelled.** The lease counts anyway, and the CLI warns with the reason. The next
   lease sets the labels again, and so does claiming the same ticket again. Paseo can't put a value with

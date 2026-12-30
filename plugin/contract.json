@@ -130,6 +130,5 @@
         "reason": "the file does not start with a block of fields between `---` lines"
       }
     ]
-  },
-  "idea": { "status": "draft", "workstream": null }
+  }
 }
