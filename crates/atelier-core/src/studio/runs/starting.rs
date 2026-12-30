@@ -82,6 +82,7 @@ impl Studio {
                 id: run,
                 run: new_run(repository, &ticket, branch, base_commit.clone())?,
                 ticket,
+                thread,
                 context: &args.context,
                 start: Start::Afresh {
                     worktree: match shared {

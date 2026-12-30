@@ -86,6 +86,13 @@ pub(crate) struct Folder<I, E = id::Invalid> {
     pub(crate) id: Result<I, E>,
 }
 
+#[derive(Debug)]
+pub(crate) struct TicketFolder {
+    pub(crate) id: ticket::Id,
+    pub(crate) home: Home,
+    pub(crate) path: PathBuf,
+}
+
 impl Storage {
     pub(crate) fn folders_in<I: FromStr<Err = E>, E>(
         &self,
@@ -109,6 +116,28 @@ impl Storage {
         }
         folders.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(folders)
+    }
+
+    pub(crate) fn ticket_folders(&self) -> Result<Vec<TicketFolder>, Error> {
+        let mut found = Vec::new();
+        for shelf in Shelf::ALL {
+            let workstreams = self.folders_in::<workstream::Id, _>(&shelf.workstreams())?;
+            let workstreams = workstreams.into_iter().filter_map(|folder| folder.id.ok());
+            for home in [Home::Inbox]
+                .into_iter()
+                .chain(workstreams.map(Home::Workstream))
+            {
+                for Folder { path, id } in
+                    self.folders_in::<ticket::Id, _>(&shelf.tickets(&home))?
+                {
+                    if let Ok(id) = id {
+                        let home = home.clone();
+                        found.push(TicketFolder { id, home, path });
+                    }
+                }
+            }
+        }
+        Ok(found)
     }
 }
 

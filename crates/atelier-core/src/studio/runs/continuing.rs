@@ -89,6 +89,7 @@ impl Studio {
                 id: change.unused_run_id(&ticket.id)?,
                 run: new_run(repository, &ticket, branch, base_commit.clone())?,
                 ticket,
+                thread,
                 context: &args.context,
                 start: Start::Continuing(Handover {
                     continuation: &continuation,

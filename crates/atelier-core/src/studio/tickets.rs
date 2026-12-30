@@ -103,16 +103,26 @@ impl Studio {
         message: &str,
         edit: impl FnOnce(&mut Ticket) -> Result<(), StudioError>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
-        let mut change = self.storage.begin()?;
-        let mut ticket = change.ticket(id)?.ticket;
-        let before = ticket.clone();
+        let change = self.storage.begin()?;
+        let before = change.ticket(id)?.ticket;
+        let mut ticket = before.clone();
         edit(&mut ticket)?;
-        if ticket == before {
-            return Ok((self.ticket(id)?, Edited::Unchanged));
+        self.save_if_changed(change, &before, ticket, message)
+    }
+
+    pub(crate) fn save_if_changed(
+        &self,
+        mut change: Change<'_>,
+        before: &Ticket,
+        ticket: Ticket,
+        message: &str,
+    ) -> Result<(StoredTicket, Edited), StudioError> {
+        if ticket == *before {
+            return Ok((self.ticket(&before.id)?, Edited::Unchanged));
         }
-        save_edited(&mut change, &before, ticket)?;
+        save_edited(&mut change, before, ticket)?;
         change.commit(message)?;
-        Ok((self.ticket(id)?, Edited::Changed))
+        Ok((self.ticket(&before.id)?, Edited::Changed))
     }
 
     pub fn ticket(&self, id: &ticket::Id) -> Result<StoredTicket, StudioError> {

@@ -1,0 +1,118 @@
+use std::path::PathBuf;
+
+use thiserror::Error;
+
+use crate::domain::{agent, repository, run, workstream};
+use crate::paseo;
+use crate::paseo::updating::update;
+
+const STUDIO: &str = "atelier.studio";
+const WORKSTREAM: &str = "atelier.workstream";
+const THREAD: &str = "atelier.thread";
+const TICKET: &str = "atelier.ticket";
+const RUN: &str = "atelier.run";
+const REPOSITORY: &str = "atelier.repository";
+
+#[derive(Debug)]
+pub(crate) struct Labels(Vec<Label>);
+
+impl Labels {
+    pub(crate) fn of_thread(studio: &StudioDirectory, workstream: Option<&workstream::Id>) -> Self {
+        let studio = Label::new(STUDIO, studio.0.clone());
+        let workstream = workstream.map(|id| Label::new(WORKSTREAM, id.to_string()));
+        Self([studio].into_iter().chain(workstream).collect())
+    }
+
+    pub(crate) fn of_worker(
+        tools: Label,
+        studio: &StudioDirectory,
+        workstream: Option<&workstream::Id>,
+        thread: &agent::Id,
+        id: &run::Id,
+        repository: &repository::Name,
+    ) -> Self {
+        let mut labels = vec![tools];
+        labels.extend(Self::of_thread(studio, workstream).0);
+        labels.extend([
+            Label::new(THREAD, thread.to_string()),
+            Label::new(TICKET, id.ticket.to_string()),
+            Label::new(RUN, id.to_string()),
+            Label::new(REPOSITORY, repository.to_string()),
+        ]);
+        Self(labels)
+    }
+
+    pub(crate) fn options(&self) -> impl Iterator<Item = String> {
+        self.0.iter().map(Label::option)
+    }
+
+    pub(crate) fn set_on(self, agent: &agent::Id) -> Result<(), Error> {
+        let (settable, mut others): (Vec<_>, Vec<_>) =
+            self.0.into_iter().partition(Label::survives_an_update);
+        let options: Vec<_> = settable.iter().map(Label::option).collect();
+        let args: Vec<_> = options
+            .iter()
+            .flat_map(|option| ["--label", option])
+            .collect();
+        if !args.is_empty() {
+            update(agent, &args)?;
+        }
+        match others.pop() {
+            Some(Label { name, value }) => Err(Error::Unsettable { name, value }),
+            None => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct StudioDirectory(String);
+
+impl TryFrom<PathBuf> for StudioDirectory {
+    type Error = Error;
+
+    fn try_from(path: PathBuf) -> Result<Self, Self::Error> {
+        let text = path.into_os_string().into_string();
+        text.map(Self).map_err(|path| Error::NotText(path.into()))
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Label {
+    name: &'static str,
+    value: String,
+}
+
+impl Label {
+    pub(crate) fn new(name: &'static str, value: String) -> Self {
+        Self { name, value }
+    }
+
+    pub(crate) fn option(&self) -> String {
+        format!("{}={}", self.name, self.value)
+    }
+
+    fn survives_an_update(&self) -> bool {
+        !self.value.contains(',') && self.value.trim() == self.value
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("{} is not valid UTF-8, so it can't be a label", .0.display())]
+    NotText(PathBuf),
+    #[error(transparent)]
+    Paseo(#[from] paseo::Error),
+    #[error(
+        "paseo splits labels at commas and trims them, so it can't set `{name}` to `{value}` on a running agent"
+    )]
+    Unsettable { name: &'static str, value: String },
+}
+
+impl Error {
+    pub(crate) fn is_lasting(&self) -> bool {
+        match self {
+            Self::NotText(_) | Self::Unsettable { .. } => true,
+            Self::Paseo(_) => false,
+        }
+    }
+}

@@ -6,13 +6,11 @@ use serde::Serialize;
 
 use crate::domain::report::Report;
 use crate::domain::run::{Id, InvalidNumber, Number, Run};
-use crate::domain::ticket::{self, Home};
-use crate::domain::workstream;
+use crate::domain::ticket;
 use crate::storage::Storage;
 use crate::storage::document::Malformed;
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::lock::Lock;
-use crate::storage::place::Scope;
 
 pub(crate) const RUNS: &str = "runs";
 pub(crate) const FILE: &str = "run.json";
@@ -95,22 +93,8 @@ impl Storage {
 
     pub(crate) fn runs(&self) -> Result<Vec<Entry>, Error> {
         let mut runs = Vec::new();
-        for &shelf in Scope::Everywhere.shelves() {
-            let mut homes = vec![Home::Inbox];
-            let workstreams = self.folders_in::<workstream::Id, _>(&shelf.workstreams())?;
-            homes.extend(
-                workstreams
-                    .into_iter()
-                    .filter_map(|folder| folder.id.ok())
-                    .map(Home::Workstream),
-            );
-            for home in homes {
-                for ticket in self.folders_in::<ticket::Id, _>(&shelf.tickets(&home))? {
-                    if let Ok(id) = ticket.id {
-                        runs.extend(self.runs_in(&id, &ticket.path)?);
-                    }
-                }
-            }
+        for ticket in self.ticket_folders()? {
+            runs.extend(self.runs_in(&ticket.id, &ticket.path)?);
         }
         Ok(runs)
     }

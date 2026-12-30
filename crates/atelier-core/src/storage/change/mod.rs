@@ -72,6 +72,10 @@ impl Change<'_> {
         self.storage.workstream(id)
     }
 
+    pub(crate) fn histories(&self) -> Result<history::Listing, Error> {
+        self.storage.histories()
+    }
+
     pub fn unused_ticket_id(&self) -> Result<ticket::Id, Error> {
         self.storage.unused_ticket_id()
     }
@@ -303,13 +307,8 @@ impl Change<'_> {
 
     fn appendable_history(&self, path: &Path) -> Result<Vec<u8>, Error> {
         let content = self.storage.history_content(path)?;
-        match history::Lines::parse(&content).unreadable.first() {
-            Some(&line) => Err(Error::UnreadableHistory {
-                path: path.to_path_buf(),
-                line,
-            }),
-            None => Ok(content),
-        }
+        history::Lines::parse(&content).complete(path)?;
+        Ok(content)
     }
 
     fn appended_history(

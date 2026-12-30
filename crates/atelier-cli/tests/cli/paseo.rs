@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -51,6 +52,8 @@ impl Paseo {
             "agents",
             "bin",
             "chats",
+            "labels",
+            "names",
             "parents",
             "workspaces",
             "worktrees",
@@ -218,8 +221,27 @@ impl Paseo {
             .collect()
     }
 
-    pub fn calls(&self) -> usize {
-        fs::read_to_string(self.path("calls")).map_or(0, |calls| calls.lines().count())
+    pub fn inspections(&self) -> usize {
+        let calls = fs::read_to_string(self.path("calls")).unwrap_or_default();
+        let inspections = calls.lines().filter(|call| call.starts_with("inspect "));
+        inspections.count()
+    }
+
+    pub fn labels_of(&self, agent: &str) -> BTreeMap<String, String> {
+        let Ok(labels) = fs::read_dir(self.path("labels").join(agent)) else {
+            return BTreeMap::new();
+        };
+        labels
+            .map(|label| {
+                let path = label.unwrap().path();
+                let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+                (name, fs::read_to_string(path).unwrap())
+            })
+            .collect()
+    }
+
+    pub fn name_of(&self, agent: &str) -> Option<String> {
+        fs::read_to_string(self.path("names").join(agent)).ok()
     }
 
     fn program(&self) -> PathBuf {

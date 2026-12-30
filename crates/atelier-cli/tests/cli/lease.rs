@@ -63,7 +63,7 @@ fn a_claimed_ticket_is_in_progress_under_the_thread() {
     let claim = sandbox.succeed_as(ALICE, &["ticket", "claim", &ticket.id, "--json"]);
     let claimed: Value = serde_json::from_str(&claim).unwrap();
     assert_eq!(claimed["lease"], lease(ALICE, "held"));
-    assert_eq!(sandbox.paseo.calls(), 0);
+    assert_eq!(sandbox.paseo.inspections(), 0);
 
     assert_eq!(
         sandbox.files_in_last_commit(),
@@ -99,10 +99,10 @@ fn another_live_thread_is_refused_and_the_holder_changes_nothing() {
         assert_eq!(sandbox.show(&ticket.id)["lease"], lease(ALICE, "held"));
     }
 
-    let calls = sandbox.paseo.calls();
+    let calls = sandbox.paseo.inspections();
     let output = sandbox.succeed_as(ALICE, &["ticket", "claim", &ticket.id]);
     assert!(output.contains("already leased"), "{output}");
-    assert_eq!(sandbox.paseo.calls(), calls);
+    assert_eq!(sandbox.paseo.inspections(), calls);
     assert_eq!(sandbox.commits(), commits);
     assert_eq!(events(&sandbox, &ticket.id), [leased(ALICE)]);
 }
@@ -265,7 +265,7 @@ fn only_the_holder_can_release() {
     let error = sandbox.fail_as(ALICE, &args);
     assert!(error.contains("not leased"), "{error}");
     sandbox.succeed_as(BOB, &["ticket", "claim", &ticket.id]);
-    assert_eq!(sandbox.paseo.calls(), 0);
+    assert_eq!(sandbox.paseo.inspections(), 0);
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn scrapping_by_the_holder_or_after_it_is_gone_ends_the_lease() {
             }
             false => {
                 sandbox.succeed_as(ALICE, &args);
-                assert_eq!(sandbox.paseo.calls(), 0);
+                assert_eq!(sandbox.paseo.inspections(), 0);
             }
         }
         let shown = sandbox.show(&ticket.id);
@@ -327,7 +327,7 @@ fn a_lease_does_not_restrict_other_changes() {
     ] {
         sandbox.succeed(args);
     }
-    assert_eq!(sandbox.paseo.calls(), 0);
+    assert_eq!(sandbox.paseo.inspections(), 0);
     assert_eq!(sandbox.show(&ticket.id)["lease"], lease(ALICE, "held"));
     assert_eq!(events(&sandbox, &ticket.id), [leased(ALICE)]);
 }
@@ -338,7 +338,7 @@ fn a_listing_asks_once_per_holder_and_not_at_all_without_leases() {
     let ids = ["a", "b", "c", "d"].map(|title| add_ready(&sandbox, title).id);
     sandbox.succeed(&["ticket", "list"]);
     sandbox.succeed(&["ticket", "show", &ids[0]]);
-    assert_eq!(sandbox.paseo.calls(), 0);
+    assert_eq!(sandbox.paseo.inspections(), 0);
 
     for (id, thread) in ids.iter().zip([ALICE, ALICE, BOB]) {
         sandbox.succeed_as(thread, &["ticket", "claim", id]);
@@ -352,9 +352,9 @@ fn a_listing_asks_once_per_holder_and_not_at_all_without_leases() {
         .collect();
     leases.sort();
     assert_eq!(leases, [BOB, ALICE, ALICE, "nobody"]);
-    assert_eq!(sandbox.paseo.calls(), 2);
+    assert_eq!(sandbox.paseo.inspections(), 2);
     sandbox.succeed(&["workstream", "list"]);
-    assert_eq!(sandbox.paseo.calls(), 2);
+    assert_eq!(sandbox.paseo.inspections(), 2);
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn a_hanging_paseo_does_not_block_other_writers() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    while sandbox.paseo.calls() == 0 {
+    while sandbox.paseo.inspections() == 0 {
         assert_eq!(claiming.try_wait().unwrap(), None);
         thread::sleep(Duration::from_millis(5));
     }

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::domain::criteria;
 use crate::domain::run::{Kind, Run};
+use crate::paseo::labels::Label;
 use crate::paseo::{Answer, Error, PATIENCE};
 
 const ID: &str = "atelier";
@@ -70,10 +71,11 @@ impl WorkerLabel {
     pub(crate) fn is_among(labels: &BTreeMap<String, Value>) -> bool {
         labels.contains_key(LABEL)
     }
+}
 
-    pub(crate) fn option(&self) -> String {
-        let value = serde_json::json!(self);
-        format!("{LABEL}={value}")
+impl From<WorkerLabel> for Label {
+    fn from(label: WorkerLabel) -> Self {
+        Self::new(LABEL, serde_json::json!(label).to_string())
     }
 }
 
@@ -107,7 +109,7 @@ mod tests {
             criteria,
         } in contract.workers
         {
-            let label = WorkerLabel { kind, criteria };
+            let label = Label::from(WorkerLabel { kind, criteria });
             assert_eq!(label.option(), format!("{}={value}", contract.label));
         }
     }

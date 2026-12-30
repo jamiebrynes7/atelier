@@ -20,7 +20,7 @@ pub mod workstream;
 use std::path::{Path, PathBuf};
 
 use crate::git::Git;
-use crate::storage::error::Error;
+use crate::storage::error::{AtPath, Error};
 
 const CONFIG: &str = "atelier.toml";
 
@@ -48,6 +48,10 @@ impl Storage {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub(crate) fn resolved_root(&self) -> Result<PathBuf, Error> {
+        self.root.canonicalize().at_path(&self.root)
     }
 
     fn at(root: &Path) -> Self {

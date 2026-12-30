@@ -7,6 +7,7 @@ use crate::paseo::presence::Presence;
 use crate::storage::change::Change;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
+use crate::studio::threads::{Caveats, Conflict, Past};
 use crate::studio::tickets::{Edited, StoredTicket};
 use crate::studio::triage::refuse_closed;
 
@@ -66,20 +67,52 @@ impl From<Result<Presence, paseo::Error>> for State {
     }
 }
 
+#[derive(Debug)]
+pub struct Claimed {
+    pub stored: StoredTicket,
+    pub edited: Edited,
+    pub is_first_lease: bool,
+    pub caveats: Caveats,
+}
+
 impl Studio {
     pub fn claim_ticket(
         &self,
         id: &ticket::Id,
         thread: &agent::Id,
-    ) -> Result<(StoredTicket, Edited), StudioError> {
+    ) -> Result<Claimed, StudioError> {
+        let (change, before, (membership, is_first_lease)) =
+            self.begin_unless_objected(id, |change, ticket| {
+                refuse_closed(ticket)?;
+                if ticket.fields.status == ticket::Status::Draft && ticket.home == Home::Inbox {
+                    return Err(StudioError::DraftInInbox { id: id.clone() });
+                }
+                let past = Past::of(thread, change)?;
+                let is_first_lease = past.is_empty();
+                let holder = ticket.fields.lease.as_ref();
+                if holder == Some(thread) {
+                    return Ok(((past.staying(&ticket.home), false), None));
+                }
+                let membership = past.joining(&ticket.home, change).map_err(|conflict| {
+                    StudioError::ServesAnother {
+                        id: id.clone(),
+                        conflict,
+                    }
+                })?;
+                Ok((
+                    (membership, is_first_lease),
+                    holder.map(Objection::for_holding),
+                ))
+            })?;
+        let mut ticket = before.clone();
+        ticket.fields.lease = Some(thread.clone());
         let message = format!("ticket: lease {id} to {thread}");
-        self.change_unless_held(id, Some(thread), &message, |ticket| {
-            refuse_closed(ticket)?;
-            if ticket.fields.status == ticket::Status::Draft && ticket.home == Home::Inbox {
-                return Err(StudioError::DraftInInbox { id: id.clone() });
-            }
-            ticket.fields.lease = Some(thread.clone());
-            Ok(())
+        let (stored, edited) = self.save_if_changed(change, &before, ticket, &message)?;
+        Ok(Claimed {
+            stored,
+            edited,
+            is_first_lease,
+            caveats: self.label_member(thread, membership),
         })
     }
 
@@ -104,62 +137,83 @@ impl Studio {
         Ok(stored)
     }
 
-    pub(crate) fn change_unless_held(
-        &self,
-        id: &ticket::Id,
-        thread: Option<&agent::Id>,
-        message: &str,
-        edit: impl Fn(&mut Ticket) -> Result<(), StudioError>,
-    ) -> Result<(StoredTicket, Edited), StudioError> {
-        let mut gone = None;
-        loop {
-            let changed = self.change_ticket(id, message, |ticket| {
-                let holder = ticket.fields.lease.clone();
-                edit(ticket)?;
-                match holder {
-                    Some(holder) if thread != Some(&holder) && gone.as_ref() != Some(&holder) => {
-                        Err(StudioError::Leased {
-                            id: id.clone(),
-                            holder,
-                        })
-                    }
-                    Some(_) | None => Ok(()),
-                }
-            });
-            let (id, holder) = match changed {
-                Err(StudioError::Leased { id, holder }) => (id, holder),
-                changed => return changed,
-            };
-            check_gone(&id, &holder)?;
-            gone = Some(holder);
-        }
-    }
-
     pub(crate) fn begin_unless_held(
         &self,
         id: &ticket::Id,
+        thread: Option<&agent::Id>,
     ) -> Result<(Change<'_>, Ticket), StudioError> {
+        let (change, ticket, ()) = self.begin_unless_objected(id, |_, ticket| {
+            let holder = ticket.fields.lease.as_ref();
+            let other = holder.filter(|&holder| Some(holder) != thread);
+            Ok(((), other.map(Objection::for_holding)))
+        })?;
+        Ok((change, ticket))
+    }
+
+    pub(crate) fn begin_unless_objected<T>(
+        &self,
+        id: &ticket::Id,
+        check: impl Fn(&Change<'_>, &Ticket) -> Result<(T, Option<Objection>), StudioError>,
+    ) -> Result<(Change<'_>, Ticket, T), StudioError> {
         let mut gone = None;
         loop {
             let change = self.storage.begin()?;
             let ticket = change.ticket(id)?.ticket;
-            let holder = match &ticket.fields.lease {
-                Some(holder) if gone.as_ref() != Some(holder) => holder.clone(),
-                Some(_) | None => return Ok((change, ticket)),
+            let (found, objection) = check(&change, &ticket)?;
+            let objection = match objection {
+                Some(objection) if gone.as_ref() != Some(&objection.holder) => objection,
+                Some(_) | None => return Ok((change, ticket, found)),
             };
             drop(change);
-            check_gone(id, &holder)?;
-            gone = Some(holder);
+            gone = Some(objection.unless_gone(id)?);
         }
     }
 }
 
-fn check_gone(id: &ticket::Id, holder: &agent::Id) -> Result<(), StudioError> {
-    let (id, holder) = (id.clone(), holder.clone());
-    match State::from(Presence::of(&holder)) {
-        State::Held => Err(StudioError::Leased { id, holder }),
-        State::Unknown(reason) => Err(StudioError::LeaseUnclear { id, holder, reason }),
-        State::Dropped => Ok(()),
+#[derive(Debug)]
+pub(crate) struct Objection {
+    holder: agent::Id,
+    conflict: Option<Box<Conflict>>,
+}
+
+impl Objection {
+    fn for_holding(holder: &agent::Id) -> Self {
+        Self {
+            holder: holder.clone(),
+            conflict: None,
+        }
+    }
+
+    pub(crate) fn for_serving_another(holder: &agent::Id, conflict: Box<Conflict>) -> Self {
+        Self {
+            holder: holder.clone(),
+            conflict: Some(conflict),
+        }
+    }
+
+    fn unless_gone(self, id: &ticket::Id) -> Result<agent::Id, StudioError> {
+        let Self { holder, conflict } = self;
+        let unsure = match Presence::of(&holder) {
+            Ok(Presence::Gone) => return Ok(holder),
+            Ok(Presence::Live) => None,
+            Err(reason) => Some(reason),
+        };
+        let id = id.clone();
+        Err(match (conflict, unsure) {
+            (None, None) => StudioError::Leased { id, holder },
+            (None, Some(reason)) => StudioError::LeaseUnclear { id, holder, reason },
+            (Some(conflict), None) => StudioError::HolderServesAnother {
+                id,
+                holder,
+                conflict,
+            },
+            (Some(conflict), Some(reason)) => StudioError::HolderUnclear {
+                id,
+                holder,
+                conflict,
+                reason,
+            },
+        })
     }
 }
 

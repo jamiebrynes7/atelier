@@ -8,7 +8,7 @@ use crate::domain::agent;
 use crate::domain::repository::{Branch, Commit};
 use crate::domain::run::WorkspaceId;
 use crate::domain::worker::{Model, PermissionMode, Provider};
-use crate::paseo::plugin::WorkerLabel;
+use crate::paseo::labels::Labels;
 use crate::paseo::{Answer, Error};
 
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -73,16 +73,16 @@ impl Workspace {
             model,
             permission_mode,
             title,
-            label,
+            labels,
             prompt,
         } = agent;
         let (id, provider) = (self.id.to_string(), provider.to_string());
         let model = model.as_ref().map(ToString::to_string);
         let mode = permission_mode.as_ref().map(ToString::to_string);
-        let label = label.option();
+        let labels: Vec<_> = labels.options().collect();
         let mut args = vec!["run", "--no-wait", "--json", "--workspace", &id];
         args.extend(["--provider", &provider, "--title", title]);
-        args.extend(["--label", &label]);
+        args.extend(labels.iter().flat_map(|label| ["--label", label]));
         for (option, value) in [("--model", &model), ("--mode", &mode)] {
             if let Some(value) = value {
                 args.extend([option, value]);
@@ -115,7 +115,7 @@ pub(crate) struct NewAgent<'a> {
     pub(crate) model: Option<&'a Model>,
     pub(crate) permission_mode: Option<&'a PermissionMode>,
     pub(crate) title: &'a str,
-    pub(crate) label: &'a WorkerLabel,
+    pub(crate) labels: &'a Labels,
     pub(crate) prompt: &'a str,
 }
 

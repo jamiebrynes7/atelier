@@ -1,10 +1,12 @@
 pub(crate) mod archiving;
 pub mod chat;
 pub(crate) mod inspect;
+pub mod labels;
 pub(crate) mod listing;
 pub mod plugin;
 pub mod presence;
 pub(crate) mod provider;
+pub mod updating;
 pub(crate) mod workspace;
 
 use std::io;
