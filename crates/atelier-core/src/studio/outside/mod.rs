@@ -6,7 +6,7 @@ use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
 
-use crate::domain::history::{Event, Kind};
+use crate::domain::history::{Event, Key, Kind};
 use crate::domain::report::Report;
 use crate::domain::run::{self, Run};
 use crate::domain::{agent, repository, ticket};
@@ -99,9 +99,10 @@ pub(crate) struct Found {
     pub(crate) standing: Standing,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Standing {
     Current,
+    Closes(Vec<Key>),
     Past,
 }
 

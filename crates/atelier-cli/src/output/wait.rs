@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 
 use atelier_core::domain::history::{Event, Kind, Requested};
+use atelier_core::domain::prompt::Wants;
 use atelier_core::domain::questions::Questions;
 use atelier_core::domain::repository::PullRequest;
 use atelier_core::domain::{run, ticket};
@@ -12,6 +13,8 @@ use serde::Serialize;
 use crate::output::history::described;
 
 const ANSWERED_IN_CHAT: &str = "  the user answers in the worker's chat";
+const ANSWER_IS_IN_CHAT: &str = "  the answer is in the worker's chat";
+const END_IS_IN_CHAT: &str = "  how it ended is in the worker's chat";
 
 #[derive(Serialize)]
 struct WaitedJson<'a> {
@@ -52,13 +55,45 @@ enum UnrecordedJson<'a> {
     PermissionNeeded {
         tool: &'a str,
     },
-    QuestionAsked {
-        question: Option<&'a str>,
-        more: Option<usize>,
+    QuestionAsked(QuestionJson<'a>),
+    PromptClosed {
+        #[serde(flatten)]
+        prompt: PromptJson<'a>,
     },
     PrConflict {
         pr: &'a PullRequest,
     },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "prompt", rename_all = "snake_case")]
+enum PromptJson<'a> {
+    Permission { tool: &'a str },
+    Question(QuestionJson<'a>),
+}
+
+impl<'a> From<&'a Wants> for PromptJson<'a> {
+    fn from(wants: &'a Wants) -> Self {
+        match wants {
+            Wants::Permission { tool } => Self::Permission { tool },
+            Wants::Answer(asked) => Self::Question(asked.as_ref().into()),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct QuestionJson<'a> {
+    question: Option<&'a str>,
+    more: Option<usize>,
+}
+
+impl<'a> From<Option<&'a Questions>> for QuestionJson<'a> {
+    fn from(asked: Option<&'a Questions>) -> Self {
+        Self {
+            question: asked.map(|asked| asked.first.as_str()),
+            more: asked.map(|asked| asked.more),
+        }
+    }
 }
 
 impl<'a> From<&'a News> for NewsJson<'a> {
@@ -86,12 +121,14 @@ impl<'a> From<&'a News> for NewsJson<'a> {
                 What::ReportRefused(problems) => unrecorded(UnrecordedJson::ReportRefused {
                     problems: problems.list().iter().map(ToString::to_string).collect(),
                 }),
-                What::PermissionNeeded { tool } => {
+                What::PromptOpened(Wants::Permission { tool }) => {
                     unrecorded(UnrecordedJson::PermissionNeeded { tool })
                 }
-                What::QuestionAsked(asked) => unrecorded(UnrecordedJson::QuestionAsked {
-                    question: asked.as_ref().map(|asked| asked.first.as_str()),
-                    more: asked.as_ref().map(|asked| asked.more),
+                What::PromptOpened(Wants::Answer(asked)) => {
+                    unrecorded(UnrecordedJson::QuestionAsked(asked.as_ref().into()))
+                }
+                What::PromptClosed(wants) => unrecorded(UnrecordedJson::PromptClosed {
+                    prompt: wants.into(),
                 }),
                 What::Conflict(pr) => unrecorded(UnrecordedJson::PrConflict { pr }),
             },
@@ -139,6 +176,7 @@ fn news_text(out: &mut impl Write, news: &News) -> io::Result<()> {
                 Kind::RequestOpened(Requested { link: None, .. }) => {
                     writeln!(out, "{ANSWERED_IN_CHAT}")
                 }
+                Kind::RequestClosed(_) => writeln!(out, "{ANSWER_IS_IN_CHAT}"),
                 _ => Ok(()),
             }
         }
@@ -156,26 +194,38 @@ fn news_text(out: &mut impl Write, news: &News) -> io::Result<()> {
                 "the report of run {run} was not saved, because of:{problems}"
             )
         }
-        What::PermissionNeeded { tool } => {
+        What::PromptOpened(Wants::Permission { tool }) => {
             writeln!(
                 out,
                 "run {run}: its worker waits for permission to use {tool}"
             )
         }
-        What::QuestionAsked(asked) => {
-            write!(out, "run {run}: its worker asks the user ")?;
-            match asked {
-                None => writeln!(out, "a question")?,
-                Some(Questions { first, more: 0 }) => writeln!(out, "`{first}`")?,
-                Some(Questions { first, more: 1 }) => {
-                    writeln!(out, "`{first}` and 1 more question")?;
-                }
-                Some(Questions { first, more }) => {
-                    writeln!(out, "`{first}` and {more} more questions")?;
-                }
-            }
+        What::PromptOpened(Wants::Answer(asked)) => {
+            let asked = questions(asked.as_ref());
+            writeln!(out, "run {run}: its worker asks the user {asked}")?;
             writeln!(out, "{ANSWERED_IN_CHAT}")
         }
+        What::PromptClosed(wants) => {
+            write!(out, "run {run}: its worker no longer ")?;
+            match wants {
+                Wants::Permission { tool } => {
+                    writeln!(out, "waits for permission to use {tool}")?;
+                }
+                Wants::Answer(asked) => {
+                    writeln!(out, "asks the user {}", questions(asked.as_ref()))?;
+                }
+            }
+            writeln!(out, "{END_IS_IN_CHAT}")
+        }
         What::Conflict(pr) => writeln!(out, "run {run}: {pr} conflicts with its base branch"),
+    }
+}
+
+fn questions(asked: Option<&Questions>) -> String {
+    match asked {
+        None => "a question".to_owned(),
+        Some(Questions { first, more: 0 }) => format!("`{first}`"),
+        Some(Questions { first, more: 1 }) => format!("`{first}` and 1 more question"),
+        Some(Questions { first, more }) => format!("`{first}` and {more} more questions"),
     }
 }

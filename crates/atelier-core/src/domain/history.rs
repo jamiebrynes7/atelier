@@ -171,6 +171,10 @@ impl Kind {
         }
     }
 
+    pub(crate) fn is_trouble(&self) -> bool {
+        matches!(self, Self::WorkerFailed(_) | Self::WorkerStopped(_))
+    }
+
     pub fn run(&self) -> Option<&run::Id> {
         match self {
             Self::RunStarted(RunStart { run, .. })

@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::history::Key;
+use crate::domain::prompt::Wants;
 use crate::domain::repository::Commit;
 use crate::domain::{agent, run};
 use crate::storage::Storage;
@@ -31,6 +32,10 @@ pub(crate) enum Mark {
         run: run::Id,
         id: String,
     },
+    PromptClosed {
+        run: run::Id,
+        id: String,
+    },
     Conflict {
         run: run::Id,
         commit: Commit,
@@ -38,12 +43,27 @@ pub(crate) enum Mark {
 }
 
 impl Mark {
+    pub(crate) fn prompt(run: &run::Id, id: &str) -> Self {
+        Self::Prompt {
+            run: run.clone(),
+            id: id.to_owned(),
+        }
+    }
+
+    pub(crate) fn prompt_closed(run: &run::Id, id: &str) -> Self {
+        Self::PromptClosed {
+            run: run.clone(),
+            id: id.to_owned(),
+        }
+    }
+
     pub(crate) fn run(&self) -> Option<&run::Id> {
         match self {
             Self::Event(key) => key.run.as_ref(),
             Self::ReportRefused { run, .. }
             | Self::WorkerGone { run }
             | Self::Prompt { run, .. }
+            | Self::PromptClosed { run, .. }
             | Self::Conflict { run, .. } => Some(run),
         }
     }
@@ -54,6 +74,38 @@ pub(crate) struct Notes {
     pub(crate) returned: BTreeSet<Mark>,
     #[serde(default)]
     pub(crate) seen_working: BTreeMap<run::Id, Timestamp>,
+    #[serde(default)]
+    pub(crate) seen_requests: BTreeSet<Key>,
+    #[serde(default)]
+    pub(crate) seen_prompts: BTreeMap<run::Id, Vec<SeenPrompt>>,
+}
+
+impl Notes {
+    pub(crate) fn mark_returned(&mut self, mark: Mark) {
+        match mark {
+            Mark::PromptClosed { run, id } => {
+                self.returned.remove(&Mark::prompt(&run, &id));
+                if let Some(seen) = self.seen_prompts.get_mut(&run) {
+                    seen.retain(|prompt| prompt.id != id);
+                }
+            }
+            mark => {
+                self.returned.insert(mark);
+            }
+        }
+    }
+
+    pub(crate) fn has_told_as_open(&self, request: &Key) -> bool {
+        self.seen_requests.contains(request)
+            && self.returned.contains(&Mark::Event(request.clone()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SeenPrompt {
+    pub(crate) id: String,
+    pub(crate) wants: Wants,
+    pub(crate) reported_before: Option<Timestamp>,
 }
 
 #[derive(Debug)]
@@ -108,5 +160,32 @@ mod tests {
         };
         assert_eq!(mark, expected);
         assert_eq!(serde_json::to_value(mark).unwrap(), stored);
+    }
+
+    #[test]
+    fn notes_from_before_closings_were_told_keep_their_marks() {
+        let mark = json!({"of": "permission", "run": "t-8fd8-01", "id": "one"});
+        let stored = json!({"returned": [mark], "seen_working": {}});
+        let notes: Notes = serde_json::from_value(stored).unwrap();
+        assert_eq!(notes.returned.len(), 1);
+        assert!(notes.seen_requests.is_empty() && notes.seen_prompts.is_empty());
+    }
+
+    #[test]
+    fn what_was_seen_open_is_read_as_it_was_stored() {
+        let time = "2026-12-28T17:13:58.898Z";
+        let question = json!({"answer": {"first": "Red?", "more": 1}});
+        let stored = json!({
+            "returned": [{"of": "permission", "run": "t-8fd8-01", "id": "one"}],
+            "seen_working": {},
+            "seen_requests": [{"kind": "request_opened", "run": "t-8fd8-01", "time": time}],
+            "seen_prompts": {"t-8fd8-01": [
+                {"id": "one", "wants": {"permission": {"tool": "Bash"}}, "reported_before": null},
+                {"id": "two", "wants": question, "reported_before": time},
+                {"id": "three", "wants": {"answer": null}, "reported_before": null},
+            ]},
+        });
+        let notes: Notes = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(serde_json::to_value(notes).unwrap(), stored);
     }
 }

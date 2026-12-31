@@ -53,7 +53,7 @@ enum Command {
     Overview(OverviewArgs),
     #[command(
         about = "Wait until something happens to the runs of the calling thread",
-        long_about = "Wait until something happens to the runs that have not ended, on the tickets that the calling thread holds: a report, a request or a question for the user, CI that finished, a PR that was merged or closed or has a conflict, or a worker that failed, stopped without a report or needs a permission. Run it in the background and end the turn. A new report is checked and saved, as by `atelier run collect`. Most of what it returns is in the ticket's history, but not a permission or a question that a worker's prompt asks for. It checks every 30 seconds, and returns each event once, also one that happened while nothing was waiting. Without a run in flight it returns at once."
+        long_about = "Wait until something happens to the runs that have not ended, on the tickets that the calling thread holds: a report, a request or a question for the user, CI that finished, a PR that was merged or closed or has a conflict, or a worker that failed, stopped without a report or needs a permission. It also returns when a request, a question or a permission prompt that it returned as open is closed, unless the worker has reported, failed or stopped by then. Run it in the background and end the turn. A new report is checked and saved, as by `atelier run collect`. Most of what it returns is in the ticket's history, but not a permission or a question that a worker's prompt asks for, nor that such a prompt was closed. It checks every 30 seconds, and returns each event once, also one that happened while nothing was waiting. Without a run in flight it returns at once."
     )]
     Wait(WaitArgs),
     #[command(

@@ -68,6 +68,11 @@ impl Chat {
                 Some(ClosedRequest {
                     request: call.request().ok()?,
                     closed_at: next.at,
+                    closing: match next.tool {
+                        Tool::Request => Closing::Replaced,
+                        Tool::RequestDone => Closing::Done,
+                        Tool::Report => Closing::Reported,
+                    },
                 })
             })
             .collect()
@@ -85,6 +90,14 @@ impl Chat {
 pub(crate) struct ClosedRequest {
     pub(crate) request: Request,
     pub(crate) closed_at: Timestamp,
+    pub(crate) closing: Closing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Closing {
+    Done,
+    Replaced,
+    Reported,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -444,10 +457,15 @@ mod tests {
             .iter()
             .map(|closed| {
                 let minute = &closed.closed_at.to_string()[14..16];
-                format!("{} {minute}", closed.request.need.ask)
+                format!("{} {minute} {:?}", closed.request.need.ask, closed.closing)
             })
             .collect();
-        assert_eq!(closed, ["First? 02", "Second? 03", "Third? 05"]);
+        let expected = [
+            "First? 02 Replaced",
+            "Second? 03 Done",
+            "Third? 05 Reported",
+        ];
+        assert_eq!(closed, expected);
     }
 
     #[test]

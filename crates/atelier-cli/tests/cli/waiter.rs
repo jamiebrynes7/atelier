@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use atelier_core::clock::{Clock, Moment};
+use atelier_core::domain::prompt::Wants;
 use atelier_core::studio::Studio;
 use atelier_core::studio::waiting::news::{News, What};
 use atelier_core::studio::waiting::{End, INTERVAL};
@@ -119,8 +120,9 @@ fn summary(news: &News) -> String {
         What::Recorded(kind) => kind.to_string(),
         What::CiPassed { .. } => "ci_passed".to_owned(),
         What::ReportRefused(_) => "report_refused".to_owned(),
-        What::PermissionNeeded { .. } => "permission_needed".to_owned(),
-        What::QuestionAsked(_) => "question_asked".to_owned(),
+        What::PromptOpened(Wants::Permission { .. }) => "permission_needed".to_owned(),
+        What::PromptOpened(Wants::Answer(_)) => "question_asked".to_owned(),
+        What::PromptClosed(_) => "prompt_closed".to_owned(),
         What::Conflict(_) => "pr_conflict".to_owned(),
     };
     format!("{run} {what}")

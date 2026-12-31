@@ -1,4 +1,4 @@
-use crate::domain::questions::Questions;
+use crate::domain::prompt::Wants;
 use crate::paseo::chat::Chat;
 use crate::paseo::inspect::Permission;
 
@@ -15,12 +15,6 @@ const PREFIXES_OF_QUESTIONS: [&str; 2] = ["Pi ", "OMP "];
 pub(crate) struct Prompt {
     pub(crate) id: String,
     pub(crate) wants: Wants,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Wants {
-    Permission { tool: String },
-    Answer(Option<Questions>),
 }
 
 impl Prompt {

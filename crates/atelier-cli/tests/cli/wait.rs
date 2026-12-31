@@ -66,6 +66,28 @@ fn kinds(worker: &Worker) -> Vec<String> {
     events.iter().map(kind).collect()
 }
 
+fn prompts(worker: &Worker, pending: &Value) {
+    let pending = json!({"PendingPermissions": pending});
+    let paseo = &worker.dispatcher.sandbox.paseo;
+    paseo.change(&worker.agent, &pending);
+}
+
+fn bash_prompt() -> Value {
+    json!([{"id": "one", "tool": "Bash"}])
+}
+
+fn asks_twice(worker: &Worker) {
+    worker.asks(1, "question", "Which date?", None);
+    prompts(worker, &bash_prompt());
+    let ended = Waiter::start(worker.dispatcher.sandbox).ended();
+    assert_eq!(ended, "01 request_opened, 01 permission_needed");
+}
+
+fn closes_both(worker: &Worker, minute: u8) {
+    worker.calls(minute, "atelier_request_done", &json!({}));
+    prompts(worker, &json!([]));
+}
+
 fn dirty_history(dispatcher: &Dispatcher) -> String {
     let path = format!("{}/history.jsonl", dispatcher.folder);
     let content = dispatcher.sandbox.read(&path);
@@ -218,6 +240,255 @@ fn every_request_is_recorded_and_only_an_open_one_is_returned() {
 }
 
 #[test]
+fn what_was_returned_as_open_is_returned_once_when_it_is_closed() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    asks_twice(&worker);
+    assert_nothing_new(&sandbox);
+    closes_both(&worker, 2);
+
+    let killed = Waiter::start_with(&sandbox, Printed::KilledBefore, None);
+    assert_eq!(killed.ended(), "01 request_closed, 01 prompt_closed");
+    let events = wait(&sandbox)["events"].clone();
+    let request = json!({
+        "ticket": dispatcher.ticket,
+        "time": time(2),
+        "kind": "request_closed",
+        "run": worker.id(),
+        "request": "question",
+        "ask": "Which date?",
+    });
+    let prompt = json!({
+        "ticket": dispatcher.ticket,
+        "time": events[0]["time"],
+        "kind": "prompt_closed",
+        "run": worker.id(),
+        "prompt": "permission",
+        "tool": "Bash",
+    });
+    assert_eq!(events, json!([prompt, request]));
+    assert_nothing_new(&sandbox);
+    assert_eq!(kinds(&worker), ["request_opened", "request_closed"]);
+
+    worker.asks(3, "question", "Which colour?", None);
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 request_opened");
+    worker.calls(4, "atelier_request_done", &json!({}));
+    let text = sandbox.succeed_as(ALICE, &["wait", "--timeout", "0s"]);
+    let line =
+        "no longer asks the user, question: Which colour?\n  the answer is in the worker's chat\n";
+    assert!(text.contains(line) && text.contains(&worker.id()), "{text}");
+}
+
+#[test]
+fn what_was_never_returned_as_open_closes_silently() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    worker.asks(1, "question", "Which date?", None);
+    worker.calls(2, "atelier_request_done", &json!({}));
+    assert_nothing_new(&sandbox);
+    assert_eq!(kinds(&worker), ["request_opened", "request_closed"]);
+
+    worker.asks(3, "question", "Which colour?", None);
+    prompts(&worker, &bash_prompt());
+    let killed = Waiter::start_with(&sandbox, Printed::KilledBefore, None);
+    assert_eq!(killed.ended(), "01 request_opened, 01 permission_needed");
+    closes_both(&worker, 4);
+    assert_nothing_new(&sandbox);
+}
+
+#[test]
+fn a_replaced_request_is_not_returned_as_closed_but_one_that_was_done_is() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    worker.asks(1, "question", "Which date?", None);
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 request_opened");
+    worker.asks(2, "question", "Which colour?", None);
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 request_opened");
+    worker.calls(3, "atelier_request_done", &json!({}));
+    worker.asks(4, "question", "Which size?", None);
+    let events = wait(&sandbox)["events"].clone();
+    let events = events.as_array().unwrap().iter();
+    let told: Vec<_> = events
+        .map(|event| (&event["kind"], &event["ask"]))
+        .collect();
+    let expected = [
+        (&json!("request_closed"), &json!("Which colour?")),
+        (&json!("request_opened"), &json!("Which size?")),
+    ];
+    assert_eq!(told, expected);
+    assert_nothing_new(&sandbox);
+}
+
+#[test]
+fn a_request_that_replaced_one_returned_as_open_is_returned_when_it_is_closed() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    worker.asks(1, "question", "Which date?", None);
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 request_opened");
+    worker.asks(2, "question", "Which colour?", None);
+    let killed = Waiter::start_with(&sandbox, Printed::KilledBefore, None);
+    assert_eq!(killed.ended(), "01 request_opened");
+    worker.asks(3, "question", "Which size?", None);
+    worker.calls(4, "atelier_request_done", &json!({}));
+    let events = wait(&sandbox)["events"].clone();
+    assert_eq!(events.as_array().unwrap().len(), 1);
+    assert_eq!(events[0]["kind"], "request_closed");
+    assert_eq!(events[0]["ask"], "Which size?");
+    assert_nothing_new(&sandbox);
+}
+
+#[test]
+fn a_report_says_by_itself_that_nothing_is_open_any_more() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready_probe(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    asks_twice(&worker);
+    closes_both(&worker, 2);
+    worker.reports(3, &probe("answered"));
+    assert_nothing_new(&sandbox);
+    sandbox.paseo.end_turn(&worker.agent);
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 answered");
+}
+
+#[test]
+fn a_report_hides_the_closing_of_a_prompt_that_was_still_pending_when_it_was_made() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    prompts(&worker, &bash_prompt());
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 permission_needed");
+    worker.reports(1, &change("completed"));
+    assert_nothing_new(&sandbox);
+    prompts(&worker, &json!([]));
+    assert_nothing_new(&sandbox);
+}
+
+#[test]
+fn a_closing_outlasts_trouble_that_was_not_returned() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    asks_twice(&worker);
+    closes_both(&worker, 2);
+    sandbox.paseo.set(&worker.agent, Agent::Failed);
+    let killed = Waiter::start_with(&sandbox, Printed::KilledBefore, None);
+    assert_eq!(killed.ended(), "01 worker_failed");
+    sandbox.paseo.set(&worker.agent, Agent::Running);
+    let ended = Waiter::start(&sandbox).ended();
+    assert_eq!(ended, "01 request_closed, 01 prompt_closed");
+}
+
+#[test]
+fn a_closing_after_trouble_that_was_returned_waits_until_the_worker_goes_on() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    asks_twice(&worker);
+    sandbox.paseo.set(&worker.agent, Agent::Failed);
+    prompts(&worker, &bash_prompt());
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 worker_failed");
+    closes_both(&worker, 2);
+    assert_nothing_new(&sandbox);
+    sandbox.paseo.set(&worker.agent, Agent::Running);
+    let ended = Waiter::start(&sandbox).ended();
+    assert_eq!(ended, "01 request_closed, 01 prompt_closed");
+}
+
+#[test]
+fn a_prompt_that_is_pending_again_after_its_closing_was_returned_is_new() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    prompts(&worker, &bash_prompt());
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 permission_needed");
+    prompts(&worker, &json!([]));
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 prompt_closed");
+    prompts(&worker, &bash_prompt());
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 permission_needed");
+}
+
+#[test]
+fn a_prompt_that_is_pending_again_after_its_worker_was_gone_is_new() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    prompts(&worker, &bash_prompt());
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 permission_needed");
+    sandbox.paseo.set(&worker.agent, Agent::Archived);
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 worker_stopped");
+    sandbox.paseo.set(&worker.agent, Agent::Running);
+    prompts(&worker, &bash_prompt());
+    assert_eq!(Waiter::start(&sandbox).ended(), "01 permission_needed");
+}
+
+#[test]
+fn a_report_from_before_a_question_does_not_hide_that_it_was_closed() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = delivered(&dispatcher);
+    worker.asks(2, "question", "Which date?", None);
+    prompts(&worker, &bash_prompt());
+    let ended = Waiter::start(&sandbox).ended();
+    assert_eq!(ended, "01 request_opened, 01 permission_needed");
+    closes_both(&worker, 3);
+    let ended = Waiter::start(&sandbox).ended();
+    assert_eq!(ended, "01 request_closed, 01 prompt_closed");
+}
+
+#[test]
+fn trouble_says_by_itself_that_nothing_is_open_any_more() {
+    for (state, trouble) in [
+        (Agent::Failed, "01 worker_failed"),
+        (Agent::Archived, "01 worker_stopped"),
+        (Agent::Deleted, "01 worker_stopped"),
+    ] {
+        let sandbox = sandbox();
+        let dispatcher = Dispatcher::ready(&sandbox);
+        let worker = Worker::start(&dispatcher);
+        asks_twice(&worker);
+        closes_both(&worker, 2);
+        sandbox.paseo.set(&worker.agent, state);
+        assert_eq!(Waiter::start(&sandbox).ended(), trouble);
+        if !matches!(state, Agent::Deleted) {
+            sandbox.paseo.set(&worker.agent, Agent::Running);
+        }
+        assert_nothing_new(&sandbox);
+    }
+}
+
+#[test]
+fn after_an_update_only_what_is_still_seen_open_is_returned_when_it_is_closed() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    let file = format!(".git/atelier-waits/{ALICE}.json");
+    let update = || {
+        let mut notes: Value = serde_json::from_str(&sandbox.read(&file)).unwrap();
+        let notes = notes.as_object_mut().unwrap();
+        notes.retain(|field, _| ["returned", "seen_working"].contains(&field.as_str()));
+        sandbox.write(&file, &json!(notes).to_string());
+    };
+    asks_twice(&worker);
+    update();
+    closes_both(&worker, 2);
+    assert_nothing_new(&sandbox);
+
+    worker.asks(3, "question", "Which colour?", None);
+    prompts(&worker, &json!([{"id": "two", "tool": "Bash"}]));
+    let ended = Waiter::start(&sandbox).ended();
+    assert_eq!(ended, "01 request_opened, 01 permission_needed");
+    update();
+    assert_nothing_new(&sandbox);
+    closes_both(&worker, 4);
+    let ended = Waiter::start(&sandbox).ended();
+    assert_eq!(ended, "01 request_closed, 01 prompt_closed");
+}
+
+#[test]
 fn ci_is_finished_when_two_checks_in_a_row_show_the_same_result() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
@@ -338,13 +609,18 @@ fn a_worker_at_a_permission_prompt_is_returned_once_for_each_prompt() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let worker = Worker::start(&dispatcher);
-    for id in ["one", "two"] {
-        let pending = json!({"PendingPermissions": [{"id": id, "tool": "Bash"}]});
-        sandbox.paseo.change(&worker.agent, &pending);
+    for (id, kinds) in [
+        ("one", &["permission_needed"][..]),
+        ("two", &["prompt_closed", "permission_needed"]),
+    ] {
+        prompts(&worker, &json!([{"id": id, "tool": "Bash"}]));
         let events = wait(&sandbox)["events"].clone();
-        assert_eq!(events[0]["kind"], "permission_needed");
-        assert_eq!(events[0]["tool"], "Bash");
-        assert_eq!(events[0]["run"], *worker.id());
+        assert_eq!(events.as_array().unwrap().len(), kinds.len());
+        for (event, kind) in events.as_array().unwrap().iter().zip(kinds) {
+            assert_eq!(event["kind"], *kind);
+            assert_eq!(event["tool"], "Bash");
+            assert_eq!(event["run"], *worker.id());
+        }
         assert_nothing_new(&sandbox);
     }
     assert!(worker.events().is_empty());
@@ -361,10 +637,7 @@ fn a_question_in_a_prompt_is_returned_once_with_its_text() {
         asked["name"] = json!("AskUserQuestion");
         sandbox.paseo.log(&worker.agent, &asked);
     };
-    let pending = |prompts: Value| {
-        let pending = json!({"PendingPermissions": prompts});
-        sandbox.paseo.change(&worker.agent, &pending);
-    };
+    let pending = |pending: Value| prompts(&worker, &pending);
     asks(json!([{"question": "Red?"}, {"question": "Large?"}, {"question": "Bold?"}]));
     asks(json!([{"question": "Tea?"}]));
     pending(json!([prompt("one"), {"id": "two", "tool": "Bash"}, prompt("three"), prompt("four")]));
@@ -374,6 +647,18 @@ fn a_question_in_a_prompt_is_returned_once_with_its_text() {
         "waits for permission to use Bash\n",
         "asks the user `Tea?`\n",
         "asks the user a question\n",
+    ] {
+        assert!(text.contains(line), "{line} is not in: {text}");
+    }
+    assert_nothing_new(&sandbox);
+
+    pending(json!([]));
+    let text = sandbox.succeed_as(ALICE, &["wait", "--timeout", "0s"]);
+    for line in [
+        "no longer asks the user `Red?` and 2 more questions\n  how it ended is in the worker's chat\n",
+        "no longer waits for permission to use Bash\n  how it ended is in the worker's chat\n",
+        "no longer asks the user `Tea?`\n",
+        "no longer asks the user a question\n",
     ] {
         assert!(text.contains(line), "{line} is not in: {text}");
     }
