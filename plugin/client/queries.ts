@@ -1,11 +1,14 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
 import { type History, readHistory, readRun, type ShownRun } from "../shared/history.ts";
+import type { Need } from "../shared/standing.ts";
 import { listStudios, type Overview, readOverview, type Studio } from "../shared/studios.ts";
+import type { ListedAgent } from "./agents.ts";
 import { keepingLast } from "./latest.ts";
 
 const ASKING = { networkMode: "always", retry: false } as const;
-const POLLING = { refetchInterval: 3_000, ...ASKING } as const;
+const POLL_EVERY_MS = 3_000;
+const POLLING = { refetchInterval: POLL_EVERY_MS, ...ASKING } as const;
 
 export const HISTORY_EVERY_MS = 30_000;
 
@@ -17,6 +20,16 @@ export function studiosQuery(list: () => Promise<Studio[]>) {
 
 export function overviewQuery({ directory }: Studio, ask: Ask<{ directory: string }, Overview>) {
   return queryOptions({ queryKey: [readOverview.name, directory], queryFn: keepingLast(() => ask({ directory })), ...POLLING });
+}
+
+export function questionQuery({ ref }: Pick<ListedAgent, "ref">, read: () => Promise<Need | null>) {
+  return queryOptions({
+    queryKey: ["open question", ref.key],
+    queryFn: read,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: ({ state }) => (state.data === undefined ? POLL_EVERY_MS : false),
+    ...ASKING,
+  });
 }
 
 export function historyQuery(of: { directory: string; ticket: string }, ask: Ask<typeof of, History>) {

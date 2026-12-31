@@ -346,16 +346,26 @@ not converted.
 - A sidebar view, which is drawn once for all hosts, can call the server half of the plugin that
   registered it, and a view that is registered late is still drawn.
 - The agents that `useAgents` and `useAgent` return have their metadata, background work and pending
-  permissions, on every host that the app is connected to. While a question or permission is open, the agent's
-  `status` is `running` and its `attentionReason` is `null`. `AskUserQuestion` is one of kind `question`, with
-  its text as the title, and a permission has the tool's name and a `detail`, such as the command.
+  permissions, on every host that the app is connected to. While a question or permission of the agent's own
+  turn is open, its `status` is `running` and its `attentionReason` is `null`. A background subagent can ask
+  for a permission after that turn ended, and then the `status` is `idle`. `AskUserQuestion` is one of kind
+  `question`, with its text as the title, and a permission has the tool's name and a `detail`, such as the
+  command.
+- The app keeps its agents in the browser between loads, but saves each with an empty `pendingPermissions`.
+  After a reload it asks the host only for agents that changed since, so a question or permission that was open
+  before is missing from `useAgents` until the agent changes or its chat is opened. The saved status, unread
+  mark, background work, labels and metadata are complete.
+- `paseo.agents.ref(ref).refresh()` returns the agent as its host has it, and leaves what `useAgents` gives as
+  it was. So the plugin asks once for each agent that isn't closed and hasn't changed since the app loaded.
+  That is enough, because a prompt that opens or closes changes the agent's `updatedAt`, and the app hears of it.
 - Background work doesn't include an agent's own subagents. `providerSubagents.list()` does, with a status,
   and Paseo starts a new turn of the agent when a subagent ends.
 - `agent.turn.before` and `agent.turn.after` also run for the turns that background work or a subagent
   starts. A restart of the daemon in the middle of a turn runs no `agent.turn.after`.
 - A refused tool call has the status `failed` in the timeline.
 - `clearAttention()` in `agent.turn.after` clears an agent's unread mark at once, and Paseo doesn't set it again
-  until the agent ends another turn. While a question or permission is open, the agent isn't marked unread.
+  until the agent ends another turn. While a question or permission of the agent's own turn is open, the agent
+  isn't marked unread.
 
 From Paseo's documentation, not tested:
 

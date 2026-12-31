@@ -4,7 +4,8 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
 import type { History } from "../shared/history.ts";
 import type { Overview, Studio } from "../shared/studios.ts";
-import { historyQuery, overviewQuery, runQuery, studiosQuery } from "./queries.ts";
+import { historyQuery, overviewQuery, questionQuery, runQuery, studiosQuery } from "./queries.ts";
+import { agent } from "./testing.ts";
 
 const STUDIO: Studio = { directory: "/work", name: "Work" };
 
@@ -65,4 +66,20 @@ test("a report is asked for once, and again only if that failed or there is a ne
   assert.equal(answers.length, 1);
   await unfold("11:00");
   assert.equal(answers.length, 0);
+});
+
+test("an agent is asked for its question until its host answers", async (t) => {
+  const question = { text: "Which one?", since: "10:00" };
+  for (const answer of [question, null]) {
+    const answers = [Promise.reject(new Error("offline")), Promise.resolve(answer)];
+    const observer = new QueryObserver(clientFor(t), questionQuery(agent("a"), () => answers.shift()!));
+    const isAskedAgain = () => {
+      const { refetchInterval } = observer.options;
+      return typeof refetchInterval === "function" && refetchInterval(observer.getCurrentQuery()) !== false;
+    };
+    await observer.refetch();
+    assert.equal(isAskedAgain(), true);
+    assert.deepEqual((await observer.refetch()).data, answer);
+    assert.equal(isAskedAgain(), false);
+  }
 });
