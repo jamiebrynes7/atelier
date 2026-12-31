@@ -1,4 +1,4 @@
-import { labelsIn } from "../shared/labels.ts";
+import { labelsIn, roleIn } from "../shared/labels.ts";
 import { notesIn } from "../shared/notes.ts";
 import { questionTextOf } from "../shared/question.ts";
 import { isIdle, type Judged, runStanding, threadStanding } from "../shared/standing.ts";
@@ -24,19 +24,18 @@ export async function clearUnlessNeeded({ paseo, agentId, note, outcome, isNewes
     const ref = paseo.agents.ref(agentId);
     const snapshot = (await ref.refresh())?.agent;
     if (!snapshot || !isIdle(snapshot)) return;
-    const { run, studio, workstream } = labelsIn(snapshot.labels);
-    const isWorker = run !== undefined;
-    const isThread = !isWorker && (studio !== undefined || workstream !== undefined);
-    if (!isWorker && !isThread) return;
+    const labels = labelsIn(snapshot.labels);
+    const role = roleIn(labels);
+    if (role === null) return;
     const { status, attentionReason = null, requiresAttention = false, backgroundWork = { count: 0 }, createdAt } = snapshot;
     const [pending] = snapshot.pendingPermissions;
     const question = pending ? { text: questionTextOf(pending), since: note.ended_at } : null;
     const notes = { ...notesIn(snapshot.metadata ?? {}), turn: note };
     const agent: Judged = { status, attentionReason, requiresAttention, backgroundWork, createdAt, question, notes };
     const title = snapshot.title ?? agentId;
-    const needsUser = isWorker
+    const needsUser = role === "worker"
       ? runStanding(agent, { title, stage: null }, EVENTUALLY).need !== null
-      : await threadNeedsUser(agent, title, () => holdingsOf(paseo, agentId, studio));
+      : await threadNeedsUser(agent, title, () => holdingsOf(paseo, agentId, labels.studio));
     if (needsUser || !isNewest()) return;
     await ref.clearAttention();
   } catch (error) {
@@ -58,7 +57,7 @@ async function holdingsOf(paseo: Paseo, thread: string, labelled: string | undef
   const answers = await Promise.all([...directories].map(overviewOf));
   const overviews = answers.map((answer) => {
     if (answer.status === "failed") throw new Error(answer.error);
-    return answer.overview;
+    return answer.value;
   });
   const isHeld = (held: { thread: string | null }) => held.thread === thread;
   return { holdsLease: overviews.some(({ leases }) => leases.some(isHeld)), hasRuns: overviews.some(({ runs }) => runs.some(isHeld)) };

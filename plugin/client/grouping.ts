@@ -89,6 +89,23 @@ export function grouped<Known extends KnownStudio>(agents: readonly ListedAgent[
   return { studios: studios.map((studio) => ({ of: studio, ...groupsOf(studio, threads, loose) })), others };
 }
 
+const URGENCY = ["failed", "needs you", "running", "accepted", "waiting", "idle"] as const satisfies readonly Standing["state"][];
+
+export type Dotted = (typeof URGENCY)[number];
+
+export function spoken(state: Run["state"]): string {
+  return state === "accepted" ? "ready to merge" : state;
+}
+
+export function dotOf({ agent, state }: Run): Dotted {
+  return agent ? state : "idle";
+}
+
+export function mostUrgent(runs: readonly Run[]): Dotted {
+  const dots = runs.map(dotOf);
+  return URGENCY.find((dot) => dots.includes(dot)) ?? "idle";
+}
+
 export function runsThat(is: Standing["state"], runs: readonly Run[]): number {
   return runs.filter(({ state }) => state === is).length;
 }
@@ -134,6 +151,10 @@ function holderOf(agent: ListedAgent, studios: readonly KnownStudio[]): Holder |
   if (!place) return null;
   const title = agent.title || (leased ?? held[0])?.ticket.title || agent.provider;
   return { ...place, agent, title, holdsLease: held.length > 0, runs: [] };
+}
+
+export function threadTitleOf(agent: ListedAgent, studios: readonly KnownStudio[]): string | null {
+  return holderOf(agent, studios)?.title ?? null;
 }
 
 function labelledPlace({ labels }: ListedAgent, own: KnownStudio | undefined, studios: readonly KnownStudio[]): Place | null {

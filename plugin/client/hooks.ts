@@ -1,4 +1,4 @@
-import { useAgents, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useAgent, useAgents, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { sections, toggled } from "../shared/sections.ts";
@@ -25,16 +25,31 @@ export function useListedAgents(): ListedAgent[] {
   return agentsIn(useAgents({ where: ({ background }) => !background, groupBy: groupKeyOf }));
 }
 
-export function useStudios(): { error: string | null; studios: (StudioHeader & KnownStudio)[] } {
+export function useAgentIn(listed: readonly ListedAgent[], id: string | null): ListedAgent | null {
+  const unlisted = useAgent(id ?? "", (agent) => JSON.stringify({ ref: agent.ref, key: groupKeyOf(agent) }));
+  const found = listed.find(({ ref }) => ref.id === id);
+  if (found || unlisted === null) return found ?? null;
+  const { ref, key } = JSON.parse(unlisted) as { ref: ListedAgent["ref"]; key: string };
+  return agentsIn([{ key, items: [ref] }])[0] ?? null;
+}
+
+interface KnownStudios {
+  error: string | null;
+  isAnswered: boolean;
+  studios: (StudioHeader & KnownStudio)[];
+}
+
+export function useStudios({ enabled }: { enabled: boolean } = { enabled: true }): KnownStudios {
   const list = useRpc(listStudios);
   const ask = useRpc(readOverview);
-  const { data: studios, error } = useQuery(studiosQuery(() => list({})));
-  const answers = useQueries({ queries: studios.map((studio) => overviewQuery(studio, ask)) });
+  const { data: studios, error, isFetched } = useQuery({ ...studiosQuery(() => list({})), enabled });
+  const answers = useQueries({ queries: studios.map((studio) => ({ ...overviewQuery(studio, ask), enabled })) });
   const asked = studios.map((studio, index) => ({ studio, answer: answers[index]?.data }));
   const shown = studiosToShow(asked, error && error.message);
   const titles = useLastTitles(shown.studios);
   return {
     error: shown.error,
+    isAnswered: isFetched && (error === null || studios.length > 0),
     studios: shown.studios.map((header) => ({ ...header, titles: titles[header.studio.directory] ?? NO_TITLES })),
   };
 }

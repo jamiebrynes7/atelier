@@ -1,32 +1,29 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import type { PluginClientContext, PluginSidebarViewContribution } from "@getpaseo/plugin/client";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { Studio } from "../shared/studios.ts";
 import { ASK_AGAIN_MS, offerWhereStudiosAre } from "./offer.ts";
 
-const VIEW: PluginSidebarViewContribution = { id: "atelier", title: "Atelier", Component: () => null };
 const STUDIO: Studio = { directory: "/work", name: "Work" };
 
 function host(ask: () => Promise<Studio[]>) {
   const offered: unknown[] = [];
-  const client = {
-    rpc: ask,
-    addSidebarView(view: unknown) {
-      offered.push(view);
-      return () => void offered.splice(0);
-    },
-  } as unknown as PluginClientContext;
-  return { offered, client };
+  const client = { rpc: ask } as unknown as PluginClientContext;
+  const add = () => {
+    offered.push("the view");
+    return () => void offered.splice(0);
+  };
+  return { offered, offer: () => offerWhereStudiosAre(client, add) };
 }
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a host with a studio offers the view until the plugin stops", async () => {
-  const { offered, client } = host(async () => [STUDIO]);
-  const stop = offerWhereStudiosAre(client, VIEW);
+  const { offered, offer } = host(async () => [STUDIO]);
+  const stop = offer();
   assert.deepEqual(offered, []);
   await settled();
-  assert.deepEqual(offered, [VIEW]);
+  assert.deepEqual(offered, ["the view"]);
   await stop();
   assert.deepEqual(offered, []);
 });
@@ -36,8 +33,8 @@ test("a host without a studio is asked again until it has one", async (t) => {
   t.after(() => mock.timers.reset());
   t.mock.method(console, "error", () => {});
   const answers = [async () => [], async () => Promise.reject(new Error("offline")), async () => [STUDIO]];
-  const { offered, client } = host(() => answers.shift()!());
-  offerWhereStudiosAre(client, VIEW);
+  const { offered, offer } = host(() => answers.shift()!());
+  offer();
   for (const left of [2, 1]) {
     await settled();
     assert.equal(answers.length, left);
@@ -45,14 +42,14 @@ test("a host without a studio is asked again until it has one", async (t) => {
     mock.timers.tick(ASK_AGAIN_MS);
   }
   await settled();
-  assert.deepEqual(offered, [VIEW]);
+  assert.deepEqual(offered, ["the view"]);
   mock.timers.tick(ASK_AGAIN_MS);
   assert.equal(answers.length, 0);
 });
 
 test("nothing is offered once the plugin has stopped", async () => {
-  const { offered, client } = host(async () => [STUDIO]);
-  await offerWhereStudiosAre(client, VIEW)();
+  const { offered, offer } = host(async () => [STUDIO]);
+  await offer()();
   await settled();
   assert.deepEqual(offered, []);
 });

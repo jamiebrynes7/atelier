@@ -1,11 +1,11 @@
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { type ReactNode, useRef } from "react";
+import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Standing } from "../shared/standing.ts";
 import type { AgentState } from "./state.ts";
 
-type Look = Pick<PluginSidebarViewProps, "theme" | "layout">;
+export type Look = Pick<PluginSidebarViewProps, "theme" | "layout">;
 
 const RUNNING_BLUE = "#3b93e8";
 const ERROR_LINES = 3;
@@ -27,12 +27,14 @@ interface PressableRowProps {
   expanded?: boolean;
   selected?: boolean;
   onPress: (() => void) | undefined;
+  onHold?: () => void;
   trailing?: ReactNode;
   children: ReactNode;
 }
 
-export function PressableRow({ view, label, depth = 0, expanded, selected, onPress, trailing, children }: PressableRowProps) {
+export function PressableRow({ view, label, depth = 0, expanded, selected, onPress, onHold, trailing, children }: PressableRowProps) {
   const highlight = { backgroundColor: view.theme.colors.border };
+  const hold = useHold(onHold);
   return (
     <View style={[styles.line, selected && highlight]}>
       <Pressable
@@ -40,18 +42,49 @@ export function PressableRow({ view, label, depth = 0, expanded, selected, onPre
         accessibilityLabel={label}
         aria-expanded={expanded}
         aria-selected={selected}
-        disabled={!onPress}
+        disabled={!onPress && !onHold}
         onPress={onPress}
+        {...hold}
         style={({ pressed }) => [styles.row, styles.pressable, heightOf(view), { paddingLeft: EDGE + depth * INDENT }, pressed && highlight]}
       >
-        {Array.from({ length: depth }, (_, level) => (
-          <View key={level} style={[styles.guide, { left: EDGE + level * INDENT + DOT_COLUMN / 2, backgroundColor: view.theme.colors.foregroundMuted }]} />
-        ))}
+        <Guides view={view} depth={depth} />
         {children}
       </Pressable>
       {trailing}
     </View>
   );
+}
+
+function Guides({ view, depth }: { view: Look; depth: number }) {
+  return Array.from({ length: depth }, (_, level) => (
+    <View key={level} style={[styles.guide, { left: EDGE + level * INDENT + DOT_COLUMN / 2, backgroundColor: view.theme.colors.foregroundMuted }]} />
+  ));
+}
+
+function useHold(open: (() => void) | undefined): object {
+  const heldAt = useRef<Point | null>(null);
+  if (!open) return {};
+  return {
+    onLongPress({ nativeEvent }: GestureResponderEvent) {
+      heldAt.current = nativeEvent;
+    },
+    onPressOut({ nativeEvent }: GestureResponderEvent) {
+      if (heldAt.current && isNear(heldAt.current, nativeEvent)) open();
+      heldAt.current = null;
+    },
+    onContextMenu(event: { preventDefault(): void; nativeEvent: { pointerType?: string } }) {
+      event.preventDefault();
+      if (event.nativeEvent.pointerType !== "touch") open();
+    },
+  };
+}
+
+type Point = Pick<GestureResponderEvent["nativeEvent"], "pageX" | "pageY">;
+
+const HELD_WITHIN = 6;
+
+function isNear(from: Point, to: Point): boolean {
+  return Math.hypot(to.pageX - from.pageX, to.pageY - from.pageY) <= HELD_WITHIN;
 }
 
 interface CountButtonProps {
@@ -84,6 +117,10 @@ export function Chevron({ view, expanded }: { view: Look; expanded: boolean }) {
   return <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />;
 }
 
+export function FirstLine({ children }: { children: ReactNode }) {
+  return <View style={[styles.firstLine, styles.wide]}>{children}</View>;
+}
+
 export function TwoLines({ first, second }: { first: ReactNode; second: ReactNode }) {
   return (
     <View style={styles.twoLines}>
@@ -107,7 +144,7 @@ export function Place({ view, ticket, repository, host, note }: PlaceProps) {
       <Text style={mutedText(view)}>{ticket}</Text>
       {repository !== null && <WithIcon view={view} icon="FolderGit2" text={repository} />}
       {host !== null && <WithIcon view={view} icon="Laptop" text={host} />}
-      {note !== null && <Text style={[mutedText(view), styles.note]}>{note}</Text>}
+      {note !== null && <Text style={[mutedText(view), styles.placeNote]}>{note}</Text>}
     </View>
   );
 }
@@ -123,9 +160,13 @@ function WithIcon({ view, icon, text }: { view: Look; icon: "FolderGit2" | "Lapt
   );
 }
 
-export function Title({ view, text, lines = 1 }: { view: Look; text: string; lines?: number }) {
+type Tone = "plain" | "muted" | "warning" | "danger";
+
+export function Title({ view, text, lines = 1, tone = "plain" }: { view: Look; text: string; lines?: number; tone?: Tone }) {
+  const { foreground, foregroundMuted, statusWarning, statusDanger } = view.theme.colors;
+  const color = { plain: foreground, muted: foregroundMuted, warning: statusWarning, danger: statusDanger }[tone];
   return (
-    <Text numberOfLines={lines} style={[styles.title, { color: view.theme.colors.foreground, fontSize: titleSize(view), lineHeight: titleLine(view) }]}>
+    <Text numberOfLines={lines} style={[styles.title, { color, fontSize: titleSize(view), lineHeight: titleLine(view) }]}>
       {text}
     </Text>
   );
@@ -151,16 +192,18 @@ export function Heading({ view, text }: { view: Look; text: string }) {
   );
 }
 
-export function StudioHeading({ view, text }: { view: Look; text: string }) {
-  return (
+export function LargeHeading({ view, text, lines = 1, onHold }: { view: Look; text: string; lines?: number; onHold?: () => void }) {
+  const hold = useHold(onHold);
+  const heading = (
     <Text
       accessibilityRole="header"
-      numberOfLines={1}
-      style={[styles.heading, styles.studio, { color: view.theme.colors.foreground, fontSize: titleSize(view) }]}
+      numberOfLines={lines}
+      style={[styles.heading, styles.large, { color: view.theme.colors.foreground, fontSize: titleSize(view) }]}
     >
       {text}
     </Text>
   );
+  return onHold ? <Pressable {...hold}>{heading}</Pressable> : heading;
 }
 
 export function ErrorLine({ view, text }: { view: Look; text: string }) {
@@ -168,6 +211,36 @@ export function ErrorLine({ view, text }: { view: Look; text: string }) {
     <Text accessibilityRole="alert" numberOfLines={ERROR_LINES} style={[styles.error, mutedText(view), { color: view.theme.colors.statusDanger }]}>
       {text}
     </Text>
+  );
+}
+
+export function Note({ view, text, depth = 0 }: { view: Look; text: string; depth?: number }) {
+  return (
+    <View style={[styles.note, { paddingLeft: EDGE + depth * INDENT }]}>
+      <Guides view={view} depth={depth} />
+      <Text style={mutedText(view)}>{text}</Text>
+    </View>
+  );
+}
+
+export function Passage({ view, heading, text, depth }: { view: Look; heading?: string; text: string; depth: number }) {
+  return (
+    <View style={[styles.passage, { paddingLeft: EDGE + depth * INDENT }]}>
+      <Guides view={view} depth={depth} />
+      {heading !== undefined && <Text style={mutedText(view)}>{heading}</Text>}
+      <Text selectable style={heading === undefined ? mutedText(view) : { color: view.theme.colors.foreground, fontSize: titleSize(view) }}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+export function Mark({ view, icon, tone }: { view: Look; icon: "Check" | "X" | "CornerDownRight"; tone: "danger" | "muted" }) {
+  const { statusDanger, foregroundMuted } = view.theme.colors;
+  return (
+    <View style={[styles.dotColumn, { height: titleLine(view) }]}>
+      <Icon name={icon} size={PLACE_ICON_SIZE} color={tone === "danger" ? statusDanger : foregroundMuted} />
+    </View>
   );
 }
 
@@ -234,8 +307,10 @@ const styles = StyleSheet.create({
   place: { flexDirection: "row", alignItems: "center", gap: 6 },
   placeText: { flexShrink: 1 },
   withIcon: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1 },
-  note: { fontStyle: "italic" },
-  studio: { fontWeight: "600" },
+  placeNote: { fontStyle: "italic" },
+  note: { paddingRight: EDGE, paddingVertical: 4 },
+  passage: { paddingRight: EDGE, paddingVertical: 4, gap: 2 },
+  large: { fontWeight: "600" },
   title: { flex: 1 },
   heading: { paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: 4 },
   error: { paddingHorizontal: EDGE, paddingVertical: 4 },
@@ -244,6 +319,7 @@ const styles = StyleSheet.create({
   dotColumn: { width: DOT_COLUMN, alignItems: "center", justifyContent: "center" },
   idle: { opacity: 0.45 },
   twoLines: { flex: 1 },
+  wide: { flex: 1 },
   firstLine: { flexDirection: "row", gap: GAP },
   secondLine: { paddingLeft: INDENT },
   dot: { width: 7, height: 7, borderRadius: 4 },
