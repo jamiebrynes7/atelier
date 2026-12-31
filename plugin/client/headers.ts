@@ -1,8 +1,9 @@
-import type { Answer, Overview, Studio } from "../shared/studios.ts";
+import type { Overview, Studio } from "../shared/studios.ts";
+import type { Latest } from "./latest.ts";
 
 export interface Asked {
   studio: Studio;
-  answer: Answer | undefined;
+  answer: Latest<Overview> | undefined;
 }
 
 export interface StudioHeader {
@@ -10,6 +11,7 @@ export interface StudioHeader {
   heading: string | null;
   error: string | null;
   overview: Overview | null;
+  lastOverview: Overview | null;
   isPending: boolean;
 }
 
@@ -19,7 +21,7 @@ export interface Shown {
 }
 
 export function studiosToShow(asked: readonly Asked[], unreachable: string | null): Shown {
-  const errors = asked.map(({ answer }) => (answer?.status === "failed" ? answer.error : null));
+  const errors = asked.map(({ answer }) => (answer?.error ?? null));
   const [first = null] = errors;
   const shared = unreachable ?? (errors.every((error) => error === first) ? first : null);
   return {
@@ -28,7 +30,8 @@ export function studiosToShow(asked: readonly Asked[], unreachable: string | nul
       studio,
       heading: asked.length > 1 ? studio.name : null,
       error: shared === null ? errors[index]! : null,
-      overview: unreachable === null && answer?.status === "read" ? answer.overview : null,
+      overview: unreachable === null && answer?.error === null ? answer.value : null,
+      lastOverview: answer?.value ?? null,
       isPending: unreachable === null && answer === undefined,
     })),
   };

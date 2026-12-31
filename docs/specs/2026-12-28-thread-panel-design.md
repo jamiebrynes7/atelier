@@ -33,6 +33,9 @@ the tickets that thread holds and, for each, its history. The board shows the sa
 > - The worker of a run that was continued is archived on purpose. That is not recorded as
 >   `worker_stopped`.
 
+> **Changed on 2026-12-31, with the panel:** "Thread panel", "Architecture" and "Error handling" describe it
+> as built. New are how it opens, what it asks and how often, and how continued runs read.
+
 ## Problem
 
 A thread with several tickets in flight gives no overview of them, short of asking it. What happened
@@ -98,7 +101,13 @@ Tickets that existed before this change start with an empty history. Nothing is 
 
 ## Thread panel
 
-A panel in the Atelier plugin, to the right of the chat. It follows the focused chat.
+A panel in the Atelier plugin, named "Tickets", to the right of the chat. It follows the focused chat.
+
+**It opens by itself, without taking over.** The first time the user opens the chat of a thread or worker in
+a workspace, the panel is added there as a tab of Paseo's Explorer, in the background. A hidden Explorer
+stays hidden, and the tab that it shows stays in front. Each device remembers the 500 newest workspaces where
+this was done, so a panel that the user closed stays closed. Paseo's own list of panels opens it again.
+Threads and workers are known by their labels, and a host without a studio has no panel.
 
 ```
 Epics and ids                          Epics and ids
@@ -118,12 +127,20 @@ Epics and ids                          Epics and ids
 - **It is about one thread.** The heading is the thread's name. Below it is one row per ticket the
   thread holds, with the sidebar's dots.
 - **Rows start closed**, with the ticket's latest event as a subtle subtitle. A ticket without a run
-  says "Not started".
+  says "Not started". While its history is first read, the subtitle is "…", and
+  "Can't be read" if that fails.
 - **Clicking a row** opens its history in place, instead of the subtitle. Opening another closes the
-  first. The panel remembers which ticket was open in each thread.
+  first. Each device remembers which ticket was open in each of the 500 newest threads.
+- **A ticket's dot** is that of its active run in the sidebar, the most urgent one if there are several, and
+  grey without a run.
+- **If a run needs the user,** the subtitle is the text that the sidebar shows under "Needs you". That can be a
+  question in a prompt, which the history doesn't have. An open ticket shows it as its last event, unless the
+  history says the same already.
 - **Order:** failed, then needing the user, then oldest first. Rows don't move while one is open.
 - **A ticket leaves** the panel when the thread no longer holds it.
-- **Right-click or long press** on a row offers "Open ticket", which opens the ticket's file.
+- **Right-click or long press** on a row opens the ticket's file in Paseo, also from a worker's workspace. It is
+  the only action, so there is no menu. A long press opens it on release, unless
+  the finger moved: a sheet that appears under the finger would take the release as a tap.
 
 ### History in the panel
 
@@ -132,39 +149,64 @@ Epics and ids                          Epics and ids
 - It starts at the first run. Creating, leasing and changes of status before that are left out.
 - With more than five events, the last four show, below a line such as "5 earlier events" that
   unfolds the rest.
-- An earlier run is one event, such as "Run 1 rejected". Clicking it unfolds its report.
+- A run that ended before a new one started is one event, such as "Run 1 rejected". Clicking it unfolds its
+  report.
+- **A run that was continued isn't folded away.** Its events and those of the run that continues it are one
+  story, which ends and folds as one, under the number of its last run.
 - A ticket with runs in several repositories names the repository on its events.
 
 | Event | Reads | Click |
 |---|---|---|
 | Run started | "Started", or "Run 2 started", "Probe started" | Worker's chat |
 | Request opened | What is asked, in yellow while it is open | Where to answer it |
-| Request closed | What was asked, with "done" | Worker's chat |
+| Request closed | What was asked, then ", done" | Worker's chat |
 | PR opened, merged, closed | "PR 41 opened" | The PR |
 | CI passed, CI failed | "CI failed" | The CI run |
 | Reported | "Reported, 2 of 3 met" | Unfolds the results |
 | Answered | "Answered" | Unfolds the answer, recommendation and evidence |
-| Worker resumed | "Fixing CI, attempt 2 of 3" | Worker's chat |
-| Worker failed, worker stopped | "Worker failed", in red while it is the latest | Worker's chat |
+| Run started that continues another | "Fixing CI", "Resolving a conflict", "Closing a gap", "Making your changes" or "New worker", for `ci`, `conflict`, `gap`, `user` and `gone` | Worker's chat |
+| Run ended | "PR 41 merged" for `landed`, unless the PR's own event says it. Nothing for `answered`. Else "Run 1 rejected", "failed" or "abandoned". | The PR, or unfolds its report |
+| Worker failed, worker stopped | "Worker failed" or "Worker stopped", in red while it is the latest row | Worker's chat |
 | Handed over | "New thread took over" | Nothing |
-| Status changed to `accepted` | "Ready to merge" | The PR |
+| Status changed to `accepted` | "Ready to merge", unless the ticket closed with it or a later run replaced the work | The PR, if there is only one |
 
 The interface never shows the word "accepted", because it doesn't say who accepted what. The status
 means that the thread has checked the report against the criteria and CI is green, so only the merge
 is left. A ticket without a PR closes at that point and leaves the panel.
 
+Other events aren't shown. If a run reported more than once, only its latest report unfolds.
+
 Results list unmet criteria first, in red with the reason, then met ones in grey. Clicking a met one
-shows its evidence. Proposed follow-ups come last, if there are any.
+shows its evidence. Proposed follow-ups come last, if there are any, and a click shows why not now.
 
 ### Beside other chats
 
 | Focused chat | The panel shows |
 |---|---|
-| A thread | Its tickets |
+| A thread, also an archived one | Its tickets |
 | A thread that holds none | "No tickets in flight" |
 | A worker | The history of its ticket, under the ticket's title, without the list |
-| Any other agent | "Not an Atelier chat" |
+| Any other agent, or one whose studio is on another host | "Not an Atelier chat" |
+| An agent that can't be placed, because a studio's tickets couldn't be read | Only the error |
 | Something other than a chat | What it showed last |
+
+The panel remembers the last chat for its tab, so this also holds after a reload.
+
+### What it asks, and how often
+
+| Question | Command | Asked |
+|---|---|---|
+| Which tickets a thread holds, and their active runs | `atelier overview` | Every 3 seconds, shared with the sidebar |
+| What happened to a ticket | `atelier ticket history <id>` | When it comes into view, every 30 seconds, and at once when its runs, or their workers' notes or state in Paseo, change |
+| A run's results | `atelier run show <run>` | When they are unfolded, once for each report |
+| The ticket's file | `atelier ticket show <id>` | When it is opened |
+
+- **Only while the panel can be seen:** not in a hidden Explorer, behind another tab, or in a workspace that
+  isn't on screen.
+- **Never the same ticket twice at a time.** The plugin's server half sees to that for all devices: whoever
+  asks while a call runs shares the next one.
+- **A report shows once the CLI has saved it,** which the thread's `atelier wait` does within its next check.
+  Everything else shows without being recorded first.
 
 ## The board
 
@@ -176,10 +218,10 @@ creation. This replaces the separate run history there.
 - **Core** owns the event type, appending under the existing lock, and reading. Every command that
   changes a ticket appends its event as part of that write, so there is one path for both.
 - **The CLI** returns a ticket's history as JSON: recorded events merged with newer live ones, each
-  marked as one or the other, with reports attached. The panel asks for the tickets of one thread;
-  the board asks for one ticket.
+  marked as one or the other. A report is asked for by itself. What the plugin relies on in these answers is
+  in `plugin/contract.json`.
 - **The plugin** maps events to text and colours, and draws them with one component for the panel,
-  the worker's view and the board.
+  the worker's view and the board. That component and the one for a run's results know nothing of the panel.
 
 A replacement thread's handover, defined in the sidebar's design, includes the history of each of its
 tickets.
@@ -188,12 +230,14 @@ tickets.
 
 - **A line can't be read.** The rest is shown, with a line saying that an event is unreadable. The CLI
   refuses to append to that file and names it, as for other invalid records.
-- **An unknown kind,** from a newer version: kept, and shown by its kind's name.
+- **An unknown kind,** from a newer version: kept, and shown by its kind's name. If the CLI
+  knows a cause or an outcome that the plugin doesn't, the run reads "Continued" or "Run 1 ended".
 - **GitHub or Paseo is unreachable.** Recorded events are shown, with one line saying that newer ones
   may be missing.
 - **The commit fails.** Nothing is appended, and `wait` keeps waiting and tries again. It never
   returns an event that isn't recorded.
-- **The CLI is missing or fails.** The panel keeps what it showed last, below one line with the error.
+- **The CLI is missing or fails.** The panel keeps what it showed last, below one line with the error. If only
+  one ticket's history fails, the line is in that ticket, also while it is closed.
 
 ## Testing seams
 
@@ -204,10 +248,16 @@ tickets.
 - **Plugin, pure functions:** from events to rows, texts, colours, folding and order.
 - **By hand, once:** the panel following focus on desktop and on a phone.
 
-## To verify before relying on them
+## Verified facts (Paseo 0.23.0)
 
-- That a plugin panel in Paseo's Explorer sees which chat is focused. Paseo's documentation says so.
-- That Paseo gives the time of a message in a worker's chat, for request events.
+- A panel in the Explorer sees which chat is focused, on desktop and at phone width, and the Explorer never
+  takes the focus. A file that a phone shows over the workspace does.
+- `open` with `intent: "background"` adds a tab to the Explorer without showing it or bringing it to the front.
+- A panel stays mounted behind another tab of the Explorer. Whether it can be seen is in the layout: the
+  Explorer is visible, and the panel is its active tab.
+- `paseo/file` opens an absolute path outside the workspace.
+- `openAgent` opens the chat of an archived agent, and hides the Explorer on a phone.
+- A chat footer item can draw nothing, and is mounted for the chat on screen.
 
 ## Delivery
 

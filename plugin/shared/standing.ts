@@ -3,10 +3,15 @@ import type { Notes, Status } from "./notes.ts";
 import type { Stage } from "./studios.ts";
 
 export const STOPPED_AFTER_MS = 30_000;
+const STOPPED = "Stopped without a request";
 
 export interface Need {
   text: string;
   since: string;
+}
+
+export interface KnownNeed extends Need {
+  cause: "question" | "request" | "status" | "failed" | "stopped";
 }
 
 export type Observed = Pick<PluginAgentSnapshot, "status" | "attentionReason" | "requiresAttention" | "backgroundWork"> & {
@@ -17,7 +22,7 @@ export type Judged = Observed & { createdAt: string; notes: Notes };
 
 type Settled = "waiting" | "accepted" | "idle";
 
-export type Standing = { state: "failed" | "needs you"; need: Need } | { state: "running" | Settled; need: null };
+export type Standing = { state: "failed" | "needs you"; need: KnownNeed } | { state: "running" | Settled; need: null };
 
 interface Work {
   title: string;
@@ -45,14 +50,19 @@ export function runStanding(agent: Judged, run: { title: string; stage: Stage | 
 function standingOf(agent: Judged, { title, request, needsUser, settled }: Work, now: number): Standing {
   const endedAt = lastTurnEndOf(agent);
   const since = endedAt ?? agent.createdAt;
-  const open = agent.question ?? request;
-  if (hasFailed(agent)) return { state: "failed", need: open ?? { text: `${title} failed`, since } };
+  const open = openOf(agent, request);
+  if (hasFailed(agent)) return { state: "failed", need: open ?? { text: `${title} failed`, since, cause: "failed" } };
   if (open) return { state: "needs you", need: open };
   if (agent.status === "running") return { state: "running", need: null };
-  if (needsUser !== undefined) return { state: "needs you", need: { text: needsUser, since } };
+  if (needsUser !== undefined) return { state: "needs you", need: { text: needsUser, since, cause: "status" } };
   if (settled) return { state: settled, need: null };
   const hasStopped = isIdle(agent) && endedAt !== null && now - Date.parse(endedAt) >= STOPPED_AFTER_MS;
-  return hasStopped ? { state: "needs you", need: { text: "Stopped without a request", since } } : { state: "idle", need: null };
+  return hasStopped ? { state: "needs you", need: { text: STOPPED, since, cause: "stopped" } } : { state: "idle", need: null };
+}
+
+function openOf({ question }: Judged, request: Need | null): KnownNeed | null {
+  if (question) return { ...question, cause: "question" };
+  return request && { ...request, cause: "request" };
 }
 
 function hasFailed({ status, requiresAttention, attentionReason }: Judged): boolean {

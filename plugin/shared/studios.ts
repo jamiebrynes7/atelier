@@ -1,7 +1,8 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { answerWith } from "./answers.ts";
 
-const studio = z.object({ directory: z.string(), name: z.string() });
+export const studio = z.object({ directory: z.string(), name: z.string() });
 
 export type Studio = z.output<typeof studio>;
 
@@ -28,13 +29,6 @@ export const overview = z.object({
 export type Overview = z.output<typeof overview>;
 export type Stage = Overview["runs"][number]["stage"];
 
-const answer = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("read"), overview }),
-  z.object({ status: z.literal("failed"), error: z.string() }),
-]);
-
-export type Answer = z.output<typeof answer>;
-
 export const listStudios = defineRpc({
   name: "studios.list",
   input: z.object({}),
@@ -44,5 +38,5 @@ export const listStudios = defineRpc({
 export const readOverview = defineRpc({
   name: "studios.overview",
   input: studio.pick({ directory: true }),
-  output: answer,
+  output: answerWith(overview),
 });

@@ -2,7 +2,7 @@ import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { View } from "react-native";
 import { OTHER_AGENTS } from "../shared/sections.ts";
 import type { ListedAgent } from "./agents.ts";
-import { type Run, runsThat, type Section, type Thread } from "./grouping.ts";
+import { dotOf, type Run, runsThat, type Section, spoken, type Thread } from "./grouping.ts";
 import type { useSections } from "./hooks.ts";
 import type { NeedRow } from "./needs.ts";
 import { Chevron, Count, CountButton, Dot, Heading, Place, PressableRow, Subtitle, Title, TwoLines } from "./rows.tsx";
@@ -94,7 +94,7 @@ function RunRow({ view, run, depth }: { view: PluginSidebarViewProps; run: Run; 
   return (
     <PressableRow
       view={view}
-      label={[title, ticket, repository, host, state].filter(Boolean).join(", ")}
+      label={[title, ticket, repository, host, spoken(state)].filter(Boolean).join(", ")}
       depth={depth}
       selected={agent !== null && isActive(view, agent)}
       onPress={agent ? () => view.navigation.openAgent(agent.ref) : undefined}
@@ -102,7 +102,7 @@ function RunRow({ view, run, depth }: { view: PluginSidebarViewProps; run: Run; 
       <TwoLines
         first={
           <>
-            <Dot view={view} state={agent ? state : "idle"} marksIdle />
+            <Dot view={view} state={dotOf(run)} marksIdle />
             <Title view={view} text={title} />
           </>
         }

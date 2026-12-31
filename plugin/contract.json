@@ -152,5 +152,80 @@
         "reason": "the file does not start with a block of fields between `---` lines"
       }
     ]
-  }
+  },
+  "history": {
+    "events": [
+      { "time": "2026-12-30T10:00:00Z", "kind": "created", "recorded": true },
+      { "time": "2026-12-30T10:01:00Z", "kind": "imported", "repository": "site", "recorded": true },
+      { "time": "2026-12-30T10:02:00Z", "kind": "status_changed", "from": "draft", "to": "ready", "recorded": true },
+      { "time": "2026-12-30T10:03:00Z", "kind": "leased", "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336", "recorded": true },
+      { "time": "2026-12-30T10:04:00Z", "kind": "released", "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336", "recorded": true },
+      { "time": "2026-12-30T10:05:00Z", "kind": "run_started", "run": "t-7k2m-01", "run_kind": "change", "repository": "site", "host": "local", "recorded": true },
+      { "time": "2026-12-30T10:06:00Z", "kind": "request_opened", "run": "t-7k2m-01", "request": "review", "ask": "Review the change", "link": "obelus://session/ob-4k2m9x", "recorded": true },
+      { "time": "2026-12-30T10:07:00Z", "kind": "request_closed", "run": "t-7k2m-01", "request": "question", "ask": "Which one?", "recorded": true },
+      { "time": "2026-12-30T10:08:00Z", "kind": "pr_opened", "run": "t-7k2m-01", "pr": "https://github.com/me/site/pull/41", "recorded": true },
+      { "time": "2026-12-30T10:09:00Z", "kind": "reported", "run": "t-7k2m-01", "outcome": "completed", "met": 2, "total": 3, "recorded": true },
+      { "time": "2026-12-30T10:10:00Z", "kind": "ci_failed", "run": "t-7k2m-01", "pr": "https://github.com/me/site/pull/41", "commit": "1e36698bc421c0d3fcce19d287afb10c4cef5397", "link": "https://github.com/me/site/runs/1", "recorded": true },
+      { "time": "2026-12-30T10:11:00Z", "kind": "run_started", "run": "t-7k2m-02", "run_kind": "change", "repository": "site", "host": "local", "continues": "t-7k2m-01", "because": "ci", "recorded": true },
+      { "time": "2026-12-30T10:12:00Z", "kind": "ci_passed", "run": "t-7k2m-01", "pr": "https://github.com/me/site/pull/41", "commit": "1e36698bc421c0d3fcce19d287afb10c4cef5397", "link": "https://github.com/me/site/runs/2", "recorded": true },
+      { "time": "2026-12-30T10:13:00Z", "kind": "worker_failed", "run": "t-7k2m-01", "recorded": true },
+      { "time": "2026-12-30T10:14:00Z", "kind": "worker_stopped", "run": "t-7k2m-01", "recorded": true },
+      { "time": "2026-12-30T10:15:00Z", "kind": "pr_closed", "run": "t-7k2m-01", "pr": "https://github.com/me/site/pull/41", "recorded": true },
+      { "time": "2026-12-30T10:16:00Z", "kind": "pr_merged", "run": "t-7k2m-01", "pr": "https://github.com/me/site/pull/41", "recorded": true },
+      { "time": "2026-12-30T10:17:00Z", "kind": "answered", "run": "t-7k2m-01", "answer": "Yes", "recorded": true },
+      { "time": "2026-12-30T10:18:00Z", "kind": "run_ended", "run": "t-7k2m-01", "outcome": "landed", "recorded": true },
+      { "time": "2026-12-30T10:19:00Z", "kind": "run_started", "run": "t-7k2m-03", "run_kind": "change", "repository": "site", "host": "local", "continues": "t-7k2m-02", "because": "conflict", "recorded": true },
+      { "time": "2026-12-30T10:20:00Z", "kind": "run_ended", "run": "t-7k2m-03", "outcome": "answered", "recorded": true },
+      { "time": "2026-12-30T10:21:00Z", "kind": "run_started", "run": "t-7k2m-04", "run_kind": "change", "repository": "site", "host": "local", "continues": "t-7k2m-03", "because": "gap", "recorded": true },
+      { "time": "2026-12-30T10:22:00Z", "kind": "run_ended", "run": "t-7k2m-04", "outcome": "rejected", "recorded": true },
+      { "time": "2026-12-30T10:23:00Z", "kind": "run_started", "run": "t-7k2m-05", "run_kind": "change", "repository": "site", "host": "local", "continues": "t-7k2m-04", "because": "user", "recorded": true },
+      { "time": "2026-12-30T10:24:00Z", "kind": "run_ended", "run": "t-7k2m-05", "outcome": "failed", "recorded": true },
+      { "time": "2026-12-30T10:25:00Z", "kind": "run_started", "run": "t-7k2m-06", "run_kind": "change", "repository": "site", "host": "local", "continues": "t-7k2m-05", "because": "gone", "recorded": true },
+      { "time": "2026-12-30T10:26:00Z", "kind": "run_ended", "run": "t-7k2m-06", "outcome": "abandoned", "recorded": true },
+      { "time": "2026-12-30T10:27:00Z", "kind": "teleported", "to": "moon", "recorded": true }
+    ],
+    "unreadable": [{ "line": 29, "reason": "the event is not valid JSON" }],
+    "unreachable": [
+      {
+        "source": "ticket",
+        "ticket": "t-7k2m",
+        "reason": "inbox/t-7k2m/runs/01/run.json: the record is invalid: expected value at line 1 column 1"
+      }
+    ]
+  },
+  "shown_runs": [
+    {
+      "id": "t-7k2m-01",
+      "kind": "change",
+      "worker": { "agent": "5d1c6c2e-8f0b-4a53-9a70-0f6f5e4b7c11", "workspace": "wks_1" },
+      "criteria": [{ "id": "c1", "text": "Epics become workstreams" }, { "id": "c2", "text": "The summary is readable" }],
+      "report": {
+        "reported_at": "2026-12-30T10:09:00Z",
+        "outcome": "completed",
+        "pr": "https://github.com/me/site/pull/41",
+        "summary": "Done",
+        "criteria": [
+          { "id": "c1", "met": true, "evidence": "A test" },
+          { "id": "c2", "met": false, "reason": "Too long on a phone" }
+        ],
+        "decisions": ["Kept it small"],
+        "follow_ups": [{ "title": "Icons", "why_not_now": "They need a designer" }]
+      }
+    },
+    {
+      "id": "t-7k2m-02",
+      "kind": "probe",
+      "worker": { "agent": "c2a7e9d0-6b1f-4f0e-8a55-3d9b7c1e2f48", "workspace": "wks_2" },
+      "criteria": [],
+      "report": {
+        "reported_at": "2026-12-30T11:09:00Z",
+        "outcome": "answered",
+        "answer": "Yes",
+        "evidence": "I ran it",
+        "recommendation": "Build it"
+      }
+    },
+    { "id": "t-7k2m-03", "kind": "change", "criteria": [], "report": null }
+  ],
+  "located": { "id": "t-7k2m", "path": "inbox/t-7k2m/ticket.md" }
 }

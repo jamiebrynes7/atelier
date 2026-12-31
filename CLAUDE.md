@@ -1,6 +1,6 @@
 # Atelier
 
-Freshness: 2026-12-30
+Freshness: 2026-12-31
 
 Orchestrates coding agents across many repositories, on top of Paseo. Design and vocabulary:
 `docs/specs/2026-12-27-atelier-design.md`.
@@ -32,8 +32,8 @@ Nix sees only files git knows about, so `git add` a new file before a `nix` comm
 - `crates/atelier-core`: the domain logic, independent of any front end.
 - `crates/atelier-cli`: a thin front end that builds the `atelier` binary.
 - `plugin`: the Paseo plugin `atelier`, in TypeScript. It gives workers the tools to ask the user and
-  to report, in `plugin/server/tools`, and the user a sidebar view, in `plugin/client`, whose data comes
-  from `plugin/server/studios`. Paseo compiles it, so its package is a copy of the source, and takes
+  to report, in `plugin/server/tools`, and the user a sidebar view and a panel beside the chat, in `plugin/client`,
+  whose data comes from `plugin/server/studios`. Paseo compiles it, so its package is a copy of the source, and takes
   modules only from `client/`, `server/` and `shared/`. Node runs the tests and can't load `.tsx`, so
   logic that needs a test goes in a `.ts` file.
 - `plugin/contract.json`: what the CLI and the plugin must agree on. Tests on both sides read it.

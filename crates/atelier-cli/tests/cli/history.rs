@@ -1,6 +1,6 @@
 use std::fs;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::support::{Sandbox, stdout_of};
 
@@ -76,4 +76,74 @@ fn events_that_cannot_be_read_or_are_unknown_do_not_hide_the_others() {
 
     let text = sandbox.succeed(&["ticket", "history", &ticket.id]);
     assert!(text.contains("teleported"), "{text}");
+}
+
+fn contract() -> Value {
+    serde_json::from_str(include_str!("../../../../plugin/contract.json")).unwrap()
+}
+
+fn studio_with_located_ticket(contract: &Value) -> (Sandbox, String) {
+    let sandbox = Sandbox::studio();
+    let path = contract["located"]["path"].as_str().unwrap();
+    let fields =
+        "title: Epics\nstatus: ready\npriority: normal\ncreated_at: 2026-12-30T10:00:00Z\n";
+    sandbox.write(path, &format!("---\n{fields}---\n"));
+    let folder = path.strip_suffix("/ticket.md").unwrap().to_owned();
+    (sandbox, folder)
+}
+
+#[test]
+fn the_plugin_can_read_a_history_and_find_its_ticket() {
+    let contract = contract();
+    let (sandbox, folder) = studio_with_located_ticket(&contract);
+    let expected = &contract["history"];
+    let events = expected["events"].as_array().unwrap().iter();
+    let mut lines: Vec<_> = events
+        .map(|event| {
+            let mut line = event.clone();
+            line.as_object_mut().unwrap().remove("recorded");
+            line.to_string()
+        })
+        .collect();
+    lines.push("oops\n".to_owned());
+    sandbox.write(&format!("{folder}/history.jsonl"), &lines.join("\n"));
+    sandbox.write(&format!("{folder}/runs/01/run.json"), "oops\n");
+
+    let ticket = contract["located"]["id"].as_str().unwrap();
+    assert_eq!(sandbox.json(&["ticket", "history", ticket]), *expected);
+    let shown = sandbox.json(&["ticket", "show", ticket]);
+    assert_eq!(shown["path"], contract["located"]["path"]);
+}
+
+#[test]
+fn the_plugin_can_read_the_report_of_a_run() {
+    let contract = contract();
+    let (sandbox, folder) = studio_with_located_ticket(&contract);
+    for run in contract["shown_runs"].as_array().unwrap() {
+        let id = run["id"].as_str().unwrap();
+        let number = id.rsplit_once('-').unwrap().1;
+        let mut record = json!({
+            "kind": run["kind"],
+            "repository": "site",
+            "host": "local",
+            "branch": id,
+            "base_commit": "a".repeat(40),
+            "criteria": run["criteria"],
+            "dispatched_at": "2026-12-30T10:00:00Z",
+        });
+        if let Some(worker) = run.get("worker") {
+            record["worker"] = worker.clone();
+        }
+        let folder = format!("{folder}/runs/{number}");
+        sandbox.write(&format!("{folder}/run.json"), &record.to_string());
+        if !run["report"].is_null() {
+            let report = run["report"].to_string();
+            sandbox.write(&format!("{folder}/report.json"), &report);
+        }
+
+        let shown = sandbox.json(&["run", "show", id]);
+        for field in ["worker", "criteria", "report"] {
+            assert_eq!(shown.get(field), run.get(field), "{field} of {id}");
+        }
+    }
 }

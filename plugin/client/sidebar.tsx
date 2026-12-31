@@ -5,7 +5,7 @@ import { NeedsYou, OtherAgents, SectionRows } from "./agent-rows.tsx";
 import { grouped } from "./grouping.ts";
 import { useListedAgents, useNow, useSections, useStudios } from "./hooks.ts";
 import { INBOX, needsIn } from "./needs.ts";
-import { Count, ErrorLine, Heading, Row, Rule, StudioHeading, Title } from "./rows.tsx";
+import { Count, ErrorLine, Heading, LargeHeading, Row, Rule, Title } from "./rows.tsx";
 
 export function Sidebar(view: PluginSidebarViewProps) {
   const agents = useListedAgents();
@@ -20,7 +20,7 @@ export function Sidebar(view: PluginSidebarViewProps) {
       <NeedsYou view={view} rows={needsIn(groups)} />
       {studios.map(({ of: { studio, heading, error, overview }, workstreams, inbox }) => (
         <View key={studio.directory}>
-          {heading !== null && <StudioHeading view={view} text={heading} />}
+          {heading !== null && <LargeHeading view={view} text={heading} />}
           {error !== null && <ErrorLine view={view} text={error} />}
           {workstreams.map((workstream) => (
             <View key={workstream.id}>

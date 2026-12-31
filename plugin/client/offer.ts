@@ -1,12 +1,14 @@
-import type { PluginClientContext, PluginSidebarViewContribution } from "@getpaseo/plugin/client";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { listStudios } from "../shared/studios.ts";
 
 export const ASK_AGAIN_MS = 30_000;
 
-export function offerWhereStudiosAre(client: PluginClientContext, view: PluginSidebarViewContribution) {
+type Withdraw = () => void | Promise<void>;
+
+export function offerWhereStudiosAre(client: PluginClientContext, add: () => Withdraw) {
   let stopped = false;
   let next: ReturnType<typeof setTimeout> | undefined;
-  let withdraw: (() => void | Promise<void>) | undefined;
+  let withdraw: Withdraw | undefined;
 
   async function hasStudio(): Promise<boolean> {
     try {
@@ -20,7 +22,7 @@ export function offerWhereStudiosAre(client: PluginClientContext, view: PluginSi
   async function offer() {
     const found = await hasStudio();
     if (stopped) return;
-    if (found) withdraw = client.addSidebarView(view);
+    if (found) withdraw = add();
     else next = setTimeout(offer, ASK_AGAIN_MS);
   }
 

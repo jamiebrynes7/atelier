@@ -62,6 +62,15 @@ ticket. Select it in Paseo
 under Settings → Sidebar → Sidebar view. It is offered once a studio's folder is a project in Paseo.
 Paseo's daemon needs `atelier` on its `PATH`, in the version that the plugin comes from.
 
+## Use the ticket panel
+
+Beside a thread's chat, the plugin's panel "Tickets" lists the tickets that the thread holds. Beside a
+worker's chat it shows what happened to that worker's ticket. It is a tab of Paseo's Explorer, added the first
+time you open such a chat in a workspace. If you closed it, the "+" beside the Explorer's tabs opens it again.
+
+Click a ticket for its history, and an event for what it is about. Right-click a ticket, or press and hold it,
+to open its file.
+
 ## Set up merging on GitHub
 
 `merge_policy` and `merge_method` in a repository's `config.toml` say how its pull requests are merged.

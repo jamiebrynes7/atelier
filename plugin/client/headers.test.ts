@@ -4,9 +4,9 @@ import { type Asked, studiosToShow } from "./headers.ts";
 
 const counted = (name: string, inbox_drafts: number): Asked => ({
   studio: { directory: `/${name}`, name },
-  answer: { status: "read", overview: { workstreams: [], leases: [], runs: [], inbox_drafts } },
+  answer: { value: { workstreams: [], leases: [], runs: [], inbox_drafts }, error: null },
 });
-const failed = (name: string, error: string): Asked => ({ studio: { directory: `/${name}`, name }, answer: { status: "failed", error } });
+const failed = (name: string, error: string): Asked => ({ studio: { directory: `/${name}`, name }, answer: { value: null, error } });
 
 function shown(asked: Asked[], unreachable: string | null) {
   const { error, studios } = studiosToShow(asked, unreachable);
@@ -66,6 +66,14 @@ test("a studio is pending until it has answered or the host can't be reached", (
   const pending = (unreachable: string | null) => studiosToShow(asked, unreachable).studios.map(({ isPending }) => isPending);
   assert.deepEqual(pending(null), [false, false, true]);
   assert.deepEqual(pending("offline"), [false, false, false]);
+});
+
+test("a studio that fails or can't be reached still has what it answered last", () => {
+  const { answer } = counted("a", 4);
+  const broken: Asked = { studio: { directory: "/a", name: "a" }, answer: { ...answer!, error: "broken" } };
+  for (const { studios } of [studiosToShow([broken], null), studiosToShow([broken], "offline")]) {
+    assert.deepEqual(studios.map(({ overview, lastOverview }) => [overview, lastOverview]), [[null, answer!.value]]);
+  }
 });
 
 test("a host without studios shows neither an inbox nor an error", () => {

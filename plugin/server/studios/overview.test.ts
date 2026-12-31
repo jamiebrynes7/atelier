@@ -18,7 +18,7 @@ const shown = {
 test("the overview that the CLI prints is read, in one call", async (t) => {
   const studio = await FakeStudio.create(t);
   await studio.print(overview);
-  assert.deepEqual(await overviewOf(studio.root), { status: "read", overview: shown });
+  assert.deepEqual(await overviewOf(studio.root), { status: "read", value: shown });
   assert.deepEqual(await studio.calls(), [`overview --json --studio ${studio.root}`]);
 });
 

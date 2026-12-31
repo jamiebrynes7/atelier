@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import type { Answer, Studio } from "../shared/studios.ts";
-import { overviewQuery, studiosQuery } from "./queries.ts";
+import type { Answer } from "../shared/answers.ts";
+import type { History } from "../shared/history.ts";
+import type { Overview, Studio } from "../shared/studios.ts";
+import { historyQuery, overviewQuery, runQuery, studiosQuery } from "./queries.ts";
 
 const STUDIO: Studio = { directory: "/work", name: "Work" };
 
@@ -32,13 +34,35 @@ test("the studios are asked for at once, although the list starts empty", async 
 
 test("each studio is asked by its own call, and one that hangs doesn't hold back another", async (t) => {
   const client = clientFor(t);
-  const answer: Answer = { status: "read", overview: { workstreams: [], leases: [], runs: [], inbox_drafts: 2 } };
-  const read = ({ directory }: { directory: string }) => (directory === "/work" ? Promise.resolve(answer) : new Promise<Answer>(() => {}));
+  const answer: Answer<Overview> = { status: "read", value: { workstreams: [], leases: [], runs: [], inbox_drafts: 2 } };
+  const read = ({ directory }: { directory: string }) => (directory === "/work" ? Promise.resolve(answer) : new Promise<Answer<Overview>>(() => {}));
   void client.prefetchQuery(overviewQuery({ directory: "/stuck", name: "Stuck" }, read));
-  assert.deepEqual(await client.fetchQuery(overviewQuery(STUDIO, read)), answer);
+  assert.deepEqual(await client.fetchQuery(overviewQuery(STUDIO, read)), { value: answer.value, error: null });
 });
 
 test("a studio that can't be asked has failed", async (t) => {
   const query = overviewQuery(STUDIO, () => Promise.reject(new Error("offline")));
-  assert.deepEqual(await clientFor(t).fetchQuery(query), { status: "failed", error: "offline" });
+  assert.deepEqual(await clientFor(t).fetchQuery(query), { value: null, error: "offline" });
+});
+
+test("a query that fails keeps what it read last, with the error", async (t) => {
+  const history: History = { events: [], unreadable: 1, isComplete: true };
+  const answers: Answer<History>[] = [{ status: "read", value: history }, { status: "failed", error: "broken" }, { status: "read", value: history }];
+  const observer = new QueryObserver(clientFor(t), historyQuery({ directory: "/work", ticket: "t-1" }, async () => answers.shift()!));
+  assert.deepEqual((await observer.refetch()).data, { value: history, error: null });
+  assert.deepEqual((await observer.refetch()).data, { value: history, error: "broken" });
+  assert.deepEqual((await observer.refetch()).data, { value: history, error: null });
+});
+
+test("a report is asked for once, and again only if that failed or there is a newer one", async (t) => {
+  const client = clientFor(t);
+  const run = { criteria: [], report: null };
+  const answers: Answer<typeof run>[] = [{ status: "failed", error: "broken" }, { status: "read", value: run }, { status: "read", value: run }];
+  const unfold = (reportedAt: string) => client.fetchQuery(runQuery({ directory: "/work", run: "t-1-01" }, reportedAt, async () => answers.shift()!));
+  await assert.rejects(unfold("10:00"), { message: "broken" });
+  await unfold("10:00");
+  await unfold("10:00");
+  assert.equal(answers.length, 1);
+  await unfold("11:00");
+  assert.equal(answers.length, 0);
 });
