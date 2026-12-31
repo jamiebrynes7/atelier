@@ -1,15 +1,16 @@
-import { useAgent, useAgents, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useAgent, useAgents, usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { sections, toggled } from "../shared/sections.ts";
 import { listStudios, readOverview } from "../shared/studios.ts";
 import { lastTitles, NO_TITLES, remembering } from "../shared/titles.ts";
-import { agentKeys, agentsIn, type ListedAgent } from "./agents.ts";
+import { agentKeys, agentsIn, type ListedAgent, openQuestions, questionAtHost, withQuestions } from "./agents.ts";
 import type { KnownStudio } from "./grouping.ts";
 import { studiosToShow, type StudioHeader } from "./headers.ts";
-import { overviewQuery, studiosQuery } from "./queries.ts";
+import { overviewQuery, questionQuery, studiosQuery } from "./queries.ts";
 
-const groupKeyOf = agentKeys();
+const questionIn = openQuestions();
+const groupKeyOf = agentKeys(questionIn);
 const CLOCK_MS = 5_000;
 
 export function useNow(): number {
@@ -22,7 +23,11 @@ export function useNow(): number {
 }
 
 export function useListedAgents(): ListedAgent[] {
-  return agentsIn(useAgents({ where: ({ background }) => !background, groupBy: groupKeyOf }));
+  const seen = agentsIn(useAgents({ where: ({ background }) => !background, groupBy: groupKeyOf }));
+  const doubtful = seen.filter(({ mayHideQuestion }) => mayHideQuestion);
+  const paseo = usePaseo();
+  const answers = useQueries({ queries: doubtful.map((agent) => questionQuery(agent, () => questionAtHost(() => paseo.agents.ref(agent.ref).refresh(), questionIn))) });
+  return withQuestions(seen, new Map(doubtful.map(({ ref }, index) => [ref.key, answers[index]?.data])));
 }
 
 export function useAgentIn(listed: readonly ListedAgent[], id: string | null): ListedAgent | null {
