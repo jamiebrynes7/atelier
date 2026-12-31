@@ -433,7 +433,8 @@ mod tests {
     #[test]
     fn a_question_is_said_to_stand_on_its_own() {
         for rule in [
-            "A question stands on its own. The user sees only your messages, not your reasoning, the output of your tools or your files.",
+            "A question stands on its own. The user sees only what you ask and your messages, not your reasoning, the output of your tools or your files.",
+            "The user may see only the prompt",
             "in the last message of your turn, or behind the link",
         ] {
             assert!(REQUESTS.contains(rule), "{REQUESTS}");

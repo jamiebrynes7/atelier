@@ -53,9 +53,12 @@ fn a_brief_takes_two_sections_from_the_studio_and_no_other() {
         assert_eq!(section(&brief, "How to work"), work);
         let asking = section(&brief, "Asking the user");
         assert!(
-            asking.starts_with("Ask Show stale PRs by post.\n\nCall the tool `atelier_request`"),
+            asking.starts_with("Ask Show stale PRs by post.\n\nA question stands on its own."),
             "{asking}"
         );
+        for tool in ["`AskUserQuestion`", "`atelier_request`"] {
+            assert!(asking.contains(tool), "{tool} is not in: {asking}");
+        }
         assert!(section(&brief, "Report").contains("`atelier_report`"));
     }
 }
