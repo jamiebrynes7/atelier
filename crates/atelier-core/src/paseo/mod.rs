@@ -5,6 +5,7 @@ pub mod labels;
 pub(crate) mod listing;
 pub mod plugin;
 pub mod presence;
+pub(crate) mod prompt;
 pub(crate) mod provider;
 pub mod updating;
 pub(crate) mod workspace;

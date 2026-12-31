@@ -9,7 +9,7 @@ use crate::github::{Fault as GitHubFault, HEAD, MERGED_AT, NEWER, OPENED_AT};
 use crate::paseo::{ARCHIVED_AT, Agent, Fault, UPDATED_AT};
 use crate::support::Sandbox;
 use crate::waiter::{Printed, Waiter};
-use crate::worker::{PR, Worker, change, probe, time};
+use crate::worker::{PR, Worker, call, change, probe, time};
 
 const LINK: &str = "obelus://session/ob-4k2m9x";
 const MINUTE: Duration = Duration::from_mins(1);
@@ -347,6 +347,57 @@ fn a_worker_at_a_permission_prompt_is_returned_once_for_each_prompt() {
         assert_eq!(events[0]["run"], *worker.id());
         assert_nothing_new(&sandbox);
     }
+    assert!(worker.events().is_empty());
+}
+
+#[test]
+fn a_question_in_a_prompt_is_returned_once_with_its_text() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    let worker = Worker::start(&dispatcher);
+    let prompt = |id: &str| json!({"id": id, "tool": "AskUserQuestion"});
+    let asks = |questions: Value| {
+        let mut asked = call("", &json!({"questions": questions}), "", "running");
+        asked["name"] = json!("AskUserQuestion");
+        sandbox.paseo.log(&worker.agent, &asked);
+    };
+    let pending = |prompts: Value| {
+        let pending = json!({"PendingPermissions": prompts});
+        sandbox.paseo.change(&worker.agent, &pending);
+    };
+    asks(json!([{"question": "Red?"}, {"question": "Large?"}, {"question": "Bold?"}]));
+    asks(json!([{"question": "Tea?"}]));
+    pending(json!([prompt("one"), {"id": "two", "tool": "Bash"}, prompt("three"), prompt("four")]));
+    let text = sandbox.succeed_as(ALICE, &["wait", "--timeout", "0s"]);
+    for line in [
+        "asks the user `Red?` and 2 more questions\n  the user answers in the worker's chat\n",
+        "waits for permission to use Bash\n",
+        "asks the user `Tea?`\n",
+        "asks the user a question\n",
+    ] {
+        assert!(text.contains(line), "{line} is not in: {text}");
+    }
+    assert_nothing_new(&sandbox);
+
+    pending(json!([prompt("five"), prompt("six"), prompt("seven")]));
+    let events = wait(&sandbox)["events"].clone();
+    let asked = |question: Value, more: Value| {
+        json!({
+            "ticket": dispatcher.ticket,
+            "time": events[0]["time"],
+            "run": worker.id(),
+            "kind": "question_asked",
+            "question": question,
+            "more": more,
+        })
+    };
+    let expected = [
+        asked(json!("Red?"), json!(2)),
+        asked(json!("Tea?"), json!(0)),
+        asked(Value::Null, Value::Null),
+    ];
+    assert_eq!(events, json!(expected));
+    assert_nothing_new(&sandbox);
     assert!(worker.events().is_empty());
 }
 

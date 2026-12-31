@@ -7,7 +7,7 @@ const ANSWERED_IN_CHAT = ["decision", "question"];
 export const request = checkedTool({
   name: "atelier_request",
   title: "Ask the user",
-  description: `Tell Atelier that you are waiting for the user. Call it each time you need something from them, after you filed or wrote what it is about and before you wait.
+  description: `Tell Atelier that you are waiting for the user. Your brief says what needs it. Call it after you filed or wrote what it is about and before you wait.
 
 - kind (required): "review" for a review of your work, "ui_check" for a look at a screen, "decision" for a choice that is the user's, "question" for anything else.
 - ask (required): what you ask, 1 to 80 characters on one line, because it becomes a row in a list.

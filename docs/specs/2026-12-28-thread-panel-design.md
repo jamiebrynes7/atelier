@@ -18,8 +18,8 @@ the tickets that thread holds and, for each, its history. The board shows the sa
 > - A worker that was archived or deleted counts as `worker_stopped`.
 > - PR events name the PR by its address, without a number of its own. CI events also have the PR and
 >   the commit.
-> - `atelier wait` also returns three events that are not recorded: a report with problems, a worker at a
->   permission prompt, and a conflict.
+> - `atelier wait` also returns four events that are not recorded: a report with problems, a worker at a
+>   permission prompt, a question that a worker asks in a prompt, and a conflict.
 > - `atelier ticket merge` records no `pr_merged`. Its `run_ended` with `landed` says it.
 > - What was returned to a thread is stored in the studio's git directory, in a file for each thread, and is
 >   never committed.

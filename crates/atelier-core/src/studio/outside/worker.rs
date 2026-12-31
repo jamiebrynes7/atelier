@@ -4,8 +4,9 @@ use crate::domain::agent;
 use crate::domain::history::{Event, Kind, Requested, WorkerOf};
 use crate::domain::run;
 use crate::paseo::chat::{self, Chat};
-use crate::paseo::inspect::{Inspected, Permission};
+use crate::paseo::inspect::Inspected;
 use crate::paseo::listing::{Listed, Listing, State};
+use crate::paseo::prompt::Prompt;
 use crate::paseo::{self, PATIENCE};
 use crate::program::ask_each;
 use crate::studio::error::StudioError;
@@ -19,7 +20,7 @@ pub(crate) enum WorkerSeen {
     Present {
         listed: Listed,
         chat: Chat,
-        permissions: Vec<Permission>,
+        prompts: Vec<Prompt>,
     },
 }
 
@@ -46,24 +47,24 @@ impl WorkerSeen {
         asked: Option<Asked>,
         listing: &Listing,
     ) -> Result<Self, paseo::Error> {
-        let Some(Asked { chat, permissions }) = asked else {
+        let Some(Asked { chat, prompts }) = asked else {
             return Ok(Self::Deleted);
         };
         let listed = listing.agent(agent)?.ok_or(paseo::Error::NotListed)?;
         Ok(Self::Present {
-            permissions: match listed.state {
+            prompts: match listed.state {
                 State::Archived { .. } => Vec::new(),
-                State::Working | State::BetweenTurns { .. } | State::Failed { .. } => permissions,
+                State::Working | State::BetweenTurns { .. } | State::Failed { .. } => prompts,
             },
             listed,
             chat,
         })
     }
 
-    pub(crate) fn permissions(&self) -> &[Permission] {
+    pub(crate) fn prompts(&self) -> &[Prompt] {
         match self {
             Self::Deleted => &[],
-            Self::Present { permissions, .. } => permissions,
+            Self::Present { prompts, .. } => prompts,
         }
     }
 
@@ -141,7 +142,7 @@ impl WorkerSeen {
             Self::Present {
                 listed,
                 chat,
-                permissions,
+                prompts,
             } => {
                 let last_active_at = listed
                     .last_message_at
@@ -154,7 +155,7 @@ impl WorkerSeen {
                     State::Archived { at } => (at, stopped),
                     State::Failed { at } => (since_it_was_active(&failed).unwrap_or(at), failed),
                     State::BetweenTurns { since } => {
-                        let is_expected = !permissions.is_empty()
+                        let is_expected = !prompts.is_empty()
                             || chat.has_open_request()
                             || chat
                                 .latest_report()
@@ -180,7 +181,7 @@ impl WorkerSeen {
 #[derive(Debug)]
 struct Asked {
     chat: Chat,
-    permissions: Vec<Permission>,
+    prompts: Vec<Prompt>,
 }
 
 impl Asked {
@@ -194,8 +195,8 @@ impl Asked {
             chat => chat?,
         };
         Ok(Some(Self {
+            prompts: Prompt::all(inspected.pending_permissions(), &chat),
             chat,
-            permissions: inspected.pending_permissions(),
         }))
     }
 }

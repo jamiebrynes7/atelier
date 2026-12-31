@@ -19,10 +19,22 @@ const FOLDER: &str = "atelier-waits";
 #[serde(tag = "of", rename_all = "snake_case")]
 pub(crate) enum Mark {
     Event(Key),
-    ReportRefused { run: run::Id, time: Timestamp },
-    WorkerGone { run: run::Id },
-    Permission { run: run::Id, id: String },
-    Conflict { run: run::Id, commit: Commit },
+    ReportRefused {
+        run: run::Id,
+        time: Timestamp,
+    },
+    WorkerGone {
+        run: run::Id,
+    },
+    #[serde(rename = "permission")]
+    Prompt {
+        run: run::Id,
+        id: String,
+    },
+    Conflict {
+        run: run::Id,
+        commit: Commit,
+    },
 }
 
 impl Mark {
@@ -31,7 +43,7 @@ impl Mark {
             Self::Event(key) => key.run.as_ref(),
             Self::ReportRefused { run, .. }
             | Self::WorkerGone { run }
-            | Self::Permission { run, .. }
+            | Self::Prompt { run, .. }
             | Self::Conflict { run, .. } => Some(run),
         }
     }
@@ -76,5 +88,25 @@ impl WaitFile {
         let content = serde_json::to_vec_pretty(notes)?;
         fs::write(&draft, content).at_path(&draft)?;
         fs::rename(&draft, &self.path).at_path(&self.path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_mark_that_was_stored_for_a_permission_is_read_as_one_for_a_prompt() {
+        let run: run::Id = "t-8fd8-01".parse().unwrap();
+        let stored = json!({"of": "permission", "run": run, "id": "one"});
+        let mark: Mark = serde_json::from_value(stored.clone()).unwrap();
+        let expected = Mark::Prompt {
+            run,
+            id: "one".to_owned(),
+        };
+        assert_eq!(mark, expected);
+        assert_eq!(serde_json::to_value(mark).unwrap(), stored);
     }
 }

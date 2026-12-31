@@ -1,6 +1,7 @@
 use jiff::Timestamp;
 
 use crate::domain::history::{CiResult, Kind};
+use crate::domain::questions::Questions;
 use crate::domain::report::Problems;
 use crate::domain::repository::PullRequest;
 use crate::domain::run;
@@ -26,5 +27,6 @@ pub enum What {
     PermissionNeeded {
         tool: String,
     },
+    QuestionAsked(Option<Questions>),
     Conflict(PullRequest),
 }
