@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 
 use atelier_core::domain::history::{Event, Kind, Requested};
+use atelier_core::domain::questions::Questions;
 use atelier_core::domain::repository::PullRequest;
 use atelier_core::domain::{run, ticket};
 use atelier_core::studio::waiting::news::{News, What};
@@ -9,6 +10,8 @@ use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::output::history::described;
+
+const ANSWERED_IN_CHAT: &str = "  the user answers in the worker's chat";
 
 #[derive(Serialize)]
 struct WaitedJson<'a> {
@@ -43,9 +46,19 @@ enum DetailsJson<'a> {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum UnrecordedJson<'a> {
-    ReportRefused { problems: Vec<String> },
-    PermissionNeeded { tool: &'a str },
-    PrConflict { pr: &'a PullRequest },
+    ReportRefused {
+        problems: Vec<String>,
+    },
+    PermissionNeeded {
+        tool: &'a str,
+    },
+    QuestionAsked {
+        question: Option<&'a str>,
+        more: Option<usize>,
+    },
+    PrConflict {
+        pr: &'a PullRequest,
+    },
 }
 
 impl<'a> From<&'a News> for NewsJson<'a> {
@@ -76,6 +89,10 @@ impl<'a> From<&'a News> for NewsJson<'a> {
                 What::PermissionNeeded { tool } => {
                     unrecorded(UnrecordedJson::PermissionNeeded { tool })
                 }
+                What::QuestionAsked(asked) => unrecorded(UnrecordedJson::QuestionAsked {
+                    question: asked.as_ref().map(|asked| asked.first.as_str()),
+                    more: asked.as_ref().map(|asked| asked.more),
+                }),
                 What::Conflict(pr) => unrecorded(UnrecordedJson::PrConflict { pr }),
             },
         }
@@ -120,7 +137,7 @@ fn news_text(out: &mut impl Write, news: &News) -> io::Result<()> {
                     )
                 }
                 Kind::RequestOpened(Requested { link: None, .. }) => {
-                    writeln!(out, "  the user answers in the worker's chat")
+                    writeln!(out, "{ANSWERED_IN_CHAT}")
                 }
                 _ => Ok(()),
             }
@@ -144,6 +161,20 @@ fn news_text(out: &mut impl Write, news: &News) -> io::Result<()> {
                 out,
                 "run {run}: its worker waits for permission to use {tool}"
             )
+        }
+        What::QuestionAsked(asked) => {
+            write!(out, "run {run}: its worker asks the user ")?;
+            match asked {
+                None => writeln!(out, "a question")?,
+                Some(Questions { first, more: 0 }) => writeln!(out, "`{first}`")?,
+                Some(Questions { first, more: 1 }) => {
+                    writeln!(out, "`{first}` and 1 more question")?;
+                }
+                Some(Questions { first, more }) => {
+                    writeln!(out, "`{first}` and {more} more questions")?;
+                }
+            }
+            writeln!(out, "{ANSWERED_IN_CHAT}")
         }
         What::Conflict(pr) => writeln!(out, "run {run}: {pr} conflicts with its base branch"),
     }

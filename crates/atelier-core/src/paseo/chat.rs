@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::domain::agent::Id;
+use crate::domain::questions::Questions;
 use crate::domain::request::{Need, Request};
 use crate::paseo::{self, Answer};
 
@@ -12,10 +13,13 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const NOT_FOUND: &str = "Error: No agent found matching: ";
 const ACCEPTED: &str = "Accepted at ";
 const COMPLETED: &str = "completed";
+const RUNNING: &str = "running";
+const QUESTIONS_OF_PROVIDERS: [&str; 2] = ["/detail/input/questions", "/metadata/questions"];
 
 #[derive(Debug)]
 pub(crate) struct Chat {
     accepted: Vec<Call>,
+    running: Vec<RunningCall>,
 }
 
 impl Chat {
@@ -33,8 +37,13 @@ impl Chat {
             return Err(paseo::Error::OtherAgent(agent_id).into());
         }
         Ok(Self {
+            running: items.iter().filter_map(RunningCall::of).collect(),
             accepted: items.into_iter().filter_map(Call::accepted).collect(),
         })
+    }
+
+    pub(crate) fn running(&self) -> &[RunningCall] {
+        &self.running
     }
 
     pub(crate) fn latest_report(&self) -> Option<&Call> {
@@ -127,6 +136,27 @@ impl Call {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RunningCall {
+    pub(crate) name: String,
+    pub(crate) questions: Option<Questions>,
+}
+
+impl RunningCall {
+    fn of(item: &Value) -> Option<Self> {
+        let name = item["name"].as_str()?;
+        let mut places = QUESTIONS_OF_PROVIDERS.iter();
+        let asked = places.find_map(|place| item.pointer(place)?.as_array());
+        (item["status"] == RUNNING).then(|| Self {
+            name: name.to_owned(),
+            questions: asked.and_then(|asked| {
+                let texts: Vec<_> = asked.iter().map(|one| one["question"].as_str()).collect();
+                Questions::of(&texts)
+            }),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Request,
@@ -211,9 +241,11 @@ mod tests {
         Chat::read(&AGENT.parse().unwrap(), &answer)
     }
 
-    fn chat(items: &[Value]) -> Chat {
-        let logged = json!({"agentId": AGENT, "items": items});
-        answer(0, &logged.to_string(), "").unwrap()
+    impl Chat {
+        pub(in crate::paseo) fn with(items: &[Value]) -> Self {
+            let logged = json!({"agentId": AGENT, "items": items});
+            answer(0, &logged.to_string(), "").unwrap()
+        }
     }
 
     fn accepted() -> Value {
@@ -238,7 +270,7 @@ mod tests {
     }
 
     fn open_ask(items: &[Value]) -> Option<String> {
-        let open = chat(items).open_request().unwrap();
+        let open = Chat::with(items).open_request().unwrap();
         open.map(|request| request.need.ask.to_string())
     }
 
@@ -265,7 +297,7 @@ mod tests {
         let Contract { requests } = serde_json::from_str(contract).unwrap();
         assert!(!requests.is_empty());
         for input in requests {
-            let chat = chat(&[call("atelier_request", &input, &accepted())]);
+            let chat = Chat::with(&[call("atelier_request", &input, &accepted())]);
             let Need { kind, ask, link } = chat.open_request().unwrap().unwrap().need;
             let mut read = json!({"kind": kind, "ask": ask});
             if let Some(link) = link {
@@ -283,13 +315,13 @@ mod tests {
             let mut item = call("atelier_report", &json!({"summary": "x"}), &output);
             for name in ["mcp__paseo__atelier_report", "paseo.atelier_report"] {
                 item["name"] = json!(name);
-                let chat = chat(std::slice::from_ref(&item));
+                let chat = Chat::with(std::slice::from_ref(&item));
                 let report = chat.latest_report().unwrap();
                 assert_eq!(report.at.to_string(), TIME);
                 assert_eq!(report.input["summary"], "x");
             }
             item.as_object_mut().unwrap().remove("mcp");
-            assert!(chat(&[item]).latest_report().is_some());
+            assert!(Chat::with(&[item]).latest_report().is_some());
         }
     }
 
@@ -304,7 +336,7 @@ mod tests {
         let mut longer = call("not_an_atelier_report", &json!({}), &accepted());
         longer["name"] = json!("fakeatelier_report");
         longer.as_object_mut().unwrap().remove("mcp");
-        let chat = chat(&[
+        let chat = Chat::with(&[
             call("atelier_report", &json!({}), &refused),
             call("atelier_report", &json!({}), &Value::Null),
             call("atelier_report", &json!({}), &json!({"output": quoted})),
@@ -320,6 +352,36 @@ mod tests {
             json!({"type": "new to us"}),
         ]);
         assert!(chat.accepted.is_empty(), "{chat:?}");
+    }
+
+    #[test]
+    fn a_running_call_has_the_questions_that_can_be_read() {
+        let asked = json!([{"question": "Red?", "options": []}, {"question": "Large?"}]);
+        let item = |name: &str, status: &str, input: Value, metadata: Value| {
+            let detail = json!({"type": "unknown", "input": input});
+            json!({"name": name, "status": status, "detail": detail, "metadata": metadata})
+        };
+        let given = json!({"questions": asked});
+        let chat = Chat::with(&[
+            item("answered", COMPLETED, given.clone(), Value::Null),
+            item("claude", RUNNING, given.clone(), Value::Null),
+            item("unread", RUNNING, json!({"questions": "Red?"}), Value::Null),
+            item("codex", RUNNING, Value::Null, given),
+        ]);
+        let questions = Questions {
+            first: "Red?".to_owned(),
+            more: 1,
+        };
+        let expected = [
+            ("claude", Some(questions.clone())),
+            ("unread", None),
+            ("codex", Some(questions)),
+        ];
+        let expected = expected.map(|(name, questions)| RunningCall {
+            name: name.to_owned(),
+            questions,
+        });
+        assert_eq!(chat.running(), expected);
     }
 
     #[test]
@@ -369,7 +431,7 @@ mod tests {
         };
         let done = call("atelier_request_done", &json!({}), &Value::Null);
         let report = call("atelier_report", &json!({}), &Value::Null);
-        let chat = chat(&[
+        let chat = Chat::with(&[
             at(1, request("First?")),
             at(2, request("Second?")),
             at(3, done),
@@ -391,7 +453,7 @@ mod tests {
     #[test]
     fn a_request_that_is_not_understood_is_an_error_and_not_none() {
         let input = json!({"kind": "dance", "ask": "Shall we?"});
-        let chat = chat(&[call("atelier_request", &input, &accepted())]);
+        let chat = Chat::with(&[call("atelier_request", &input, &accepted())]);
         assert!(matches!(chat.open_request(), Err(Error::UnclearRequest(_))));
     }
 

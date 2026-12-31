@@ -120,6 +120,7 @@ fn summary(news: &News) -> String {
         What::CiPassed { .. } => "ci_passed".to_owned(),
         What::ReportRefused(_) => "report_refused".to_owned(),
         What::PermissionNeeded { .. } => "permission_needed".to_owned(),
+        What::QuestionAsked(_) => "question_asked".to_owned(),
         What::Conflict(_) => "pr_conflict".to_owned(),
     };
     format!("{run} {what}")

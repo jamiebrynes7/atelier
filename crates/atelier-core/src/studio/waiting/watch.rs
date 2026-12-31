@@ -8,6 +8,7 @@ use crate::domain::history::{Event, Kind, last_holder};
 use crate::domain::run::{self, Outcome};
 use crate::domain::ticket;
 use crate::github::pull_request::Conflict;
+use crate::paseo::prompt::Wants;
 use crate::storage;
 use crate::storage::error::Unreadable;
 use crate::storage::place::Scope;
@@ -222,16 +223,17 @@ impl<'a> Watch<'a> {
                 seen.gone.insert(run.clone());
             }
             self.forget_what_passed(run, &worker);
-            for permission in worker.permissions() {
+            for prompt in worker.prompts() {
                 seen.news.push(News {
                     run: run.clone(),
                     time: now,
-                    what: What::PermissionNeeded {
-                        tool: permission.tool.clone(),
+                    what: match prompt.wants.clone() {
+                        Wants::Permission { tool } => What::PermissionNeeded { tool },
+                        Wants::Answer(questions) => What::QuestionAsked(questions),
                     },
-                    mark: Mark::Permission {
+                    mark: Mark::Prompt {
                         run: run.clone(),
-                        id: permission.id.clone(),
+                        id: prompt.id.clone(),
                     },
                 });
             }
@@ -258,11 +260,11 @@ impl<'a> Watch<'a> {
     }
 
     fn forget_what_passed(&mut self, run: &run::Id, worker: &WorkerSeen) {
-        let pending = worker.permissions();
+        let pending = worker.prompts();
         self.notes.returned.retain(|mark| match mark {
             Mark::WorkerGone { run: gone } => gone != run || worker.is_gone(),
-            Mark::Permission { run: asking, id } => {
-                asking != run || pending.iter().any(|permission| permission.id == *id)
+            Mark::Prompt { run: asking, id } => {
+                asking != run || pending.iter().any(|prompt| prompt.id == *id)
             }
             Mark::Event(_) | Mark::ReportRefused { .. } | Mark::Conflict { .. } => true,
         });

@@ -11,6 +11,7 @@ pub mod history;
 pub mod host;
 pub mod instructions;
 pub mod passage;
+pub mod questions;
 pub mod report;
 pub mod repository;
 pub mod request;
