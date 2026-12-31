@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_NOTES, type Notes, type Status } from "../shared/notes.ts";
-import type { Stage } from "../shared/studios.ts";
-import type { ListedAgent } from "./agents.ts";
-import { runStanding, type Standing, STOPPED_AFTER_MS, threadStanding } from "./standing.ts";
-import { ago, agent, NOW } from "./testing.ts";
+import { NO_NOTES, type Notes, type Status } from "./notes.ts";
+import type { Stage } from "./studios.ts";
+import { type Judged, runStanding, type Standing, STOPPED_AFTER_MS, threadStanding } from "./standing.ts";
+import { ago, IDLE, NOW } from "./testing.ts";
 
-type Changes = Partial<Omit<ListedAgent, "notes">> & { notes?: Partial<Notes> };
+type Changes = Partial<Omit<Judged, "notes">> & { notes?: Partial<Notes> };
 type Expected = [Standing["state"], string?];
 
 const LONG_AGO = ago(STOPPED_AFTER_MS);
@@ -22,7 +21,7 @@ const FAILED = { status: "error", requiresAttention: true, attentionReason: "err
 const ASKING = { status: "running", question: { text: "Which one?", since: LONG_AGO } } as const;
 const STOPPED: Expected = ["needs you", "Stopped without a request"];
 
-const agentWith = ({ notes, ...changes }: Changes) => agent("a", {}, { ...changes, notes: { ...NO_NOTES, ...notes } });
+const agentWith = ({ notes, ...changes }: Changes): Judged => ({ ...IDLE, ...changes, notes: { ...NO_NOTES, ...notes } });
 const shown = ({ state, need }: Standing): Expected => (need ? [state, need.text] : [state]);
 const thread = (changes: Changes, held: { holdsLease?: boolean; hasRuns?: boolean } = {}, now = NOW) =>
   shown(threadStanding(agentWith(changes), { title: "Import", holdsLease: false, hasRuns: false, ...held }, now));

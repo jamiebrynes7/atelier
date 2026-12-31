@@ -1,7 +1,6 @@
+import type { Need, Standing } from "../shared/standing.ts";
 import type { ListedAgent } from "./agents.ts";
 import type { Groups, KnownStudio, Section } from "./grouping.ts";
-import type { Standing } from "./standing.ts";
-import type { Need } from "./state.ts";
 
 export interface NeedRow extends Need {
   agent: ListedAgent;

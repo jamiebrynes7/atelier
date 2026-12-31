@@ -2,7 +2,7 @@ import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Standing } from "./standing.ts";
+import type { Standing } from "../shared/standing.ts";
 import type { AgentState } from "./state.ts";
 
 type Look = Pick<PluginSidebarViewProps, "theme" | "layout">;

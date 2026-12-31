@@ -1,35 +1,18 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import type { AgentRef } from "@getpaseo/plugin/client";
-import { type Notes, notesIn } from "../shared/notes.ts";
-import { questionTextOf } from "./question.ts";
-import type { Observed } from "./state.ts";
+import { type Labels, labelsIn } from "../shared/labels.ts";
+import { notesIn } from "../shared/notes.ts";
+import { questionTextOf } from "../shared/question.ts";
+import type { Judged } from "../shared/standing.ts";
 
-const LABELS = {
-  studio: "atelier.studio",
-  workstream: "atelier.workstream",
-  thread: "atelier.thread",
-  ticket: "atelier.ticket",
-  run: "atelier.run",
-  repository: "atelier.repository",
-} as const;
-
-export type Labels = Partial<Record<keyof typeof LABELS, string>>;
-
-interface Facts extends Observed {
+interface Facts extends Judged {
   title: string | null;
   provider: string;
-  createdAt: string;
   labels: Labels;
-  notes: Notes;
 }
 
 export interface ListedAgent extends Facts {
   ref: AgentRef;
-}
-
-export function labelsIn(labels: Readonly<Record<string, string>>): Labels {
-  const found = Object.entries(LABELS).filter(([, name]) => labels[name] !== undefined);
-  return Object.fromEntries(found.map(([key, name]) => [key, labels[name]]));
 }
 
 export function agentKeys(): (agent: PluginAgentSnapshot) => string {

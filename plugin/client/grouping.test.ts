@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Labels } from "../shared/labels.ts";
 import type { Overview } from "../shared/studios.ts";
+import { NOW } from "../shared/testing.ts";
 import { NO_TITLES, type Titles } from "../shared/titles.ts";
-import type { Labels, ListedAgent } from "./agents.ts";
+import type { ListedAgent } from "./agents.ts";
 import { grouped, type KnownStudio, runsThat, type Section } from "./grouping.ts";
-import { agent, NOW } from "./testing.ts";
+import { agent } from "./testing.ts";
 
 const EMPTY: Overview = { workstreams: [], leases: [], runs: [], inbox_drafts: 0 };
 const IMPORTER = { id: "w-imp", title: "Importer" };
