@@ -8,12 +8,11 @@ use crate::domain::history::{Event, Kind, last_holder};
 use crate::domain::run::{self, Outcome};
 use crate::domain::ticket;
 use crate::github::pull_request::Conflict;
-use crate::paseo::prompt::Wants;
 use crate::storage;
 use crate::storage::error::Unreadable;
 use crate::storage::place::Scope;
 use crate::storage::ticket::Damaged;
-use crate::storage::waits::{Mark, Notes, WaitFile};
+use crate::storage::waits::{Mark, Notes, SeenPrompt, WaitFile};
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::outside::pull_request::{PullRequestSeen, UnsettledCi};
@@ -59,6 +58,7 @@ struct Seen {
     found: Vec<Found>,
     pull_requests: Vec<PullRequestSeen>,
     gone: BTreeSet<run::Id>,
+    troubled: BTreeSet<run::Id>,
 }
 
 impl<'a> Watch<'a> {
@@ -138,13 +138,22 @@ impl<'a> Watch<'a> {
         failures.extend(recording.failures);
         let mut news = seen.news;
         for found in recording.recorded {
-            if found.standing == Standing::Current {
+            let is_news = match &found.standing {
+                Standing::Current => true,
+                Standing::Closes(requests) => {
+                    let mut requests = requests.iter();
+                    requests.any(|request| self.notes.has_told_as_open(request))
+                }
+                Standing::Past => false,
+            };
+            if is_news {
                 let is_gone = seen.gone.contains(&found.run);
                 news.push(News::recorded(found, is_gone, &seen.pull_requests));
             }
         }
         news.extend(dossiers.iter().flat_map(settled_news));
         news.retain(|news| !self.notes.returned.contains(&news.mark));
+        let mut news = without_covered_closings(news, &seen.troubled);
         self.keep_held(&mut news, failures);
         news.sort_by(|a, b| (a.time, &a.run).cmp(&(b.time, &b.run)));
         Ok(Look {
@@ -206,10 +215,6 @@ impl<'a> Watch<'a> {
                 .iter()
                 .find(|dossier| dossier.ticket == run.ticket)
                 .map_or(&[][..], |dossier| &dossier.recorded);
-            match worker.requests(run) {
-                Ok(requests) => seen.found.extend(requests),
-                Err(reason) => failures.push(Failure::new(Source::Worker(run.clone()), reason)),
-            }
             if worker.is_working() {
                 self.note_working(run, recorded, now);
             }
@@ -218,24 +223,37 @@ impl<'a> Watch<'a> {
                 woke_at: self.woke_at,
                 seen_working_at: self.notes.seen_working.get(run).copied(),
             };
-            seen.found.extend(worker.trouble(run, recorded, idleness));
+            let trouble = worker.trouble(run, recorded, idleness);
+            match worker.requests(run) {
+                Ok(requests) => {
+                    let open = requests
+                        .iter()
+                        .filter(|found| found.standing == Standing::Current);
+                    let open = open.map(|found| found.event.key());
+                    self.notes.seen_requests.extend(open);
+                    seen.found.extend(requests);
+                }
+                Err(reason) => failures.push(Failure::new(Source::Worker(run.clone()), reason)),
+            }
+            if trouble.is_some() {
+                seen.troubled.insert(run.clone());
+            }
+            seen.found.extend(trouble);
             if worker.is_gone() {
                 seen.gone.insert(run.clone());
+            } else {
+                let gone = Mark::WorkerGone { run: run.clone() };
+                self.notes.returned.remove(&gone);
             }
-            self.forget_what_passed(run, &worker);
+            for prompt in self.follow_prompts(run, &worker) {
+                let mark = Mark::prompt_closed(run, &prompt.id);
+                let what = What::PromptClosed(prompt.wants);
+                seen.news.push(News::new(run, now, what, mark));
+            }
             for prompt in worker.prompts() {
-                seen.news.push(News {
-                    run: run.clone(),
-                    time: now,
-                    what: match prompt.wants.clone() {
-                        Wants::Permission { tool } => What::PermissionNeeded { tool },
-                        Wants::Answer(questions) => What::QuestionAsked(questions),
-                    },
-                    mark: Mark::Prompt {
-                        run: run.clone(),
-                        id: prompt.id.clone(),
-                    },
-                });
+                let what = What::PromptOpened(prompt.wants.clone());
+                let mark = Mark::prompt(run, &prompt.id);
+                seen.news.push(News::new(run, now, what, mark));
             }
             let saved_at = known
                 .and_then(|known| known.report.as_ref())
@@ -251,7 +269,7 @@ impl<'a> Watch<'a> {
         let last_trouble = recorded
             .iter()
             .filter(|event| event.kind.run() == Some(run))
-            .filter(|event| matches!(event.kind, Kind::WorkerStopped(_) | Kind::WorkerFailed(_)))
+            .filter(|event| event.kind.is_trouble())
             .map(|event| event.time)
             .max();
         if last_trouble.is_some() && last_trouble >= self.notes.seen_working.get(run).copied() {
@@ -259,15 +277,44 @@ impl<'a> Watch<'a> {
         }
     }
 
-    fn forget_what_passed(&mut self, run: &run::Id, worker: &WorkerSeen) {
-        let pending = worker.prompts();
-        self.notes.returned.retain(|mark| match mark {
-            Mark::WorkerGone { run: gone } => gone != run || worker.is_gone(),
-            Mark::Prompt { run: asking, id } => {
-                asking != run || pending.iter().any(|prompt| prompt.id == *id)
-            }
-            Mark::Event(_) | Mark::ReportRefused { .. } | Mark::Conflict { .. } => true,
+    fn follow_prompts(&mut self, run: &run::Id, worker: &WorkerSeen) -> Vec<SeenPrompt> {
+        let Notes {
+            returned,
+            seen_prompts,
+            ..
+        } = &mut self.notes;
+        let mut earlier = seen_prompts.remove(run).unwrap_or_default();
+        let mut seen = Vec::new();
+        for prompt in worker.prompts() {
+            let place = earlier.iter().position(|known| known.id == prompt.id);
+            let known = place.map(|place| earlier.remove(place));
+            seen.push(SeenPrompt {
+                id: prompt.id.clone(),
+                wants: prompt.wants.clone(),
+                reported_before: known
+                    .map_or_else(|| worker.reported_at(), |known| known.reported_before),
+            });
+        }
+        let mut closed = earlier;
+        closed.retain(|prompt| {
+            returned.contains(&Mark::prompt(run, &prompt.id))
+                && !worker.has_reported_after(prompt.reported_before)
         });
+        seen.extend(closed.iter().cloned());
+        returned.retain(|mark| match mark {
+            Mark::Prompt { run: asking, id } => {
+                asking != run || seen.iter().any(|prompt| prompt.id == *id)
+            }
+            Mark::Event(_)
+            | Mark::ReportRefused { .. }
+            | Mark::WorkerGone { .. }
+            | Mark::PromptClosed { .. }
+            | Mark::Conflict { .. } => true,
+        });
+        if !seen.is_empty() {
+            seen_prompts.insert(run.clone(), seen);
+        }
+        closed
     }
 
     fn collect(
@@ -292,15 +339,14 @@ impl<'a> Watch<'a> {
                 }
                 return Collecting::Changed;
             }
-            Err(StudioError::InvalidReport { problems, .. }) => seen.news.push(News {
-                run: run.clone(),
-                time,
-                what: What::ReportRefused(problems),
-                mark: Mark::ReportRefused {
+            Err(StudioError::InvalidReport { problems, .. }) => {
+                let mark = Mark::ReportRefused {
                     run: run.clone(),
                     time,
-                },
-            }),
+                };
+                let what = What::ReportRefused(problems);
+                seen.news.push(News::new(run, time, what, mark));
+            }
             Err(StudioError::ReportedAgain(_)) => {}
             Err(StudioError::EndedWithoutReport { .. }) => return Collecting::Changed,
             Err(reason) => {
@@ -335,12 +381,10 @@ impl<'a> Watch<'a> {
                 commit: pull_request.head.clone(),
             };
             match pull_request.conflict {
-                Conflict::Present => seen.news.push(News {
-                    run: found.run.clone(),
-                    time: now,
-                    what: What::Conflict(pull_request.address.clone()),
-                    mark,
-                }),
+                Conflict::Present => {
+                    let what = What::Conflict(pull_request.address.clone());
+                    seen.news.push(News::new(&found.run, now, what, mark));
+                }
                 Conflict::Absent => {
                     self.notes.returned.remove(&mark);
                 }
@@ -368,13 +412,19 @@ impl<'a> Watch<'a> {
     }
 
     pub(super) fn mark_returned(&mut self, news: Vec<News>) -> Result<(), StudioError> {
-        let marks = news.into_iter().map(|news| news.mark);
-        self.notes.returned.extend(marks);
+        for news in news {
+            for mark in news.covers.into_iter().chain([news.mark]) {
+                self.notes.mark_returned(mark);
+            }
+        }
         let held = &self.held;
         let is_held = |run: &run::Id| held.contains(&run.ticket);
         let returned = &mut self.notes.returned;
         returned.retain(|mark| mark.run().is_some_and(is_held));
         self.notes.seen_working.retain(|run, _| is_held(run));
+        self.notes.seen_prompts.retain(|run, _| is_held(run));
+        let seen_requests = &mut self.notes.seen_requests;
+        seen_requests.retain(|key| key.run.as_ref().is_some_and(is_held));
         Ok(self.file.save(&self.notes)?)
     }
 }
@@ -393,19 +443,28 @@ impl News {
             _ => Mark::Event(event.key()),
         };
         let seen = pull_requests.iter().find(|seen| seen.run == run);
-        Self {
-            run,
-            time: event.time,
-            what: match (event.kind, seen) {
-                (Kind::CiPassed(result), Some(seen)) => What::CiPassed {
-                    result,
-                    readiness: seen.pull_request.readiness.clone(),
-                },
-                (kind, _) => What::Recorded(kind),
+        let what = match (event.kind, seen) {
+            (Kind::CiPassed(result), Some(seen)) => What::CiPassed {
+                result,
+                readiness: seen.pull_request.readiness.clone(),
             },
-            mark,
+            (kind, _) => What::Recorded(kind),
+        };
+        Self::new(&run, event.time, what, mark)
+    }
+}
+
+fn without_covered_closings(news: Vec<News>, troubled: &BTreeSet<run::Id>) -> Vec<News> {
+    let is_covered = |news: &News| news.is_closing() && troubled.contains(&news.run);
+    let (covered, mut news): (Vec<_>, Vec<_>) = news.into_iter().partition(is_covered);
+    for closing in covered {
+        let mut others = news.iter_mut();
+        let trouble = others.find(|other| other.run == closing.run && other.is_trouble());
+        if let Some(trouble) = trouble {
+            trouble.covers.push(closing.mark);
         }
     }
+    news
 }
 
 fn active_runs(dossiers: &[Dossier]) -> impl Iterator<Item = &KnownRun> {

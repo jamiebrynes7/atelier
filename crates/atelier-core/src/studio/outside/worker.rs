@@ -3,7 +3,7 @@ use jiff::{SignedDuration, Timestamp};
 use crate::domain::agent;
 use crate::domain::history::{Event, Kind, Requested, WorkerOf};
 use crate::domain::run;
-use crate::paseo::chat::{self, Chat};
+use crate::paseo::chat::{self, Chat, Closing};
 use crate::paseo::inspect::Inspected;
 use crate::paseo::listing::{Listed, Listing, State};
 use crate::paseo::prompt::Prompt;
@@ -89,6 +89,10 @@ impl WorkerSeen {
         }
     }
 
+    pub(crate) fn has_reported_after(&self, time: Option<Timestamp>) -> bool {
+        self.reported_at() > time
+    }
+
     pub(crate) fn reported_in_a_finished_turn_at(&self) -> Option<Timestamp> {
         match self {
             Self::Present { listed, chat, .. } if listed.state != State::Working => {
@@ -103,17 +107,27 @@ impl WorkerSeen {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
+        let mut replaced = Vec::new();
         for closed in chat.closed_requests() {
             let requested = Requested::by(run, closed.request.need);
+            let opened_at = closed.request.requested_at;
             let opened = Kind::RequestOpened(requested.clone());
+            let opened = Found::new(run, opened_at, opened, Standing::Past);
+            let mut closes = std::mem::take(&mut replaced);
+            closes.push(opened.event.key());
+            let standing = match closed.closing {
+                Closing::Done if !self.has_reported_after(Some(opened_at)) => {
+                    Standing::Closes(closes)
+                }
+                Closing::Replaced => {
+                    replaced = closes;
+                    Standing::Past
+                }
+                Closing::Done | Closing::Reported => Standing::Past,
+            };
             let closing = Kind::RequestClosed(requested);
-            found.push(Found::new(
-                run,
-                closed.request.requested_at,
-                opened,
-                Standing::Past,
-            ));
-            found.push(Found::new(run, closed.closed_at, closing, Standing::Past));
+            found.push(opened);
+            found.push(Found::new(run, closed.closed_at, closing, standing));
         }
         let open = chat.open_request();
         if let Some(open) = open.map_err(|reason| unanswered(run, reason))? {

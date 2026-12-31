@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 
 use crate::domain::history::{CiResult, Kind};
-use crate::domain::questions::Questions;
+use crate::domain::prompt::Wants;
 use crate::domain::report::Problems;
 use crate::domain::repository::PullRequest;
 use crate::domain::run;
@@ -14,6 +14,30 @@ pub struct News {
     pub time: Timestamp,
     pub what: What,
     pub(super) mark: Mark,
+    pub(super) covers: Vec<Mark>,
+}
+
+impl News {
+    pub(super) fn new(run: &run::Id, time: Timestamp, what: What, mark: Mark) -> Self {
+        Self {
+            run: run.clone(),
+            time,
+            what,
+            mark,
+            covers: Vec::new(),
+        }
+    }
+
+    pub(super) fn is_closing(&self) -> bool {
+        matches!(
+            self.what,
+            What::PromptClosed(_) | What::Recorded(Kind::RequestClosed(_))
+        )
+    }
+
+    pub(super) fn is_trouble(&self) -> bool {
+        matches!(&self.what, What::Recorded(kind) if kind.is_trouble())
+    }
 }
 
 #[derive(Debug)]
@@ -24,9 +48,7 @@ pub enum What {
         readiness: Readiness,
     },
     ReportRefused(Problems),
-    PermissionNeeded {
-        tool: String,
-    },
-    QuestionAsked(Option<Questions>),
+    PromptOpened(Wants),
+    PromptClosed(Wants),
     Conflict(PullRequest),
 }
