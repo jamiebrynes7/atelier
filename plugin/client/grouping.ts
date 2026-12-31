@@ -1,7 +1,7 @@
+import { runStanding, type Standing, threadStanding } from "../shared/standing.ts";
 import type { Overview, Studio } from "../shared/studios.ts";
 import type { Titles } from "../shared/titles.ts";
 import type { ListedAgent } from "./agents.ts";
-import { runStanding, type Standing, threadStanding } from "./standing.ts";
 
 export interface KnownStudio {
   studio: Studio;

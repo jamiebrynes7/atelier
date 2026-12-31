@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Labels } from "../shared/labels.ts";
 import { NO_NOTES } from "../shared/notes.ts";
 import type { Overview } from "../shared/studios.ts";
+import { ago, NOW } from "../shared/testing.ts";
 import { NO_TITLES } from "../shared/titles.ts";
-import type { Labels, ListedAgent } from "./agents.ts";
+import type { ListedAgent } from "./agents.ts";
 import { grouped, type KnownStudio, runsThat } from "./grouping.ts";
 import { needsIn } from "./needs.ts";
-import { ago, agent, NOW } from "./testing.ts";
+import { agent } from "./testing.ts";
 
 const IMPORTER = { id: "w-imp", title: "Importer" };
 const FAILED = { status: "error" } as const;

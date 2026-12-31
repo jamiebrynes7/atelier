@@ -1,15 +1,6 @@
-import type { PluginAgentSnapshot } from "@getpaseo/plugin";
+import type { Observed } from "../shared/standing.ts";
 
 export type AgentState = "needs you" | "failed" | "running" | "finished" | "idle";
-
-export interface Need {
-  text: string;
-  since: string;
-}
-
-export type Observed = Pick<PluginAgentSnapshot, "status" | "attentionReason" | "requiresAttention" | "backgroundWork"> & {
-  question: Need | null;
-};
 
 export function stateOf(agent: Observed): AgentState {
   if (agent.question !== null || agent.attentionReason === "permission") return "needs you";

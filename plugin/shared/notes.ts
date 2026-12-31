@@ -25,6 +25,8 @@ type Name = keyof typeof NOTES;
 
 export type Notes = { [Key in Name]: z.output<(typeof NOTES)[Key]["schema"]> | null };
 
+export type EndedTurn = Extract<Notes["turn"], { phase: "ended" }>;
+
 export const NO_NOTES: Notes = { request: null, report: null, turn: null };
 
 export function metadataOf(changes: Partial<Notes>) {

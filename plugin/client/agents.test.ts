@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import contract from "../contract.json" with { type: "json" };
 import { metadataOf } from "../shared/notes.ts";
-import { agentKeys, agentsIn, labelsIn } from "./agents.ts";
+import { agentKeys, agentsIn } from "./agents.ts";
 
 const groupKeyOf = agentKeys();
 
@@ -14,17 +14,6 @@ function snapshot(id: string, createdAt: string, changes: Partial<PluginAgentSna
 }
 
 const ask = (id: string, title: string) => ({ id, provider: "claude", name: "AskUserQuestion", kind: "question" as const, title });
-
-test("the labels of the CLI are known by its names", () => {
-  assert.deepEqual(labelsIn({ ...contract.labels, other: "x" }), {
-    studio: "/work/studio",
-    workstream: "w-3hq8",
-    thread: "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
-    ticket: "t-7k2m",
-    run: "t-7k2m-01",
-    repository: "site",
-  });
-});
 
 test("agents are listed oldest first, also when Paseo groups equal ones", () => {
   const [late, early, twin] = [snapshot("late", "2026-12-30"), snapshot("early", "2026-12-28", { title: null }), snapshot("twin", "2026-12-28", { title: null })];

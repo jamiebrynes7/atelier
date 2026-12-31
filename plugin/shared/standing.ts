@@ -1,9 +1,19 @@
-import type { Status } from "../shared/notes.ts";
-import type { Stage } from "../shared/studios.ts";
-import type { ListedAgent } from "./agents.ts";
-import type { Need } from "./state.ts";
+import type { PluginAgentSnapshot } from "@getpaseo/plugin";
+import type { Notes, Status } from "./notes.ts";
+import type { Stage } from "./studios.ts";
 
 export const STOPPED_AFTER_MS = 30_000;
+
+export interface Need {
+  text: string;
+  since: string;
+}
+
+export type Observed = Pick<PluginAgentSnapshot, "status" | "attentionReason" | "requiresAttention" | "backgroundWork"> & {
+  question: Need | null;
+};
+
+export type Judged = Observed & { createdAt: string; notes: Notes };
 
 type Settled = "waiting" | "accepted" | "idle";
 
@@ -16,7 +26,7 @@ interface Work {
   settled: Settled | null;
 }
 
-export function threadStanding(agent: ListedAgent, thread: { title: string; holdsLease: boolean; hasRuns: boolean }, now: number): Standing {
+export function threadStanding(agent: Judged, thread: { title: string; holdsLease: boolean; hasRuns: boolean }, now: number): Standing {
   const status = lastStatusOf(agent);
   const isFinished = status?.kind === "archivable" && !thread.holdsLease;
   const isWaiting = thread.hasRuns || hasWorkInFlight(agent);
@@ -24,7 +34,7 @@ export function threadStanding(agent: ListedAgent, thread: { title: string; hold
   return standingOf(agent, { title: thread.title, request: null, needsUser: status?.kind === "needs_user" ? status.text : undefined, settled }, now);
 }
 
-export function runStanding(agent: ListedAgent, run: { title: string; stage: Stage | null }, now: number): Standing {
+export function runStanding(agent: Judged, run: { title: string; stage: Stage | null }, now: number): Standing {
   const { request, report } = agent.notes;
   const isWaiting = run.stage === "reported" || report !== null || hasWorkInFlight(agent);
   const settled = run.stage === "accepted" ? "accepted" : isWaiting ? "waiting" : null;
@@ -32,7 +42,7 @@ export function runStanding(agent: ListedAgent, run: { title: string; stage: Sta
   return standingOf(agent, { title: run.title, request: open, needsUser: undefined, settled }, now);
 }
 
-function standingOf(agent: ListedAgent, { title, request, needsUser, settled }: Work, now: number): Standing {
+function standingOf(agent: Judged, { title, request, needsUser, settled }: Work, now: number): Standing {
   const endedAt = lastTurnEndOf(agent);
   const since = endedAt ?? agent.createdAt;
   const open = agent.question ?? request;
@@ -45,25 +55,25 @@ function standingOf(agent: ListedAgent, { title, request, needsUser, settled }: 
   return hasStopped ? { state: "needs you", need: { text: "Stopped without a request", since } } : { state: "idle", need: null };
 }
 
-function hasFailed({ status, requiresAttention, attentionReason }: ListedAgent): boolean {
+function hasFailed({ status, requiresAttention, attentionReason }: Judged): boolean {
   return status === "error" || (status !== "running" && requiresAttention && attentionReason === "error");
 }
 
-function isIdle({ status }: ListedAgent): boolean {
+export function isIdle({ status }: Pick<Judged, "status">): boolean {
   return status === "idle" || status === "closed";
 }
 
-function hasWorkInFlight(agent: ListedAgent): boolean {
+function hasWorkInFlight(agent: Judged): boolean {
   const { status, backgroundWork, notes: { turn } } = agent;
   const hasSubagent = status !== "closed" && turn?.phase === "ended" && turn.has_running_subagent;
   return backgroundWork.count > 0 || hasSubagent || lastStatusOf(agent)?.kind === "waiting_on";
 }
 
-function lastStatusOf({ notes: { turn } }: ListedAgent): Status | null {
+function lastStatusOf({ notes: { turn } }: Judged): Status | null {
   return turn?.phase === "ended" ? turn.status : null;
 }
 
-function lastTurnEndOf({ status, notes: { turn } }: ListedAgent): string | null {
+function lastTurnEndOf({ status, notes: { turn } }: Judged): string | null {
   if (turn?.phase === "ended") return turn.ended_at;
   const wasCutOff = turn !== null && status === "closed";
   return wasCutOff ? turn.started_at : null;

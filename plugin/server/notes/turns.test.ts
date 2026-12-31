@@ -1,17 +1,8 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
-import type { Status } from "../../shared/notes.ts";
-import { FakePaseo } from "./testing.ts";
-import { lastStatus, noteTurns } from "./turns.ts";
-
-type Handler = (payload: object, context: object) => Promise<void>;
-
-const TURN = "turn-2";
-const call = (input: object, changes: object = {}, turnId: string | null = TURN) => ({
-  turnId,
-  item: { type: "tool_call", name: "mcp__paseo__set_status", status: "completed", detail: { type: "unknown", input: { summary: "x", ...input } }, ...changes },
-});
+import type { EndedTurn, Status } from "../../shared/notes.ts";
+import { call, FakePaseo, TURN, turnsOf } from "./testing.ts";
+import { lastStatus } from "./turns.ts";
 
 test("a turn has the status of its last valid call", () => {
   const pick = call({ needs_user: "Pick a colour" });
@@ -35,20 +26,9 @@ test("a turn has the status of its last valid call", () => {
   assert.deepEqual(lastStatus([call({ needs_user: "a" }, {}, null)], null), null);
 });
 
-function turnsOf(paseo: FakePaseo, agent: object = { id: "a", background: false }) {
-  const hooks = new Map<string, Handler>();
-  const addHook = (name: string, handler: Handler) => {
-    hooks.set(name, handler);
-    return () => hooks.delete(name);
-  };
-  const stop = noteTurns({ addHook } as unknown as PluginServerContext);
-  const run = (name: string) => (turnId = TURN) => hooks.get(name)!({ agent, turnId }, { paseo: paseo.api });
-  return { hooks, stop, start: run("agent.turn.before"), end: run("agent.turn.after") };
-}
-
 function endedTurn({ notes: { turn } }: FakePaseo) {
   assert.equal(turn?.phase, "ended");
-  const { status, has_running_subagent } = turn as Extract<typeof turn, { phase: "ended" }>;
+  const { status, has_running_subagent } = turn as EndedTurn;
   return { status, has_running_subagent };
 }
 
@@ -105,9 +85,33 @@ test("a turn is noted without what can't be read, and the log says so", async (t
   assert.equal(errors.callCount(), 2);
 });
 
+test("a turn that spans several pages is read back to its last status or its start", async (t) => {
+  const errors = silenceErrors(t);
+  const pick = call({ needs_user: "Pick a colour" });
+  const work = { turnId: TURN, item: { type: "assistant_message" } };
+  const ofPlugin = { item: { type: "plugin" } };
+  const before = [call({ waiting_on: "CI" }, {}, "turn-1")];
+  const picked: Status = { kind: "needs_user", text: "Pick a colour" };
+  const cases: [string, (object[] | null)[], Status | null][] = [
+    ["on an older page", [[work], [pick, work], before], picked],
+    ["before an entry without a turn", [[ofPlugin, work], [ofPlugin], [pick, work], before], picked],
+    ["on the newest page, and the older one can't be read", [[pick], null], picked],
+    ["cleared on the newest page", [[call({})], [pick]], null],
+    ["only in the turn before, and the one before that can't be read", [[work], before, null], null],
+  ];
+  for (const [name, [newest, ...older], expected] of cases) {
+    const paseo = new FakePaseo();
+    paseo.entries = newest!;
+    paseo.olderPages = older;
+    await turnsOf(paseo).end();
+    assert.deepEqual(endedTurn(paseo).status, expected, name);
+  }
+  assert.equal(errors.callCount(), 0);
+});
+
 test("hidden helpers are left alone, and nothing is noted once the plugin stops", async () => {
   const paseo = new FakePaseo();
-  const turns = turnsOf(paseo, { id: "a", background: true });
+  const turns = turnsOf(paseo, { agent: { id: "a", background: true } });
   await turns.start();
   await turns.end();
   assert.equal(paseo.notes.turn, null);

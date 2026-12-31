@@ -194,10 +194,25 @@ all hosts that the app is connected to:
 
 ## Unread agents
 
-When an Atelier thread or worker finishes a turn and doesn't need the user, the plugin clears its
-unread state in Paseo. Anything in the table above stays unread. Other agents are never touched.
+Paseo marks an agent unread each time it ends a turn. When an Atelier thread or worker ends one and doesn't
+need the user, the plugin of its host clears that mark, also while the agent has something in flight. What
+needs the user is what the table above says, by the same code as in the sidebar.
 
-Paseo may already have sent a notification by then. This fixes the badge, not the notification.
+- **Whose mark:** that of agents with `atelier.run`, which are workers, and of others with `atelier.studio` or
+  `atelier.workstream`, which are threads. No other agent is ever touched.
+- **An agent that will show as "Stopped without a request"** needs the user from the end of its turn, so its
+  mark stays without the 30 seconds.
+- **It is decided once, at the end of the turn.** What changes later, such as a thread's last run ending, moves
+  the agent in the sidebar only, until its next turn ends.
+- **A worker** is judged by its notes and Paseo's data alone, so it also works on a host without a studio. The
+  note about its report says that it has handed over.
+- **A thread's** leases and active runs come from the query, asked once for each studio, and only if the answer
+  depends on them: the studio of its label, and those among the host's projects.
+- **When in doubt, the mark stays:** after a failed turn, and if the turn, the subagents or a studio can't be
+  read. A mark too many is better than a missed request. Once a newer turn has started, nothing is cleared.
+- **This brings more notifications.** Paseo notifies once per unread finish. After the mark is cleared, the next
+  finish of an agent that wakes up by itself, for example when its background work ends, notifies again. A
+  plugin can't hold that back. This fixes the badge, not the notifications.
 
 ## Threads that go away
 
@@ -309,6 +324,8 @@ not converted.
   thread's label, and its other labels are.
 - **`set_status` input can't be read, or the call was refused.** It is treated as if the call wasn't made.
 - **A turn can't be read when it ends.** It counts as one without a status, and the plugin's log says why.
+  Its agent stays unread.
+- **An unread mark can't be cleared.** It stays, and the plugin's log says why. Nothing else changes.
 - **The view throws.** Paseo offers to switch back to its default view.
 
 ## Testing seams
@@ -337,17 +354,17 @@ not converted.
 - `agent.turn.before` and `agent.turn.after` also run for the turns that background work or a subagent
   starts. A restart of the daemon in the middle of a turn runs no `agent.turn.after`.
 - A refused tool call has the status `failed` in the timeline.
+- `clearAttention()` in `agent.turn.after` clears an agent's unread mark at once, and Paseo doesn't set it again
+  until the agent ends another turn. While a question or permission is open, the agent isn't marked unread.
 
 From Paseo's documentation, not tested:
 
 - `addSidebarView` replaces the sidebar list. The user selects it once in Settings.
-- A plugin can clear an agent's unread state.
 - `workspace.archive.before` can warn and block. For agents there is only `agent.archive.after`.
 - Child agents raise no attention. Detached ones do.
 
 ## To verify before relying on them
 
-- That clearing unread state right after a turn ends isn't overwritten by Paseo setting it.
 - That a long press or right-click menu can be built with what plugins may import.
 
 ## Delivery
