@@ -228,5 +228,115 @@
     },
     { "id": "t-7k2m-03", "kind": "change", "criteria": [], "report": null }
   ],
-  "located": { "id": "t-7k2m", "path": "inbox/t-7k2m/ticket.md" }
+  "located": { "id": "t-7k2m", "path": "inbox/t-7k2m/ticket.md" },
+  "capture": {
+    "settings": [
+      {
+        "file": "",
+        "printed": {
+          "worker": {"provider": null, "model": null, "permission_mode": null},
+          "capture": {"provider": null, "model": null}
+        }
+      },
+      {
+        "file": "[worker]\nprovider = \"claude\"\nmodel = \"large\"\npermission_mode = \"auto\"\n",
+        "printed": {
+          "worker": {"provider": "claude", "model": "large", "permission_mode": "auto"},
+          "capture": {"provider": "claude", "model": "large"}
+        }
+      },
+      {
+        "file": "[worker]\nprovider = \"claude\"\nmodel = \"large\"\n\n[capture]\nmodel = \"small\"\n",
+        "printed": {
+          "worker": {"provider": "claude", "model": "large", "permission_mode": null},
+          "capture": {"provider": "claude", "model": "small"}
+        }
+      },
+      {
+        "file": "[worker]\nprovider = \"claude\"\nmodel = \"large\"\n\n[capture]\nprovider = \"codex\"\n",
+        "printed": {
+          "worker": {"provider": "claude", "model": "large", "permission_mode": null},
+          "capture": {"provider": "codex", "model": null}
+        }
+      }
+    ],
+    "kind_files": {
+      "kinds/rollout/config.toml": "description = \"A feature flag goes out in steps\"\ndelivers = \"pull-request\"\n",
+      "kinds/broken/config.toml": "delivers = \"answer\"\n"
+    },
+    "kinds": {
+      "kinds": [
+        {
+          "name": "feature",
+          "description": "The user gets new behaviour, or what there is gets faster",
+          "delivers": "pull-request",
+          "origin": "built-in"
+        },
+        {
+          "name": "bug",
+          "description": "Something doesn't behave as it should",
+          "delivers": "pull-request",
+          "origin": "built-in"
+        },
+        {
+          "name": "refactor",
+          "description": "The code gets better, and its behaviour stays the same",
+          "delivers": "pull-request",
+          "origin": "built-in"
+        },
+        {
+          "name": "chore",
+          "description": "Something has to be set up, updated or tidied",
+          "delivers": "pull-request",
+          "origin": "built-in"
+        },
+        {
+          "name": "probe",
+          "description": "A question has to be answered before something else can go on",
+          "delivers": "answer",
+          "origin": "built-in"
+        },
+        {
+          "name": "idea",
+          "description": "It isn't clear yet what should be done",
+          "delivers": null,
+          "origin": "built-in"
+        },
+        {
+          "name": "rollout",
+          "description": "A feature flag goes out in steps",
+          "delivers": "pull-request",
+          "origin": "studio"
+        }
+      ],
+      "unreadable": [
+        {
+          "path": "kinds/broken/config.toml",
+          "reason": "`description` is missing, and only a built-in kind can do without it"
+        }
+      ]
+    },
+    "repositories": {"repositories": [{"name": "nimbus"}, {"name": "site"}], "unreadable": []},
+    "add": [
+      "ticket",
+      "add",
+      "--kind=rollout",
+      "--repo=nimbus",
+      "--repo=site",
+      "--body=Uploads fail when nimbus is down.\n\n*As captured:*\n\nuploads should retry  \n- twice this week",
+      "--json",
+      "--studio",
+      "/work/studio",
+      "--",
+      "--retry uploads"
+    ],
+    "added": {
+      "id": "t-7k2m",
+      "title": "--retry uploads",
+      "kind": "rollout",
+      "repositories": ["nimbus", "site"],
+      "status": "draft",
+      "body": "Uploads fail when nimbus is down.\n\n*As captured:*\n\nuploads should retry  \n- twice this week\n"
+    }
+  }
 }

@@ -1,3 +1,4 @@
+mod capturing;
 mod clean;
 mod commit;
 mod continuing;
