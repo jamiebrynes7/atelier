@@ -40,6 +40,9 @@ the tickets that thread holds and, for each, its history. The board shows the sa
 > **Changed on 2026-12-31, with the panel:** "Thread panel", "Architecture" and "Error handling" describe it
 > as built. New are how it opens, what it asks and how often, and how continued runs read.
 
+> **Changed on 2027-01-01, with threads that are replaced:** the event of a handover is `handed_over`, with
+> both threads as `from` and `to`. It stands in place of `released` and `leased`.
+
 ## Problem
 
 A thread with several tickets in flight gives no overview of them, short of asking it. What happened

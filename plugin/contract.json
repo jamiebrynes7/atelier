@@ -182,9 +182,10 @@
       { "time": "2026-12-30T10:24:00Z", "kind": "run_ended", "run": "t-7k2m-05", "outcome": "failed", "recorded": true },
       { "time": "2026-12-30T10:25:00Z", "kind": "run_started", "run": "t-7k2m-06", "run_kind": "change", "repository": "site", "host": "local", "continues": "t-7k2m-05", "because": "gone", "recorded": true },
       { "time": "2026-12-30T10:26:00Z", "kind": "run_ended", "run": "t-7k2m-06", "outcome": "abandoned", "recorded": true },
-      { "time": "2026-12-30T10:27:00Z", "kind": "teleported", "to": "moon", "recorded": true }
+      { "time": "2026-12-30T10:27:00Z", "kind": "handed_over", "from": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336", "to": "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa", "recorded": true },
+      { "time": "2026-12-30T10:28:00Z", "kind": "teleported", "to": "moon", "recorded": true }
     ],
-    "unreadable": [{ "line": 29, "reason": "the event is not valid JSON" }],
+    "unreadable": [{ "line": 30, "reason": "the event is not valid JSON" }],
     "unreachable": [
       {
         "source": "ticket",
