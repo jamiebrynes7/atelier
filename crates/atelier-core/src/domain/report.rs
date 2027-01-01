@@ -286,6 +286,21 @@ impl<'a> Statement<'a> {
         }
         latest
     }
+
+    pub(crate) fn uncovered(
+        criteria: &[Criterion],
+        landed: impl IntoIterator<Item = Self>,
+    ) -> Vec<Criterion> {
+        let landed = landed.into_iter();
+        let current = landed.filter(|statement| criteria.contains(statement.criterion));
+        let latest = Self::latest_on_each(current);
+        let is_covered = |criterion: &Criterion| {
+            let latest = latest.get(&criterion.id);
+            latest.is_some_and(|latest| matches!(latest.verdict, Verdict::Met { .. }))
+        };
+        let uncovered = criteria.iter().filter(|criterion| !is_covered(criterion));
+        uncovered.cloned().collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -577,6 +592,41 @@ mod tests {
         ]);
         let latest: Vec<_> = latest.values().map(|latest| latest.run).collect();
         assert_eq!(latest, [&runs[0], &runs[1]]);
+    }
+
+    #[test]
+    fn a_criterion_is_covered_by_the_latest_report_on_its_current_wording() {
+        let worded = |text: &str| Criterion {
+            id: "c1".parse().unwrap(),
+            text: text.parse().unwrap(),
+        };
+        let [before, now] = ["It works", "It works offline"].map(worded);
+        let met = Verdict::Met {
+            evidence: "A test".parse().unwrap(),
+        };
+        let unmet = Verdict::Unmet {
+            reason: "No time".parse().unwrap(),
+        };
+        let run = "t-7k2m-01".parse().unwrap();
+        for (said, is_covered) in [
+            (&[][..], false),
+            (&[(&now, &met)], true),
+            (&[(&before, &met)], false),
+            (&[(&now, &met), (&now, &unmet)], false),
+            (&[(&now, &unmet), (&now, &met)], true),
+            (&[(&now, &met), (&before, &unmet)], true),
+        ] {
+            let times = (0..).map(|second| Timestamp::from_second(second).unwrap());
+            let statements = said.iter().zip(times);
+            let statements = statements.map(|(&(criterion, verdict), reported_at)| Statement {
+                run: &run,
+                reported_at,
+                criterion,
+                verdict,
+            });
+            let uncovered = Statement::uncovered(std::slice::from_ref(&now), statements);
+            assert_eq!(uncovered.is_empty(), is_covered, "{said:?}");
+        }
     }
 
     #[derive(Deserialize)]

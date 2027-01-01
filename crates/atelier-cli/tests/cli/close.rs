@@ -172,7 +172,8 @@ fn another_live_thread_keeps_a_ticket_from_being_closed() {
 
     sandbox.paseo.set(ALICE, Agent::Archived);
     let text = sandbox.succeed(&close);
-    assert_eq!(text, format!("closed {}\n", dispatcher.ticket));
+    let uncovered = "not covered by a landed run:\n  c1  They are listed\n";
+    assert_eq!(text, format!("closed {}\n{uncovered}", dispatcher.ticket));
     assert_eq!(dispatcher.status(), "done");
 }
 
