@@ -60,6 +60,7 @@ impl Sandbox {
             .stdin(Stdio::null())
             .env_remove("ATELIER_STUDIO")
             .env_remove("PASEO_AGENT_ID")
+            .env_remove("DYLD_LIBRARY_PATH")
             .env("PATH", self.search_path())
             .env("HOME", self.outside.path())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
