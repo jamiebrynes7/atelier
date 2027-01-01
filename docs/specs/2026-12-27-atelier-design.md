@@ -81,6 +81,12 @@ Status: approved
 > - If a kind changes what it delivers, a ticket that had runs goes by its newest one, and starts no other. Its
 >   open run can still be continued, without the kind's text.
 
+> **Changed on 2027-01-01, with threads that are replaced:** `atelier reconcile` starts a new thread in place
+> of one that is archived or deleted, if a ticket it holds has an unfinished run and isn't accepted. It takes
+> over all the leases. Work that is open on such a ticket is therefore no longer listed, unless the ticket has
+> no lease. A live thread hands over with `atelier thread replace`. The sidebar's design describes both, under
+> "Threads that go away".
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.
@@ -334,9 +340,9 @@ closed keeps the lease. Archiving or deleting the thread drops it.
 | Finding | Action |
 |---|---|
 | Lease dropped, no active run, no open or merged PR | Remove the lease; the ticket is available again |
-| Lease dropped, worker active or PR open, ticket not accepted | Ask the user: hand over, or stop |
+| Lease dropped, worker active or PR open, ticket not accepted | Start a new thread that takes over |
 | Lease dropped, ticket accepted, PR open | Remove the lease. Unless a watch covers the PR, list it under "Needs you" to merge |
-| Lease dropped, PR merged, ticket not accepted | Ask the user: a new thread checks it, or it goes back to `ready` |
+| Lease dropped, PR merged, ticket not accepted | Start a new thread that checks it |
 | PR merged | Mark the run `landed` |
 | Ticket accepted, all PRs merged | Close the ticket |
 | PR closed without merging | End the run; ask about a redispatch |
@@ -355,8 +361,9 @@ workstream settles which one, for as long as the thread lives.
 - `ticket move` refuses to move a leased ticket into a workstream if its holder serves another one,
   unless Paseo says that the holder is archived or deleted. If Paseo can't be reached, it is refused. A
   holder that serves none yet serves this one from then on.
-- The workstream isn't stored. It follows from the `leased` events in the histories of all tickets,
-  archived ones included, and from the folder that each of those tickets is in now. So the rule holds
+- The workstream isn't stored. It follows from the `leased` and `handed_over` events in the histories of all
+  tickets, archived ones included, and from the folder that each of those tickets is in now. What a thread
+  leased also counts for the one that it was handed over to. So the rule holds
   without Paseo, after the leases ended, and after the workstream was closed. Only these two commands
   read the histories, under the same lock as their write.
 - A ticket that is moved after its lease ended still counts, in its new place. So it can give a thread

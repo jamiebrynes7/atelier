@@ -11,6 +11,7 @@ pub mod outcomes;
 pub mod outside;
 pub mod overview;
 pub mod reconciling;
+pub mod replacing;
 pub mod reports;
 pub mod repositories;
 pub mod runs;

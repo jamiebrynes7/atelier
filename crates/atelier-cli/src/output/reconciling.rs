@@ -7,12 +7,13 @@ use atelier_core::domain::{agent, ticket};
 use atelier_core::studio::outside::Failure;
 use atelier_core::studio::reconciling::finding::{Finding, Remedy, Situation};
 use atelier_core::studio::reconciling::{
-    Attempt, Correction, FailedCorrection, Reconciled, Unchecked,
+    Attempt, Correction, FailedCorrection, NotReplaced, Reconciled, Unchecked,
 };
 use serde::Serialize;
 
 use crate::output::history::UnreachableJson;
 use crate::output::merging::{LandingJson, UncleanedJson, kept_texts, landed_texts};
+use crate::output::replacing::{self, ReplacedJson};
 
 const CLAIM: &str = "have a thread claim the ticket";
 
@@ -22,6 +23,14 @@ struct ReconciledJson<'a> {
     findings: Vec<FindingJson<'a>>,
     unchecked: Vec<UncheckedJson<'a>>,
     failed: Vec<FailedJson<'a>>,
+    being_replaced: &'a [agent::Id],
+    not_replaced: Vec<NotReplacedJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct NotReplacedJson<'a> {
+    thread: &'a agent::Id,
+    reason: String,
 }
 
 #[derive(Serialize)]
@@ -42,6 +51,7 @@ enum CorrectionJson<'a> {
         ticket: &'a ticket::Id,
         thread: &'a agent::Id,
     },
+    ThreadReplaced(ReplacedJson<'a>),
 }
 
 impl<'a> From<&'a Correction> for CorrectionJson<'a> {
@@ -62,6 +72,7 @@ impl<'a> From<&'a Correction> for CorrectionJson<'a> {
                 uncleaned: cleaning.into(),
             },
             Correction::LeaseRemoved { ticket, thread } => Self::LeaseRemoved { ticket, thread },
+            Correction::ThreadReplaced(replaced) => Self::ThreadReplaced((&**replaced).into()),
         }
     }
 }
@@ -165,6 +176,15 @@ pub(crate) fn json(reconciled: &Reconciled) -> io::Result<()> {
             })
             .collect(),
         failed: reconciled.failed.iter().map(FailedJson::from).collect(),
+        being_replaced: &reconciled.being_replaced,
+        not_replaced: reconciled
+            .not_replaced
+            .iter()
+            .map(|NotReplaced { thread, reason }| NotReplacedJson {
+                thread,
+                reason: reason.to_string(),
+            })
+            .collect(),
     })
 }
 
@@ -184,6 +204,17 @@ pub(crate) fn trouble(reconciled: &Reconciled) {
     } in &reconciled.failed
     {
         eprintln!("atelier: {ticket}: could not {attempt}: {reason}");
+    }
+    for NotReplaced { thread, reason } in &reconciled.not_replaced {
+        eprintln!("atelier: could not replace thread {thread}: {reason}");
+    }
+    for thread in &reconciled.being_replaced {
+        eprintln!("atelier: another command is replacing thread {thread}, so it is left alone");
+    }
+    for correction in &reconciled.corrections {
+        if let Correction::ThreadReplaced(replaced) = correction {
+            replacing::caveats(replaced);
+        }
     }
 }
 
@@ -237,6 +268,7 @@ fn correction_text(out: &mut impl Write, correction: &Correction) -> io::Result<
         Correction::LeaseRemoved { ticket, thread } => {
             writeln!(out, "released {ticket}: its thread {thread} is gone")
         }
+        Correction::ThreadReplaced(replaced) => replacing::text(out, replaced),
     }
 }
 

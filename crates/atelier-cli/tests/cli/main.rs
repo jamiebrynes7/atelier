@@ -16,6 +16,7 @@ mod overview;
 mod own_kinds;
 mod paseo;
 mod reconcile;
+mod replacing;
 mod report;
 mod repository;
 mod run;

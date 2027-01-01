@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+use std::fmt::{self, Display, Formatter};
 use std::path::PathBuf;
 
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::domain::{agent, repository, run, workstream};
@@ -23,6 +26,10 @@ impl Labels {
         Self([studio].into_iter().chain(workstream).collect())
     }
 
+    pub(crate) fn naming(thread: &agent::Id) -> Self {
+        Self(vec![Label::new(THREAD, thread.to_string())])
+    }
+
     pub(crate) fn of_worker(
         tools: Label,
         studio: &StudioDirectory,
@@ -36,7 +43,7 @@ impl Labels {
         labels.extend([
             Label::new(THREAD, thread.to_string()),
             Label::new(TICKET, id.ticket.to_string()),
-            Label::new(RUN, id.to_string()),
+            Label::of_run(id),
             Label::new(REPOSITORY, repository.to_string()),
         ]);
         Self(labels)
@@ -64,8 +71,21 @@ impl Labels {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct StudioDirectory(String);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StudioDirectory(String);
+
+impl StudioDirectory {
+    pub(crate) fn among(labels: &BTreeMap<String, Value>) -> Option<Self> {
+        let directory = labels.get(STUDIO)?.as_str()?;
+        Some(Self(directory.to_owned()))
+    }
+}
+
+impl Display for StudioDirectory {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
 
 impl TryFrom<PathBuf> for StudioDirectory {
     type Error = Error;
@@ -85,6 +105,10 @@ pub(crate) struct Label {
 impl Label {
     pub(crate) fn new(name: &'static str, value: String) -> Self {
         Self { name, value }
+    }
+
+    pub(crate) fn of_run(id: &run::Id) -> Self {
+        Self::new(RUN, id.to_string())
     }
 
     pub(crate) fn option(&self) -> String {
@@ -109,6 +133,10 @@ pub enum Error {
 }
 
 impl Error {
+    pub(crate) fn is_agent_not_found(&self) -> bool {
+        matches!(self, Self::Paseo(error) if error.is_agent_not_found())
+    }
+
     pub(crate) fn is_lasting(&self) -> bool {
         match self {
             Self::NotText(_) | Self::Unsettable { .. } => true,
@@ -119,8 +147,6 @@ impl Error {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use serde::Deserialize;
 
     use super::*;

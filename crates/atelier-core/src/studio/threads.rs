@@ -1,8 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
 
-use crate::domain::history::{Holder, Kind, last_holder};
+use crate::domain::history::{Event, Kind, Transfer, last_holder};
 use crate::domain::ticket::Home;
 use crate::domain::title::Title;
 use crate::domain::{agent, workstream};
@@ -67,15 +68,17 @@ struct PastLease {
 impl Past {
     pub(crate) fn of(thread: &agent::Id, change: &Change<'_>) -> Result<Self, StudioError> {
         let listing = change.histories()?;
-        let leases = listing.histories.into_iter().filter_map(|(home, events)| {
+        let line = with_predecessors(thread, &listing.histories);
+        let leases = listing.histories.iter().filter_map(|(home, events)| {
             let mut newest_first = events.iter().rev();
-            let last = newest_first.find(
-                |event| matches!(&event.kind, Kind::Leased(Holder { thread: to }) if to == thread),
-            )?;
+            let last = newest_first.find(|event| {
+                let holder = event.kind.new_holder();
+                holder.is_some_and(|holder| line.contains(holder))
+            })?;
             Some(PastLease {
                 at: last.time,
-                is_held: last_holder(&events) == Some(thread),
-                home,
+                is_held: last_holder(events) == Some(thread),
+                home: home.clone(),
             })
         });
         Ok(Self {
@@ -97,6 +100,10 @@ impl Past {
         last.home.workstream()
     }
 
+    pub(crate) fn left_out(self) -> Vec<storage::error::Error> {
+        self.left_out
+    }
+
     pub(crate) fn joining(
         self,
         home: &Home,
@@ -115,6 +122,31 @@ impl Past {
         Membership {
             workstream: self.workstream().or(home.workstream()).cloned(),
             left_out: self.left_out,
+        }
+    }
+}
+
+fn with_predecessors<'a>(
+    thread: &'a agent::Id,
+    histories: &'a [(Home, Vec<Event>)],
+) -> BTreeSet<&'a agent::Id> {
+    let events = histories.iter().flat_map(|(_, events)| events);
+    let transfers: Vec<_> = events
+        .filter_map(|event| match &event.kind {
+            Kind::HandedOver(transfer) => Some(transfer),
+            _ => None,
+        })
+        .collect();
+    let mut line = BTreeSet::from([thread]);
+    loop {
+        let known = line.len();
+        for Transfer { from, to } in &transfers {
+            if line.contains(to) {
+                line.insert(from);
+            }
+        }
+        if line.len() == known {
+            return line;
         }
     }
 }

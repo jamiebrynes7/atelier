@@ -21,6 +21,10 @@ pub(crate) enum Failure {
     Context(io::Error),
     #[error("the context is what the worker works from: {0}")]
     BlankContext(passage::Blank),
+    #[error("could not read the note: {0}")]
+    Note(io::Error),
+    #[error("the note is what the new thread should know: {0}")]
+    BlankNote(passage::Blank),
     #[error("could not read the outcome: {0}")]
     Outcome(io::Error),
     #[error("the outcome is what other tickets build on: {0}")]
@@ -52,6 +56,9 @@ fn hint(error: &StudioError) -> &'static str {
         StudioError::Storage(Error::NotAStudio(_)) => "; create one with `atelier studio init`",
         StudioError::Storage(Error::OutsideAStudio(_)) => {
             "; name one with --studio or ATELIER_STUDIO"
+        }
+        StudioError::NoProviderForThread(_) => {
+            "; set `provider` under [worker] in the studio's atelier.toml, and commit it"
         }
         StudioError::NoProvider(_) => {
             "; set `provider` under [worker] in the repository's config.toml or the studio's atelier.toml, and commit it"

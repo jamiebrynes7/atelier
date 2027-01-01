@@ -1,5 +1,6 @@
 pub(crate) mod archiving;
 pub mod chat;
+pub(crate) mod conversation;
 pub(crate) mod inspect;
 pub mod labels;
 pub(crate) mod listing;

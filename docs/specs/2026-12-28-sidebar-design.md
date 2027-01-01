@@ -226,25 +226,77 @@ never kills work.
 - **Archiving a workspace.** The plugin warns if it holds a thread with active runs or a worker that
   has not handed over. Paseo blocks the archive until the user confirms.
 - **Archiving any other way.** Paseo has no way to stop an agent from being archived, only to hear
-  of it afterwards. The CLI then starts a replacement thread.
+  of it afterwards. `atelier reconcile` then starts a replacement thread.
 
-A replacement is started by `atelier reconcile`. The plugin runs it when a thread is archived, so
-the replacement comes at once. Without the plugin, it comes with the next reconcile. This replaces
-"Ask the user: hand over, or stop" for a dropped lease with an active worker or an open PR on a
-ticket that is not accepted. The other rows of that table are unchanged.
+Later the plugin will run `atelier reconcile` when a thread is archived, so that the replacement comes at
+once. Until then it comes with the next reconcile that someone runs.
 
-The replacement:
+| Situation | What happens |
+|---|---|
+| Archived or deleted, and a ticket it holds has an unfinished run and isn't accepted | `atelier reconcile` starts a replacement, which takes over all the thread's leases |
+| Gone, and all that is left is accepted work waiting for its merge | It is listed as a finding |
+| Gone, and nothing in flight | The lease is removed |
+| Live, and it hands over | It runs `atelier thread replace --note <file>` |
+| Paseo can't be reached | Nothing is replaced |
 
-- has the same name, and takes over all the old thread's leases in one step, under the same lock as
-  other writes. Two reconciles at once start one replacement.
-- starts with a handover: the workstream, the tickets with their decisions, each active run with its
-  brief, worker and PR, open requests, and the old thread's id with its last messages. The ticket
-  files are authoritative; the messages are context.
-- runs in the old thread's workspace, or in a new one on the studio if that was archived too.
-- is told that the previous thread was archived, and to check the state of each run before acting.
+- A run is unfinished as in `atelier overview`: it has not ended, and no other run continues it. So a worker
+  that died, a closed PR and an answer that wasn't collected count too. A run without a worker doesn't count
+  yet: its start is still going, or was interrupted and is corrected first.
+- While a run of the thread is still starting, the thread isn't replaced, because the worker would name the
+  old one. The next reconcile, or the next try of the command, does it. An interrupted start may have left a
+  worker that nothing records, so the first message says how to find it.
+- If a ticket or its runs can't be read and no other ticket needs a thread, nobody knows whether one is
+  needed. Then the thread isn't replaced, its leases stay, and reconcile says why.
+- Reconcile first ends interrupted starts and closes what was merged as accepted. What is left decides. A
+  lease is removed only if its thread isn't replaced.
+- What can't be checked about a ticket, for example on GitHub, doesn't prevent the replacement. Doubt about
+  whether the thread is gone does.
+- A run without a lease on its ticket has no old thread, so it stays a finding.
+- `atelier thread replace` replaces the calling thread, or the one whose id is given, with or without a
+  note and a ticket. A thread that is gone can be named only while it still holds a ticket. "Hand over" in
+  the sidebar will use the same command. A live thread that holds no ticket here and whose label names another
+  studio is refused.
+- A ticket whose file can't be read can't change hands. A live thread has to repair it first. If the thread is
+  gone, the others move, and the first message names this one.
 
-"Hand over" in the sidebar uses the same command. If a replacement can't be started, the run is
-listed directly under its workstream, and "Needs you" says "<ticket> has no thread".
+The new thread:
+
+- has the title, provider, model, thinking level and permission mode of the old one, and runs in its
+  workspace. If that was archived, it gets a new local workspace on the studio. Paseo knows nothing of a
+  deleted thread, so its title is that of the workstream, or of the ticket if that is in the inbox, and the
+  studio's `[worker]` settings apply. Paseo shows an unknown thinking level as `auto`, which isn't passed on.
+- gets the thread labels, and `atelier.thread` on the workers of unfinished runs names it. A label that can't
+  be set is a warning.
+- is never a child of the agent that ran the command, because Paseo archives children with their parent.
+- serves the workstream of the old thread as soon as it holds the leases. Without a ticket it gets the label,
+  but is bound to that workstream only once it claims a ticket of it.
+
+Its first message names files instead of copying them: what happened to the old thread, the workstream, each
+ticket with its text, history and runs, each unfinished run with its brief, worker, PR and open request, the
+note, and the last 10 messages of the old thread, long ones shortened and an earlier handover only mentioned. Then it says to check that the tickets
+are its own and to stop if they aren't, to check each run before acting, to start `atelier wait` again, and to
+carry on without waiting for the user. The ticket files are authoritative; the messages are context. An
+approval of a merge counts only if a ticket or the note has it. If the messages can't be read, it says so.
+
+How it stays safe:
+
+- A lock for the old thread is held from before the new one starts until the leases have moved and, for a
+  live thread, the old one is archived. Starting an agent can take minutes, so the studio's own lock isn't
+  held for that. Once it has the lock, the command checks again that the thread is still to be replaced. If
+  another command has the lock, reconcile leaves the thread alone and says so, which is no error.
+- A ticket whose files have uncommitted changes can't change hands, so that is checked before anything is
+  started.
+- All leases move in one commit, with the event `handed_over` in each ticket's history.
+- If the new thread can't be started, or the leases can't be moved, also because they changed meanwhile, they
+  stay as they are. What was started is archived, and the reason is reported, also if Paseo's answer leaves
+  open whether an agent was started.
+- If the command is killed in between, a thread without tickets is left over. It stops at its first
+  instruction, and the next reconcile starts another.
+- A live thread is archived as the very last step, in one call to Paseo, because the command may run inside
+  it. If that fails, it is a warning.
+
+If a replacement can't be started, the run is listed directly under its workstream, and "Needs you" says
+"<ticket> has no thread".
 
 ## Architecture
 
@@ -288,14 +340,14 @@ The CLI labels agents in Paseo, so they can be grouped without it:
 
 | Label | On | Set |
 |---|---|---|
-| `atelier.studio` | Threads, workers | At each lease, or at dispatch |
-| `atelier.workstream` | Threads, workers | At each lease, if the thread has a workstream; at dispatch, if the ticket has one |
+| `atelier.studio` | Threads, workers | At each lease, or at dispatch; on a replacement, when it starts |
+| `atelier.workstream` | Threads, workers | At each lease, if the thread has a workstream; at dispatch, if the ticket has one; on a replacement, when it starts |
 | `atelier.thread` | Workers | At dispatch, and again when a replacement takes over |
 | `atelier.ticket`, `atelier.run`, `atelier.repository` | Workers | At dispatch |
 
 Labels hold ids, never titles, apart from the repository's name and the studio, which is its absolute
-directory with symlinks resolved. `atelier.thread` is the thread that dispatched the worker. "At
-dispatch" covers `run start` and `run continue`: the labels are part of the call that starts the worker,
+directory with symlinks resolved. `atelier.thread` is the thread that dispatched the worker, or
+the one that replaced it. "At dispatch" covers `run start` and `run continue`: the labels are part of the call that starts the worker,
 so it never runs without them.
 
 They are a copy: where they disagree with the CLI, the CLI wins. A thread keeps its workstream while it

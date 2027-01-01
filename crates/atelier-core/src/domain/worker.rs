@@ -41,6 +41,8 @@ impl Provider {
 
 text_type!(Model, "a model");
 
+text_type!(Thinking, "a thinking level");
+
 text_type!(PermissionMode, "a permission mode");
 
 impl PermissionMode {

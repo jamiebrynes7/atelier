@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use atelier_core::domain::history::{
     ChangeReported, CiResult, Continued, Event, Holder, Kind, ProbeAnswered, Proposal, Requested,
-    RunEnd, RunStart, WorkerOf,
+    RunEnd, RunStart, Transfer, WorkerOf,
 };
 use atelier_core::domain::repository::PullRequest;
 use atelier_core::domain::{agent, run, ticket};
@@ -120,6 +120,9 @@ pub(crate) fn described(kind: &Kind) -> String {
         Kind::Imported(import) => format!("imported from {}", import.repository),
         Kind::Leased(Holder { thread }) => format!("leased to thread {thread}"),
         Kind::Released(Holder { thread }) => format!("lease of thread {thread} ended"),
+        Kind::HandedOver(Transfer { from, to }) => {
+            format!("handed over from thread {from} to thread {to}")
+        }
         Kind::RunStarted(RunStart {
             run,
             run_kind,

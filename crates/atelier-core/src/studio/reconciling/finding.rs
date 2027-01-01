@@ -1,4 +1,3 @@
-use crate::domain::report::Report;
 use crate::domain::repository::{Commit, PullRequest};
 use crate::domain::run;
 use crate::domain::ticket::{self, Status};
@@ -8,7 +7,6 @@ use crate::studio::outside::pull_request::PullRequestSeen;
 use crate::studio::outside::worker::WorkerSeen;
 use crate::studio::outside::{KnownRun, Outside};
 use crate::studio::reconciling::Record;
-use crate::studio::runs::succession::{ancestry, last_in_line};
 
 #[derive(Debug)]
 pub struct Finding {
@@ -40,8 +38,7 @@ impl Finding {
         outside: &Outside,
         left_open: &[PullRequestSeen],
     ) -> Vec<Self> {
-        let last = last_in_line(record.dossier.runs());
-        let last = last.filter_map(|(id, _)| record.dossier.run(id));
+        let last = record.dossier.unfinished();
         let started = last.filter(|known| known.run.worker.is_some());
         let open = started.filter_map(|known| Self::about(record, known, outside));
         let ended = left_open.iter().filter_map(|seen| {
@@ -78,7 +75,7 @@ impl Finding {
         let mut workers = outside.workers.iter();
         let worker = workers.find(|(run, _)| *run == known.id);
         let worker = worker.map(|(_, worker)| worker);
-        let delivery = delivery_of(record, known);
+        let delivery = record.dossier.delivery_of(known);
         let of_pull_request = match &delivery {
             Some((deliverer, address)) => {
                 let mut seen = outside.pull_requests.iter().map(|seen| &seen.pull_request);
@@ -141,18 +138,6 @@ pub enum Remedy {
     ReplaceWorker,
     AbandonRun,
     ReopenPullRequest,
-}
-
-fn delivery_of<'a>(
-    record: &'a Record,
-    last: &'a KnownRun,
-) -> Option<(&'a KnownRun, &'a PullRequest)> {
-    let mut line = ancestry(&last.id, &last.run, record.dossier.runs());
-    line.find_map(|(id, run)| {
-        let known = record.dossier.run(id).filter(|_| run.end.is_none())?;
-        let address = known.report.as_ref().and_then(Report::pull_request)?;
-        Some((known, address))
-    })
 }
 
 fn is_lost(worker: &WorkerSeen) -> bool {

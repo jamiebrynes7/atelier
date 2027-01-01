@@ -282,6 +282,7 @@ impl Studio {
         let launched = site.launch(&NewAgent {
             provider: &assignment.provider,
             model: assignment.model.as_ref(),
+            thinking: None,
             permission_mode: assignment.permission_mode.as_ref(),
             title: &reserved.title(),
             labels: &reserved.labels,

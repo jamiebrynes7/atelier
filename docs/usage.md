@@ -177,8 +177,9 @@ paseo plugin reload atelier
 ## Pick up work that was left behind
 
 If you archive or delete a thread, its tickets have nobody to look after them. `atelier reconcile` finds
-them, corrects what is safe and lists the rest with what you can do about it. With `--json`, each
-entry has its next steps in `options`, and one of these as its `finding`:
+them and corrects what is safe. If a run was still going, it starts a new thread that takes over all the
+tickets, with the same title and settings. What is left is listed with what you can do about it. With
+`--json`, each entry has its next steps in `options`, and one of these as its `finding`:
 
 | `finding` | Meaning |
 |---|---|
@@ -187,3 +188,9 @@ entry has its next steps in `options`, and one of these as its `finding`:
 | `merged_unaccepted` | Something was merged that wasn't accepted |
 | `closed_unmerged` | The pull request was closed without a merge |
 | `worker_gone` | The worker is gone and never reported |
+
+Apart from `not_merged`, these are mostly runs whose ticket no thread holds.
+
+A thread whose chat has become long can hand over by itself. Tell it to, and it runs
+`atelier thread replace --note <file>`. The new thread reads the tickets, the note and the last messages, so
+decisions belong in the tickets before that. The old thread is archived at the end.

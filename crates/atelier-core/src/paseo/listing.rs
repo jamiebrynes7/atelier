@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::domain::agent::Id;
 use crate::domain::run::WorkspaceId;
+use crate::paseo::labels::StudioDirectory;
 use crate::paseo::plugin::WorkerLabel;
 use crate::paseo::{Answer, CLOSED, ERROR, Error, IDLE};
 
@@ -38,6 +39,16 @@ impl Listing {
         Ok(Some(entry.into()))
     }
 
+    pub(crate) fn place_of(&self, id: &Id) -> Result<Place, Error> {
+        let agent = self.0.get(id.as_str()).ok_or(Error::NotListed)?;
+        let placed = Placed::deserialize(agent).map_err(Error::Unexpected)?;
+        Ok(Place {
+            is_worker: WorkerLabel::is_among(&placed.labels),
+            workspace: placed.workspace_id,
+            studio: StudioDirectory::among(&placed.labels),
+        })
+    }
+
     pub(crate) fn residents_of(&self, workspace: &WorkspaceId) -> Result<Vec<Resident>, Error> {
         let mut residents = Vec::new();
         for agent in self.0.values() {
@@ -51,6 +62,13 @@ impl Listing {
         }
         Ok(residents)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) workspace: Option<WorkspaceId>,
+    pub(crate) is_worker: bool,
+    pub(crate) studio: Option<StudioDirectory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

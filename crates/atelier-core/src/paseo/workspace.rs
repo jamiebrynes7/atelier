@@ -7,7 +7,7 @@ use crate::checkout::Checkout;
 use crate::domain::agent;
 use crate::domain::repository::{Branch, Commit};
 use crate::domain::run::WorkspaceId;
-use crate::domain::worker::{Model, PermissionMode, Provider};
+use crate::domain::worker::{Model, PermissionMode, Provider, Thinking};
 use crate::paseo::labels::Labels;
 use crate::paseo::{Answer, Error};
 
@@ -49,6 +49,23 @@ impl Workspace {
         Answer::to(&args, PATIENCE)?.read()
     }
 
+    pub(crate) fn create_in(directory: &Path, title: &str) -> Result<Self, Error> {
+        let directory = directory.to_string_lossy();
+        let args = [
+            "workspace",
+            "create",
+            "--json",
+            "--no-background",
+            "--isolation",
+            "local",
+            "--path",
+            &directory,
+            "--title",
+            title,
+        ];
+        Answer::to(&args, PATIENCE)?.read()
+    }
+
     pub(crate) fn all() -> Result<Vec<Self>, Error> {
         let listed = Listed::all()?.into_iter();
         Ok(listed.map(|listed| listed.workspace).collect())
@@ -71,6 +88,7 @@ impl Workspace {
         let NewAgent {
             provider,
             model,
+            thinking,
             permission_mode,
             title,
             labels,
@@ -78,12 +96,17 @@ impl Workspace {
         } = agent;
         let (id, provider) = (self.id.to_string(), provider.to_string());
         let model = model.as_ref().map(ToString::to_string);
+        let thinking = thinking.as_ref().map(ToString::to_string);
         let mode = permission_mode.as_ref().map(ToString::to_string);
         let labels: Vec<_> = labels.options().collect();
         let mut args = vec!["run", "--no-wait", "--json", "--workspace", &id];
         args.extend(["--provider", &provider, "--title", title]);
         args.extend(labels.iter().flat_map(|label| ["--label", label]));
-        for (option, value) in [("--model", &model), ("--mode", &mode)] {
+        for (option, value) in [
+            ("--model", &model),
+            ("--thinking", &thinking),
+            ("--mode", &mode),
+        ] {
             if let Some(value) = value {
                 args.extend([option, value]);
             }
@@ -113,6 +136,7 @@ impl Workspace {
 pub(crate) struct NewAgent<'a> {
     pub(crate) provider: &'a Provider,
     pub(crate) model: Option<&'a Model>,
+    pub(crate) thinking: Option<&'a Thinking>,
     pub(crate) permission_mode: Option<&'a PermissionMode>,
     pub(crate) title: &'a str,
     pub(crate) labels: &'a Labels,

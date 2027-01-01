@@ -3,7 +3,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -53,6 +53,7 @@ impl Paseo {
             "bin",
             "chats",
             "labels",
+            "messages",
             "names",
             "parents",
             "workspaces",
@@ -118,7 +119,16 @@ impl Paseo {
     }
 
     pub fn log(&self, agent: &str, item: &Value) {
-        let path = self.path("chats").join(agent);
+        self.append("chats", agent, item);
+    }
+
+    pub fn say(&self, agent: &str, author: &str, text: &str) {
+        let item = json!({"type": format!("{author}_message"), "text": text});
+        self.append("messages", agent, &item);
+    }
+
+    fn append(&self, chats: &str, agent: &str, item: &Value) {
+        let path = self.path(chats).join(agent);
         let mut chat: Value = match fs::read(&path) {
             Ok(content) => serde_json::from_slice(&content).unwrap(),
             Err(_) => json!({"agentId": agent, "items": []}),
@@ -199,6 +209,18 @@ impl Paseo {
 
     pub fn workspaces(&self) -> usize {
         fs::read_dir(self.path("workspaces")).unwrap().count()
+    }
+
+    pub fn add_workspace(&self, id: &str, directory: &Path) {
+        let entry = json!({"workspaceId": id, "name": "Studio", "cwd": directory});
+        let path = self.path("workspaces").join(id);
+        fs::write(path, format!("{entry}\n")).unwrap();
+    }
+
+    pub fn workspace_of(&self, agent: &str) -> String {
+        let inspected = fs::read(self.path("agents").join(agent)).unwrap();
+        let inspected: Value = serde_json::from_slice(&inspected).unwrap();
+        inspected["workspaceId"].as_str().unwrap().to_owned()
     }
 
     pub fn lose_workspace(&self, id: &str) {
