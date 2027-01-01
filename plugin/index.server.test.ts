@@ -13,15 +13,15 @@ const [CHANGE] = contract.workers;
 const WORKER = { [contract.label]: CHANGE!.value };
 
 async function toolsGivenTo(request: Partial<Open>): Promise<string[]> {
-  let handler: Handler | undefined;
+  const handlers: Handler[] = [];
   contribute({
     handle: () => {},
     addHook: (name: string, added: Handler) => {
-      if (name === "agent.open.before") handler = added;
+      if (name === "agent.open.before") handlers.push(added);
       return () => {};
     },
   } as unknown as PluginServerContext);
-  const opened = {
+  let opened = {
     provider: "claude",
     reason: "create",
     purpose: "interactive",
@@ -30,8 +30,8 @@ async function toolsGivenTo(request: Partial<Open>): Promise<string[]> {
     tools: [],
     ...request,
   } as unknown as Open;
-  const result = await handler!({ request: opened });
-  return result!.tools.map(({ name }) => name);
+  for (const handler of handlers) opened = (await handler({ request: opened })) as Open;
+  return opened.tools.map(({ name }) => name);
 }
 
 test("what the CLI relies on is what the plugin has", async () => {

@@ -25,6 +25,7 @@ pub mod workstreams;
 
 use std::path::{Path, PathBuf};
 
+use crate::domain::settings::Settings;
 use crate::storage::Storage;
 use crate::storage::init::Initialised;
 use crate::studio::error::StudioError;
@@ -56,6 +57,10 @@ impl Studio {
 
     pub fn root(&self) -> &Path {
         self.storage.root()
+    }
+
+    pub fn settings(&self) -> Result<Settings, StudioError> {
+        Ok(self.storage.settings()?.with_fallbacks())
     }
 
     pub fn commit_edits(&self, files: &[PathBuf]) -> Result<Vec<PathBuf>, StudioError> {

@@ -18,6 +18,14 @@ pub(crate) enum StudioCommand {
         directory: PathBuf,
     },
     #[command(
+        about = "Show the studio's settings, for workers and for capturing ideas",
+        long_about = "Show the settings in the studio's atelier.toml. Workers are started with those in the table [worker], which a repository can override: `atelier repository show <name>` prints the result. The agent that writes up an idea captured in Paseo is started with the `provider` and `model` in the table [capture]. What is missing there is filled in from [worker], except the model if the provider is another one."
+    )]
+    Show {
+        #[command(flatten)]
+        context: Context,
+    },
+    #[command(
         about = "Print the text that tells workers how to work or how to ask the user",
         long_about = "Print the text that tells workers how to work or how to ask the user, as the template it is, and on stderr where it comes from. A studio replaces the built-in text with its own file, instructions/<name>.md."
     )]
@@ -33,6 +41,14 @@ impl StudioCommand {
     pub(crate) fn run(self) -> Result<(), Failure> {
         match self {
             Self::Init { directory } => init(&directory),
+            Self::Show { context } => {
+                let settings = context.open_studio()?.settings()?;
+                match context.json {
+                    true => output::studio::settings_json(&settings)?,
+                    false => output::studio::settings_text(&settings)?,
+                }
+                Ok(())
+            }
             Self::Instructions { context, name } => {
                 let text = context.open_studio()?.instructions(name)?;
                 match context.json {

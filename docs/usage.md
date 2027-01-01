@@ -7,7 +7,7 @@ parts of it aren't built, and the layout of a studio is the one below.
 ## Find your way around a studio
 
 ```
-atelier.toml              # defaults for workers
+atelier.toml              # which agents work for you, and write up your ideas
 hosts/local/config.toml   # this computer: where checkouts are, how many workers may run
 repositories/<name>/
   config.toml             # one repository's settings
@@ -57,6 +57,10 @@ permission_mode = "auto"
 Paseo uses. A `[worker]` table in a repository's `config.toml` overrides them there, and
 `atelier repository show <name>` prints the result.
 
+A `[capture]` table with a `provider` and a `model`, both optional, sets the agent that
+[writes up an idea](#capture-an-idea). A small model is enough. What you leave out comes from `[worker]`, and
+`atelier studio show` prints the result.
+
 ## Use the sidebar
 
 The plugin has a sidebar that lists your threads by workstream, each with its active runs, and counts the
@@ -74,6 +78,23 @@ time you open such a chat in a workspace. If you closed it, the "+" beside the E
 
 Click a ticket for its history, and an event for what it is about. Right-click a ticket, or press and hold it,
 to open its file.
+
+## Capture an idea
+
+Type `/capture <idea>` in any chat in Paseo. An agent in the background turns it into a draft in the inbox, with
+a title, a description, a kind and the repositories that the text names, and your own words at the end. The
+chat's agent sees nothing of it. A pill above the composer shows how it goes: click it for the draft, or for the
+reason if nothing was filed. Type the command without attachments: Paseo offers no such commands while the
+composer has one.
+
+It needs exactly one studio among Paseo's projects. An idea is filed as you typed it if the agent fails or takes
+longer than a minute. One that is still being written up can be lost when Paseo's daemon stops or the plugin
+reloads.
+
+The agent isn't meant to do anything but file the idea. With Claude and OpenCode its other tools are off. With
+Codex it can still read files and run commands, in a sandbox where it can't change files, and may use the MCP
+servers in your own Codex settings. Any other provider decides by itself which tools run without asking, and only
+what it asks for is refused.
 
 ## Set up merging on GitHub
 

@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { checkedTool, text } from "./checked-tool.ts";
+import { notingTool, text } from "./checked-tool.ts";
 
 const ANSWERED_ELSEWHERE = ["review", "ui_check"];
 const ANSWERED_IN_CHAT = ["decision", "question"];
 
-export const request = checkedTool({
+export const request = notingTool({
   name: "atelier_request",
   title: "Ask the user",
   description: `Tell Atelier that you are waiting for the user. Your brief says what needs it. Call it after you filed or wrote what it is about and before you wait.
@@ -26,7 +26,7 @@ You have one open request at a time. A newer one replaces it, and atelier_reques
   notesWhenAccepted: ({ ask }, requested_at) => ({ request: { ask: String(ask).trim(), requested_at } }),
 });
 
-export const requestDone = checkedTool({
+export const requestDone = notingTool({
   name: "atelier_request_done",
   title: "The user has answered",
   description: "Tell Atelier that the user's answer to your open request has come. Call it as soon as you have the answer, before you act on it. It takes no input.",
