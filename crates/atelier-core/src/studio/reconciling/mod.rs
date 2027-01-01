@@ -5,6 +5,7 @@ use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
 
+use crate::domain::report::Report;
 use crate::domain::run::{self, Leftover, Outcome};
 use crate::domain::ticket::{self, Status, Ticket};
 use crate::domain::{agent, repository};
@@ -15,11 +16,10 @@ use crate::storage::change::Change;
 use crate::storage::place::Scope;
 use crate::storage::ticket::Damaged;
 use crate::studio::Studio;
-use crate::studio::cleanup::Cleaning;
 use crate::studio::error::StudioError;
-use crate::studio::merging::{Landing, Merge};
+use crate::studio::merging::Landing;
 use crate::studio::outside::{Dossier, Failure, KnownRun, Source};
-use crate::studio::reconciling::finding::Finding;
+use crate::studio::reconciling::finding::{Finding, Situation};
 use crate::studio::replacing::{Replaced, Takeover};
 use crate::studio::tickets::save_edited;
 
@@ -35,16 +35,7 @@ pub struct Reconciled {
 
 impl Reconciled {
     pub fn is_complete(&self) -> bool {
-        let mut corrections = self.corrections.iter();
-        self.unchecked.is_empty()
-            && self.failed.is_empty()
-            && self.not_replaced.is_empty()
-            && corrections.all(|correction| match correction {
-                Correction::Closed { cleaning, .. } => !cleaning.has_trouble(),
-                Correction::StartFailed { .. }
-                | Correction::LeaseRemoved { .. }
-                | Correction::ThreadReplaced(_) => true,
-            })
+        self.unchecked.is_empty() && self.failed.is_empty() && self.not_replaced.is_empty()
     }
 
     fn drop_findings_of(&mut self, tickets: &BTreeSet<ticket::Id>) {
@@ -74,10 +65,9 @@ pub enum Correction {
         run: run::Id,
         left_behind: Vec<Leftover>,
     },
-    Closed {
+    Landed {
         ticket: ticket::Id,
         landed: Vec<Landing>,
-        cleaning: Cleaning,
     },
     LeaseRemoved {
         ticket: ticket::Id,
@@ -109,7 +99,7 @@ pub struct FailedCorrection {
 pub enum Attempt {
     RecordEvents,
     EndRun(run::Id),
-    Close,
+    Land,
     RemoveLease,
 }
 
@@ -118,7 +108,7 @@ impl Display for Attempt {
         match self {
             Self::RecordEvents => write!(f, "record what happened"),
             Self::EndRun(run) => write!(f, "end {run}, whose start was interrupted"),
-            Self::Close => write!(f, "close it"),
+            Self::Land => write!(f, "record that its PRs were merged"),
             Self::RemoveLease => write!(f, "remove its lease"),
         }
     }
@@ -149,7 +139,7 @@ impl Record {
 enum Progress {
     Settled,
     LeaseUnneeded(Box<Record>),
-    ChangedMeanwhile,
+    Changed,
 }
 
 impl Studio {
@@ -163,13 +153,15 @@ impl Studio {
                 failure: Failure::new(source, storage::error::Error::Unreadable(reason)),
             });
         }
-        let mut without_thread = Vec::new();
+        let mut without_thread = BTreeSet::new();
         let mut gone = Vec::new();
         let mut held: BTreeMap<agent::Id, Vec<ticket::Id>> = BTreeMap::new();
         for ticket in listing.tickets.into_iter().map(|stored| stored.ticket) {
             match ticket.fields.lease {
                 Some(holder) => held.entry(holder).or_default().push(ticket.id),
-                None => without_thread.push(ticket.id),
+                None => {
+                    without_thread.insert(ticket.id);
+                }
             }
         }
         for (holder, presence) in Presence::of_each(held.keys().collect()) {
@@ -186,15 +178,15 @@ impl Studio {
                 }),
             }
         }
-        without_thread.sort();
         let mut unneeded = BTreeMap::new();
-        for ticket in without_thread {
+        for ticket in without_thread.clone() {
             match self.reconcile_ticket(&ticket, &mut reconciled) {
                 Ok(None) | Err(StudioError::Leased { .. }) => {}
                 Ok(Some(record)) => {
                     unneeded.insert(ticket, record);
                 }
                 Err(reason) => {
+                    without_thread.remove(&ticket);
                     let failure = failure_of(&ticket, reason);
                     reconciled.could_not_check(&ticket, failure);
                 }
@@ -203,11 +195,13 @@ impl Studio {
         for (holder, tickets) in gone {
             match self.replace_if_needed(&holder) {
                 Ok(Takeover::Replaced(replaced)) => {
+                    without_thread.retain(|id| !tickets.contains(id));
                     reconciled.drop_findings_of(&tickets);
                     let correction = Correction::ThreadReplaced(replaced);
                     reconciled.corrections.push(correction);
                 }
                 Ok(Takeover::UnderWay) => {
+                    without_thread.retain(|id| !tickets.contains(id));
                     reconciled.drop_findings_of(&tickets);
                     reconciled.being_replaced.push(holder);
                 }
@@ -224,7 +218,35 @@ impl Studio {
                 }),
             }
         }
+        for ticket in without_thread {
+            match self.find_merged_not_closed(&ticket) {
+                Ok(finding) => reconciled.findings.extend(finding),
+                Err(reason) => {
+                    let failure = failure_of(&ticket, reason);
+                    reconciled.could_not_check(&ticket, failure);
+                }
+            }
+        }
         Ok(reconciled)
+    }
+
+    fn find_merged_not_closed(&self, id: &ticket::Id) -> Result<Option<Finding>, StudioError> {
+        let ticket = self.storage.ticket(id)?.ticket;
+        let Some(landed) = self.landed_and_idle(&ticket)? else {
+            return Ok(None);
+        };
+        if let Some(holder) = &ticket.fields.lease
+            && Presence::of(holder)? == Presence::Live
+        {
+            return Ok(None);
+        }
+        let report = self.storage.report(&landed)?;
+        Ok(Some(Finding::new(
+            &ticket,
+            (&landed.id, &landed.run),
+            report.as_ref().and_then(Report::pull_request).cloned(),
+            Situation::MergedNotClosed,
+        )))
     }
 
     fn remove_lease(&self, record: Record, reconciled: &mut Reconciled) {
@@ -277,7 +299,7 @@ impl Studio {
             match self.compare(id, reconciled)? {
                 Progress::Settled => return Ok(None),
                 Progress::LeaseUnneeded(record) => return Ok(Some(*record)),
-                Progress::ChangedMeanwhile => {}
+                Progress::Changed => {}
             }
         }
     }
@@ -328,7 +350,7 @@ impl Studio {
         outside.failures.extend(unseen);
 
         let Some(change) = self.begin_if_unchanged(&record)? else {
-            return Ok(Progress::ChangedMeanwhile);
+            return Ok(Progress::Changed);
         };
         let found = std::mem::take(&mut outside.found);
         let failures = match self.record_unrecorded(change, found, &record.dossier) {
@@ -350,32 +372,37 @@ impl Studio {
             && record.ticket.fields.lease.is_some()
             && record.dossier.active().next().is_none()
             && outside.failures.is_empty();
-        let mut is_corrected = false;
+        let mut is_landed = false;
         if let Some(merges) = merges.filter(|_| can_be_corrected) {
             let Some(change) = self.begin_if_unchanged(&record)? else {
-                return Ok(Progress::ChangedMeanwhile);
+                return Ok(Progress::Changed);
             };
-            match self.close(change, id, &merges) {
-                Ok(correction) => {
+            match self.land(change, id, &merges) {
+                Ok(landed) => {
+                    let ticket = id.clone();
+                    let correction = Correction::Landed { ticket, landed };
                     reconciled.corrections.push(correction);
-                    is_corrected = true;
+                    is_landed = true;
                 }
-                Err(reason) => reconciled.could_not_correct(id, Attempt::Close, reason),
+                Err(reason) => reconciled.could_not_correct(id, Attempt::Land, reason),
             }
         }
         for reason in failures {
             reconciled.could_not_correct(id, Attempt::RecordEvents, reason);
         }
-        if !is_corrected {
+        if !is_landed {
             let findings = Finding::all_in(&record, &outside, &left_open);
             reconciled.findings.extend(findings);
         }
         for failure in outside.failures {
             reconciled.could_not_check(id, failure);
         }
-        Ok(match is_done_with {
-            true => Progress::LeaseUnneeded(Box::new(record)),
-            false => Progress::Settled,
+        Ok(if is_landed {
+            Progress::Changed
+        } else if is_done_with {
+            Progress::LeaseUnneeded(Box::new(record))
+        } else {
+            Progress::Settled
         })
     }
 
@@ -394,20 +421,6 @@ impl Studio {
         let is_unchanged =
             ticket == record.ticket && self.dossier(&ticket.id)?.runs == record.dossier.runs;
         Ok(is_unchanged.then_some(change))
-    }
-
-    fn close(
-        &self,
-        change: Change<'_>,
-        id: &ticket::Id,
-        merges: &[Merge],
-    ) -> Result<Correction, StudioError> {
-        let landed = self.land(change, id, merges)?;
-        Ok(Correction::Closed {
-            cleaning: self.clean_if_closed(&self.ticket(id)?),
-            ticket: id.clone(),
-            landed,
-        })
     }
 }
 

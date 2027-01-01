@@ -1,4 +1,5 @@
 mod clean;
+mod close;
 mod commit;
 mod continuing;
 mod dispatcher;

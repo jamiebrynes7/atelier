@@ -96,6 +96,16 @@ atelier ticket edit <ticket> --kind bug
 
 A ticket from before there were kinds has none. Give it one in the same way before a run can start.
 
+## Work that takes several steps
+
+Merging a ticket's pull requests doesn't close it. The thread keeps the ticket, and either closes it with
+`atelier ticket close` or starts another run. So a feature flag that is added, raised over some days and then
+removed is one ticket with two pull requests. You approve the ticket once, and what it blocks waits until it
+is closed.
+
+If the thread goes away in between, `atelier ticket list` marks the ticket with `(merged, not closed)`, and
+[`atelier reconcile`](#pick-up-work-that-was-left-behind) lists it. Close it, or have a new thread claim it.
+
 ## Define a kind of your own
 
 If some of your work needs rules that the built-in kinds don't have, give it a kind. For feature flags that
@@ -185,6 +195,7 @@ tickets, with the same title and settings. What is left is listed with what you 
 |---|---|
 | `thread_gone` | A run or pull request is open without a thread |
 | `not_merged` | The ticket is accepted, but its pull request isn't merged |
+| `merged_not_closed` | The ticket's work was merged, no run is open, and no thread holds it to go on or close it |
 | `merged_unaccepted` | Something was merged that wasn't accepted |
 | `closed_unmerged` | The pull request was closed without a merge |
 | `worker_gone` | The worker is gone and never reported |

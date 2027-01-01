@@ -96,7 +96,11 @@ impl Handover<'_> {
     }
 
     fn ticket(&self, f: &mut Formatter<'_>, held: &HeldTicket) -> fmt::Result {
-        let HeldTicket { stored, dossier } = held;
+        let HeldTicket {
+            stored,
+            dossier,
+            landed_and_idle,
+        } = held;
         let folder = self.studio.join(stored.folder());
         let fields = &stored.ticket.fields;
         writeln!(f, "### {}: {}\n", stored.ticket.id, fields.title)?;
@@ -114,6 +118,18 @@ impl Handover<'_> {
         };
         if !dossier.runs.is_empty() {
             writeln!(f, "- Runs: `{}`", folder.join(RUNS).display())?;
+        }
+        match landed_and_idle {
+            Ok(Some(run)) => writeln!(
+                f,
+                "- Merged: `{run}` landed, and no run is open. Close the ticket with `atelier ticket close {}` if its work is finished, or start the next run.",
+                stored.ticket.id
+            )?,
+            Ok(None) => {}
+            Err(reason) => writeln!(
+                f,
+                "- Whether its work was merged could not be read, so check it yourself: {reason}"
+            )?,
         }
         for known in dossier.unfinished() {
             self.run(f, &folder, dossier, known)?;

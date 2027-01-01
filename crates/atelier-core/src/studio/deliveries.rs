@@ -4,7 +4,7 @@ use crate::domain::report::{Change, Findings};
 use crate::domain::repository;
 use crate::domain::repository::{Commit, PullRequest};
 use crate::domain::run::Outcome;
-use crate::domain::ticket::{self, Status, Ticket};
+use crate::domain::ticket;
 use crate::github::pull_request::Target;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
@@ -56,12 +56,6 @@ impl Deliveries {
                 latest,
             }),
         }
-    }
-}
-
-pub(crate) fn close_if_delivered(ticket: &mut Ticket, pending: &[Delivery]) {
-    if pending.is_empty() && ticket.fields.status == Status::Accepted {
-        ticket.fields.status = Status::Done;
     }
 }
 

@@ -92,7 +92,7 @@ impl Dispatcher<'_> {
         self.sandbox.show(&self.ticket)["lease"]["thread"].clone()
     }
 
-    fn release(&self) {
+    pub fn release(&self) {
         let release = ["ticket", "release", &self.ticket];
         self.sandbox.succeed_as(ALICE, &release);
     }
@@ -181,7 +181,7 @@ fn the_lease_of_a_thread_that_is_gone_is_removed_if_nothing_is_open() {
 }
 
 #[test]
-fn an_accepted_ticket_whose_prs_were_merged_is_closed_as_by_a_merge() {
+fn an_accepted_ticket_whose_prs_were_merged_lands_as_by_a_merge_and_is_listed() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let site = delivered(&dispatcher);
@@ -196,34 +196,51 @@ fn an_accepted_ticket_whose_prs_were_merged_is_closed_as_by_a_merge() {
     let reconciled = reconcile(&sandbox);
 
     let landing = |worker: &Worker, pr| json!({"run": worker.id(), "pr": pr, "commit": HEAD, "merged_at": MERGED_AT});
-    let closed = json!({
-        "correction": "closed",
+    let landed = json!({
+        "correction": "landed",
         "ticket": dispatcher.ticket,
         "merged": [landing(&site, PR), landing(&other, OTHER_PR)],
-        "kept": [],
     });
-    assert_eq!(reconciled["corrected"], json!([closed]));
-    assert_eq!(found(&reconciled).len(), 0);
+    let released = json!({
+        "correction": "lease_removed",
+        "ticket": dispatcher.ticket,
+        "thread": ALICE,
+    });
+    assert_eq!(reconciled["corrected"], json!([landed, released]));
+    let finding = &reconciled["findings"][0];
+    assert_eq!(
+        found(&reconciled),
+        [[other.id(), "merged_not_closed".into()]]
+    );
+    assert_eq!(finding["pr"], OTHER_PR);
+    let options = finding["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2);
+    for (option, command) in options.iter().zip(["close", "claim"]) {
+        let command = format!("`atelier ticket {command} {}`", dispatcher.ticket);
+        assert!(option.as_str().unwrap().contains(&command), "{option}");
+    }
     let shown = sandbox.show(&dispatcher.ticket);
-    assert_eq!(shown["status"], "done");
+    assert_eq!(shown["status"], "ready");
     assert_eq!(shown["lease"], Value::Null);
-    let path = format!("archive/{}/ticket.md", dispatcher.folder);
+    let path = format!("{}/ticket.md", dispatcher.folder);
     assert_eq!(shown["path"], *path);
     let end = json!({"at": MERGED_AT, "outcome": "landed"});
     for worker in [&site, &other] {
         assert_eq!(worker.show()["end"], end);
     }
-    assert_eq!(sandbox.paseo.workspaces(), 0);
+    assert_eq!(sandbox.paseo.workspaces(), 2);
     assert!(dispatcher.kinds().contains(&"pr_merged".to_owned()));
     assert!(sandbox.github.merges().is_empty());
-    assert_eq!(reconcile(&sandbox), nothing());
+    let text = sandbox.succeed(&["reconcile"]);
+    assert!(text.contains("the ticket is not closed"), "{text}");
+    assert_only_listed_again(&sandbox, &reconciled);
 }
 
 #[test]
-fn an_accepted_ticket_is_closed_once_the_run_that_blocked_its_merge_was_ended() {
+fn an_accepted_ticket_is_ready_again_once_the_run_that_blocked_its_merge_was_ended() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
-    delivered(&dispatcher);
+    let site = delivered(&dispatcher);
     let other = Worker::start_elsewhere(&dispatcher);
     deliver(&other, OTHER_PR);
     dispatcher.accept_head();
@@ -238,17 +255,22 @@ fn an_accepted_ticket_is_closed_once_the_run_that_blocked_its_merge_was_ended() 
     let reconciled = reconcile(&sandbox);
 
     let corrected = reconciled["corrected"].as_array().unwrap();
-    assert_eq!(corrected.len(), 1, "{reconciled}");
-    assert_eq!(corrected[0]["correction"], "closed");
+    assert_eq!(corrected.len(), 2, "{reconciled}");
+    assert_eq!(corrected[0]["correction"], "landed");
     assert_eq!(corrected[0]["merged"], json!([]));
-    assert_eq!(dispatcher.status(), "done");
+    assert_eq!(corrected[1]["correction"], "lease_removed");
+    assert_eq!(
+        found(&reconciled),
+        [[site.id(), "merged_not_closed".into()]]
+    );
+    assert_eq!(dispatcher.status(), "ready");
     assert_eq!(dispatcher.holder(), Value::Null);
-    assert_eq!(sandbox.paseo.workspaces(), 0);
-    assert_eq!(reconcile(&sandbox), nothing());
+    assert_eq!(sandbox.paseo.workspaces(), 2);
+    assert_only_listed_again(&sandbox, &reconciled);
 }
 
 #[test]
-fn an_open_pr_of_an_ended_run_keeps_an_accepted_ticket_open() {
+fn an_open_pr_of_an_ended_run_keeps_a_ticket_accepted() {
     for is_landed in [false, true] {
         let sandbox = sandbox();
         let dispatcher = Dispatcher::ready(&sandbox);
@@ -281,8 +303,32 @@ fn an_open_pr_of_an_ended_run_keeps_an_accepted_ticket_open() {
         sandbox.github.recover();
         close_by_hand(&sandbox, OTHER_PR);
         let reconciled = reconcile(&sandbox);
-        assert_eq!(reconciled["corrected"][0]["correction"], "closed");
+        assert_eq!(reconciled["corrected"][0]["correction"], "landed");
     }
+}
+
+#[test]
+fn a_merge_that_cannot_be_recorded_is_an_error_and_leaves_the_ticket_accepted() {
+    let sandbox = sandbox();
+    let dispatcher = Dispatcher::ready(&sandbox);
+    delivered(&dispatcher);
+    let other = Worker::start_elsewhere(&dispatcher);
+    deliver(&other, OTHER_PR);
+    dispatcher.accept_head();
+    sandbox.github.merge_by_hand(PR, HEAD);
+    other.abandon();
+    archive_thread(&sandbox);
+    reconcile(&sandbox);
+    close_by_hand(&sandbox, OTHER_PR);
+    sandbox.refuse_commits();
+
+    let (reconciled, errors) = reconcile_with_trouble(&sandbox);
+
+    assert_eq!(reconciled["failed"][0]["attempt"], "land");
+    assert_eq!(reconciled["corrected"], json!([]));
+    assert!(errors.contains("refused by the hook"), "{errors}");
+    assert_eq!(dispatcher.status(), "accepted");
+    assert_eq!(dispatcher.holder(), ALICE);
 }
 
 #[test]
@@ -552,7 +598,7 @@ fn without_github_what_depends_on_it_waits_and_the_rest_is_done() {
 
     sandbox.github.recover();
     reconcile(&sandbox);
-    assert_eq!(dispatcher.status(), "done");
+    assert_eq!(dispatcher.status(), "ready");
 }
 
 #[test]
@@ -596,21 +642,6 @@ fn a_correction_that_failed_is_an_error_and_named() {
     assert_eq!(reconciled["corrected"], json!([]));
     assert!(errors.contains("refused by the hook"), "{errors}");
     assert_eq!(dispatcher.holder(), ALICE);
-}
-
-#[test]
-fn a_workspace_that_is_kept_is_no_error() {
-    let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let worker = delivered(&dispatcher);
-    dispatcher.accept_head();
-    sandbox.github.merge_by_hand(PR, HEAD);
-    fs::write(format!("{}/note.md", worker.worktree()), "unsaved").unwrap();
-    archive_thread(&sandbox);
-    let reconciled = reconcile(&sandbox);
-    let kept = reconciled["corrected"][0]["kept"].to_string();
-    assert!(kept.contains("uncommitted"), "{kept}");
-    assert_eq!(dispatcher.status(), "done");
 }
 
 #[test]

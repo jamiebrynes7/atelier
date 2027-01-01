@@ -47,11 +47,13 @@ atelier run start <ticket> --repo site --context task.md
 atelier wait
 atelier ticket accept <ticket> --checked <commit>
 atelier ticket merge <ticket> --approved
+atelier ticket close <ticket>
 ```
 
 `task.md` is the thread's description of the task. The worker builds it, asks you to review it, opens the
 pull request and reports. `atelier wait` returns at each such event, so the thread runs it again until the
-pull request is ready. Then it checks the result, and merges it once you agree.
+pull request is ready. Then it checks the result, merges it once you agree, and closes the ticket if no more
+work follows.
 
 [docs/usage.md](docs/usage.md) covers settings and upkeep, and the
 [design spec](docs/specs/2026-12-27-atelier-design.md) the ideas behind it, some of which aren't built yet.

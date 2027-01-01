@@ -1,6 +1,6 @@
 use crate::domain::repository::{Commit, PullRequest};
-use crate::domain::run;
-use crate::domain::ticket::{self, Status};
+use crate::domain::run::{self, Run};
+use crate::domain::ticket::{self, Status, Ticket};
 use crate::domain::title::Title;
 use crate::github::pull_request::State;
 use crate::studio::outside::pull_request::PullRequestSeen;
@@ -24,6 +24,7 @@ impl Finding {
         match (&self.situation, self.run_kind) {
             (Situation::ThreadGone, _) => &[Remedy::Claim],
             (Situation::NotMerged, _) => &[Remedy::Merge],
+            (Situation::MergedNotClosed, _) => &[Remedy::Close, Remedy::Claim],
             (Situation::MergedUnaccepted { .. }, _) => &[Remedy::CheckWhatWasMerged],
             (Situation::ClosedUnmerged, _) => &[Remedy::AbandonRun, Remedy::ReopenPullRequest],
             (Situation::WorkerGone, run::Kind::Probe) => &[Remedy::AbandonRun],
@@ -45,8 +46,8 @@ impl Finding {
             let known = record.dossier.run(&seen.run)?;
             let address = seen.pull_request.address.clone();
             Some(Self::new(
-                record,
-                known,
+                &record.ticket,
+                (&known.id, &known.run),
                 Some(address),
                 Situation::ThreadGone,
             ))
@@ -54,17 +55,17 @@ impl Finding {
         open.chain(ended).collect()
     }
 
-    fn new(
-        record: &Record,
-        known: &KnownRun,
+    pub(super) fn new(
+        ticket: &Ticket,
+        (id, run): (&run::Id, &Run),
         pull_request: Option<PullRequest>,
         situation: Situation,
     ) -> Self {
         Self {
-            ticket: record.ticket.id.clone(),
-            title: record.ticket.fields.title.clone(),
-            run: known.id.clone(),
-            run_kind: known.run.kind,
+            ticket: ticket.id.clone(),
+            title: ticket.fields.title.clone(),
+            run: id.clone(),
+            run_kind: run.kind,
             pull_request,
             situation,
             has_unsaved_report: false,
@@ -113,7 +114,7 @@ impl Finding {
         let address = delivery.map(|(_, address)| address.clone());
         Some(Self {
             has_unsaved_report: reported_at > saved_at,
-            ..Self::new(record, known, address, situation)
+            ..Self::new(&record.ticket, (&known.id, &known.run), address, situation)
         })
     }
 }
@@ -122,6 +123,7 @@ impl Finding {
 pub enum Situation {
     ThreadGone,
     NotMerged,
+    MergedNotClosed,
     MergedUnaccepted {
         merged: Commit,
         accepted: Option<Commit>,
@@ -134,6 +136,7 @@ pub enum Situation {
 pub enum Remedy {
     Claim,
     Merge,
+    Close,
     CheckWhatWasMerged,
     ReplaceWorker,
     AbandonRun,

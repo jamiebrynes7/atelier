@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
@@ -129,6 +130,22 @@ pub(crate) fn last_holder(events: &[Event]) -> Option<&agent::Id> {
         Kind::Released(_) => Some(None),
         kind => kind.new_holder().map(Some),
     })?
+}
+
+pub(crate) fn landed_since_approval(events: &[Event]) -> BTreeSet<&run::Id> {
+    let approval = StatusChange {
+        from: ticket::Status::Draft,
+        to: ticket::Status::Ready,
+    };
+    let approved = events
+        .iter()
+        .rposition(|event| event.kind == Kind::StatusChanged(approval));
+    let since = &events[approved.unwrap_or_default()..];
+    let landed = since.iter().filter_map(|event| match &event.kind {
+        Kind::RunEnded(RunEnd { run, outcome }) if *outcome == run::Outcome::Landed => Some(run),
+        _ => None,
+    });
+    landed.collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -517,6 +534,39 @@ mod tests {
             let damaged = line.replace(thread, "");
             assert!(serde_json::from_str::<Event>(&damaged).is_err());
         }
+    }
+
+    #[test]
+    fn only_runs_that_landed_since_the_last_approval_count() {
+        let at = r#"{"time":"2026-12-28T10:00:00Z","kind""#;
+        let status = |from: &str, to: &str| {
+            event(&format!(
+                r#"{at}:"status_changed","from":"{from}","to":"{to}"}}"#
+            ))
+        };
+        let ended = |number: &str, outcome: &str| {
+            event(&format!(
+                r#"{at}:"run_ended","run":"t-1-{number}","outcome":"{outcome}"}}"#
+            ))
+        };
+        let landed = |events: &[Event]| -> Vec<String> {
+            let landed = landed_since_approval(events);
+            landed.into_iter().map(ToString::to_string).collect()
+        };
+        let mut events = vec![
+            ended("01", "landed"),
+            ended("02", "failed"),
+            status("accepted", "ready"),
+        ];
+        assert_eq!(landed(&events), ["t-1-01"]);
+        events.push(status("draft", "ready"));
+        assert_eq!(landed(&events), [""; 0]);
+        events.extend([
+            ended("03", "landed"),
+            status("accepted", "ready"),
+            ended("04", "landed"),
+        ]);
+        assert_eq!(landed(&events), ["t-1-03", "t-1-04"]);
     }
 
     #[test]

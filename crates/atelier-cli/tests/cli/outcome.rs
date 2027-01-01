@@ -259,7 +259,7 @@ fn a_brief_has_the_outcome_of_each_closed_probe_that_blocks_the_ticket() {
     sandbox.succeed(&["ticket", "reopen", &scrapped.ticket]);
     sandbox.succeed(&["ticket", "scrap", &scrapped.ticket]);
     delivered.block_on(&behind);
-    sandbox.succeed_as(ALICE, &delivered.accept_args(&[]));
+    sandbox.succeed_as(ALICE, &["ticket", "close", &delivered.ticket]);
     for blocker in [&answered, &reopened, &scrapped, &delivered] {
         dispatcher.block_on(blocker);
     }
@@ -372,8 +372,8 @@ fn a_ticket_without_a_kind_keeps_the_probes_it_had() {
     later.abandon();
     dispatcher.write_kind(None);
     sandbox.paseo.set(&later.agent, Agent::Running);
-    let accepted = sandbox.succeed_as(ALICE, &dispatcher.accept_args(&[]));
-    assert!(accepted.contains("kept the workspace"), "{accepted}");
+    let closed = sandbox.succeed_as(ALICE, &["ticket", "close", ticket]);
+    assert!(closed.contains("kept the workspace"), "{closed}");
     is_readable();
     sandbox.paseo.end_turn(&later.agent);
     sandbox.succeed(&["run", "clean"]);

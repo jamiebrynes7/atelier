@@ -22,7 +22,9 @@ use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::instructions::{self, Origin};
 use atelier_core::storage::repository as repository_files;
 use atelier_core::storage::workstream::Stored as StoredWorkstream;
+use atelier_core::studio::Studio;
 use atelier_core::studio::cleanup::Cleaning;
+use atelier_core::studio::closing::MergedNotClosed;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
 use atelier_core::studio::outcomes::ShownTicket;
@@ -33,6 +35,33 @@ use atelier_core::studio::tickets::{StoredTicket, TicketListing};
 use atelier_core::studio::workstreams::WorkstreamListing;
 use serde::Serialize;
 
+pub(crate) struct Tickets<'a> {
+    listing: &'a TicketListing,
+    leases: Leases,
+    merged_not_closed: MergedNotClosed,
+}
+
+impl<'a> Tickets<'a> {
+    pub(crate) fn look_up(studio: &Studio, listing: &'a TicketListing) -> Self {
+        let leases = Leases::of(&listing.tickets);
+        let merged_not_closed = studio.merged_not_closed(listing, &leases);
+        for Failure { source, reason } in &merged_not_closed.unchecked {
+            eprintln!(
+                "atelier: a ticket may be merged and not closed without being marked, because of {source}: {reason}"
+            );
+        }
+        Self {
+            listing,
+            leases,
+            merged_not_closed,
+        }
+    }
+
+    fn is_merged_not_closed(&self, stored: &StoredTicket) -> bool {
+        self.merged_not_closed.tickets.contains(&stored.ticket.id)
+    }
+}
+
 #[derive(Serialize)]
 struct TicketJson<'a> {
     id: &'a ticket::Id,
@@ -42,6 +71,8 @@ struct TicketJson<'a> {
     lease: Option<LeaseJson<'a>>,
     workstream: Option<&'a workstream::Id>,
     open_blockers: &'a BTreeSet<ticket::Id>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    merged_not_closed: Option<bool>,
     path: &'a Path,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
@@ -175,9 +206,12 @@ struct UnreadableJson<'a> {
 }
 
 impl<'a> TicketJson<'a> {
-    fn list(listing: &'a TicketListing, leases: &'a Leases) -> Vec<Self> {
-        let summary = |stored| Self::summary(stored, leases);
-        listing.tickets.iter().map(summary).collect()
+    fn list(tickets: &'a Tickets<'a>) -> Vec<Self> {
+        let listed = |stored| Self {
+            merged_not_closed: Some(tickets.is_merged_not_closed(stored)),
+            ..Self::summary(stored, &tickets.leases)
+        };
+        tickets.listing.tickets.iter().map(listed).collect()
     }
 
     fn summary(stored: &'a StoredTicket, leases: &'a Leases) -> Self {
@@ -192,6 +226,7 @@ impl<'a> TicketJson<'a> {
             lease: leases.on(&stored.ticket).map(LeaseJson::from),
             workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
+            merged_not_closed: None,
             path: &stored.path,
             body: None,
             outcome: None,
@@ -352,10 +387,10 @@ pub(crate) fn shown_ticket_json(shown: &ShownTicket, leases: &Leases) -> io::Res
     })
 }
 
-pub(crate) fn listing_json(listing: &TicketListing, leases: &Leases) -> io::Result<()> {
+pub(crate) fn listing_json(tickets: &Tickets<'_>) -> io::Result<()> {
     json(&ListingJson {
-        tickets: TicketJson::list(listing, leases),
-        unreadable: UnreadableJson::list(&listing.unreadable),
+        tickets: TicketJson::list(tickets),
+        unreadable: UnreadableJson::list(&tickets.listing.unreadable),
     })
 }
 
@@ -365,11 +400,10 @@ pub(crate) fn workstream_json(stored: &StoredWorkstream) -> io::Result<()> {
 
 pub(crate) fn workstream_with_tickets_json(
     stored: &StoredWorkstream,
-    listing: &TicketListing,
-    leases: &Leases,
+    tickets: &Tickets<'_>,
 ) -> io::Result<()> {
     json(&WorkstreamJson {
-        tickets: Some(TicketJson::list(listing, leases)),
+        tickets: Some(TicketJson::list(tickets)),
         ..WorkstreamJson::full(stored)
     })
 }
@@ -392,8 +426,7 @@ pub(crate) fn workstreams_json(listing: &WorkstreamListing) -> io::Result<()> {
 
 pub(crate) fn workstream_with_tickets_text(
     stored: &StoredWorkstream,
-    listing: &TicketListing,
-    leases: &Leases,
+    tickets: &Tickets<'_>,
 ) -> io::Result<()> {
     let fields = &stored.workstream.fields;
     line(&format!("{}  {}", stored.workstream.id, fields.title))?;
@@ -404,11 +437,11 @@ pub(crate) fn workstream_with_tickets_text(
         "" => {}
         body => line(&format!("\n{body}"))?,
     }
-    if listing.tickets.is_empty() {
+    if tickets.listing.tickets.is_empty() {
         return Ok(());
     }
     line("")?;
-    listing_text(listing, leases)
+    listing_text(tickets)
 }
 
 pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
@@ -488,7 +521,8 @@ pub(crate) fn ticket_text(shown: &ShownTicket, leases: &Leases) -> io::Result<()
     }
 }
 
-pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Result<()> {
+pub(crate) fn listing_text(tickets: &Tickets<'_>) -> io::Result<()> {
+    let listing = tickets.listing;
     let mut out = io::stdout().lock();
     let id_width = listing
         .tickets
@@ -508,7 +542,9 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
             true => String::new(),
             false => format!("  (blocked by {})", joined(&stored.open_blockers)),
         };
-        let leased = match leases.on(&stored.ticket).map(|lease| lease.state) {
+        let lease = tickets.leases.on(&stored.ticket);
+        let note = match lease.map(|lease| lease.state) {
+            _ if tickets.is_merged_not_closed(stored) => "  (merged, not closed)",
             None => "",
             Some(State::Held) => "  (in progress)",
             Some(State::Dropped) => "  (lease dropped)",
@@ -516,7 +552,7 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
         };
         writeln!(
             out,
-            "{:id_width$}  {:6}  {:8}  {:kind_width$}  {}{leased}{blocked}",
+            "{:id_width$}  {:6}  {:8}  {:kind_width$}  {}{note}{blocked}",
             stored.ticket.id,
             fields.priority,
             fields.status,

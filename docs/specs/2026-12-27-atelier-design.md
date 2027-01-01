@@ -36,10 +36,11 @@ Status: approved
 > holds.
 >
 > - It looks only at open tickets without a live thread: the holder of the lease is archived or deleted,
->   or there is no lease but a run that has not ended. `atelier wait` and `ticket merge` cover the others.
-> - It corrects three things itself. It removes the lease if no run and no PR is open. It closes an
->   `accepted` ticket once all its PRs were merged at the accepted commits, and only then are the runs
->   `landed`. It ends a run as `failed` if its start was interrupted.
+>   or there is no lease but a run that has not ended, or one that landed. `atelier wait` and `ticket merge`
+>   cover the others.
+> - It corrects three things itself. It removes the lease if no run and no PR is open. It returns an
+>   `accepted` ticket to `ready` once all its PRs were merged at the accepted commits, and only then are the
+>   runs `landed`. It ends a run as `failed` if its start was interrupted.
 > - Everything else is listed with what the user can do, and changes no field and no run: work is open
 >   without a thread, an `accepted` ticket isn't merged yet, a PR was merged that wasn't accepted, a PR was
 >   closed, or a worker is gone and never reported.
@@ -86,6 +87,22 @@ Status: approved
 > over all the leases. Work that is open on such a ticket is therefore no longer listed, unless the ticket has
 > no lease. A live thread hands over with `atelier thread replace`. The sidebar's design describes both, under
 > "Threads that go away".
+
+> **Changed on 2027-01-01, with `atelier ticket close`:** a merge ends a stage of the work and not the ticket.
+> This replaces the rule on closing under "What the CLI enforces", what the table of statuses says of `accepted`
+> and `done`, and two rows of the table under "Leases and reconcile": "Ticket accepted, all PRs merged", and the
+> first one, because a lease is now also removed after a merge. The row on a merged PR of a ticket that
+> isn't accepted applies only while the run is unfinished.
+>
+> - Work can take several runs with days between them, such as a PR that adds a feature flag and a later one that
+>   removes it. That is one ticket. The user approves it once, and what it blocks waits until it is closed.
+> - `accepted` only means that checked PRs wait to be merged. Once all have merged, the ticket is `ready` again.
+>   Its thread keeps the lease, and the workspaces stay. A ticket without a PR to merge can't be accepted.
+> - `atelier ticket close` makes a `ready` ticket `done`, once its thread judges the work finished. It is refused
+>   while a run is open. Without a live holder, anyone can close it. A probe is still done by accepting its outcome.
+> - A ticket is landed and not closed if it is `ready`, no live thread holds it, no run is open, and a run has
+>   landed since it last went from `draft` to `ready`. `ticket list` marks it, and `reconcile` lists it for the
+>   user to decide. `reconcile` closes no ticket, and starts no thread for such a one.
 
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git

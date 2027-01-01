@@ -50,7 +50,7 @@ impl Dispatcher<'_> {
         self.sandbox.succeed_as(ALICE, &accept);
         let merge = ["ticket", "merge", &self.ticket, "--approved"];
         self.sandbox.succeed_as(ALICE, &merge);
-        assert_eq!(self.status(), "done");
+        assert_eq!(self.status(), "ready");
     }
 
     fn is_answered(&self, worker: &Worker<'_>) {

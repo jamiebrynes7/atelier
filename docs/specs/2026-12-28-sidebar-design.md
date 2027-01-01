@@ -247,8 +247,9 @@ once. Until then it comes with the next reconcile that someone runs.
   worker that nothing records, so the first message says how to find it.
 - If a ticket or its runs can't be read and no other ticket needs a thread, nobody knows whether one is
   needed. Then the thread isn't replaced, its leases stay, and reconcile says why.
-- Reconcile first ends interrupted starts and closes what was merged as accepted. What is left decides. A
-  lease is removed only if its thread isn't replaced.
+- Reconcile first ends interrupted starts, and returns accepted tickets to `ready` whose PRs were merged as
+  accepted. What is left decides. A lease is removed only if its thread isn't replaced. A ticket that was merged
+  and not closed is no reason for a replacement. Without one, it is listed for the user to decide.
 - What can't be checked about a ticket, for example on GitHub, doesn't prevent the replacement. Doubt about
   whether the thread is gone does.
 - A run without a lease on its ticket has no old thread, so it stays a finding.

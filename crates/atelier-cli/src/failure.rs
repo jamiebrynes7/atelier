@@ -2,6 +2,7 @@ use std::io;
 
 use atelier_core::domain::agent;
 use atelier_core::domain::passage;
+use atelier_core::domain::ticket::Status;
 use atelier_core::storage::error::Error;
 use atelier_core::storage::kind::Unusable;
 use atelier_core::studio::error::StudioError;
@@ -84,6 +85,26 @@ fn hint(error: &StudioError) -> &'static str {
             ", or set another kind with `atelier ticket edit <ticket> --kind <name>`"
         }
         StudioError::OutcomeNeeded(_) => "; name the file that holds it with --outcome",
+        StudioError::ClosedByOutcome(_) => {
+            "; accept it with `atelier ticket accept <ticket> --outcome <file>`"
+        }
+        StudioError::NotClosable {
+            status: Status::Accepted,
+            ..
+        } => {
+            "; `atelier ticket merge <ticket>` merges the PRs that are left and makes it ready again"
+        }
+        StudioError::NotClosable {
+            status: Status::Draft,
+            ..
+        } => "; if it will not be done, scrap it with `atelier ticket scrap <ticket>`",
+        StudioError::NothingToAccept {
+            status: Status::Accepted,
+            ..
+        } => "; make the ticket ready again with `atelier ticket merge <ticket>`",
+        StudioError::NothingToAccept { .. } => {
+            "; if its work is finished, close it with `atelier ticket close <ticket>`"
+        }
         StudioError::CiKeepsFailing { .. } => "; once they agreed, continue again with --approved",
         StudioError::ApprovalNeeded(_) => "; once they agreed, merge again with --approved",
         _ => "",

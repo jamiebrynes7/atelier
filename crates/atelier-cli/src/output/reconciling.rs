@@ -12,7 +12,7 @@ use atelier_core::studio::reconciling::{
 use serde::Serialize;
 
 use crate::output::history::UnreachableJson;
-use crate::output::merging::{LandingJson, UncleanedJson, kept_texts, landed_texts};
+use crate::output::merging::{LandingJson, close_option, landed_texts};
 use crate::output::replacing::{self, ReplacedJson};
 
 const CLAIM: &str = "have a thread claim the ticket";
@@ -41,11 +41,9 @@ enum CorrectionJson<'a> {
         run: &'a run::Id,
         left_behind: &'a [Leftover],
     },
-    Closed {
+    Landed {
         ticket: &'a ticket::Id,
         merged: Vec<LandingJson<'a>>,
-        #[serde(flatten)]
-        uncleaned: UncleanedJson<'a>,
     },
     LeaseRemoved {
         ticket: &'a ticket::Id,
@@ -62,14 +60,9 @@ impl<'a> From<&'a Correction> for CorrectionJson<'a> {
                 run,
                 left_behind,
             },
-            Correction::Closed {
-                ticket,
-                landed,
-                cleaning,
-            } => Self::Closed {
+            Correction::Landed { ticket, landed } => Self::Landed {
                 ticket,
                 merged: landed.iter().map(LandingJson::from).collect(),
-                uncleaned: cleaning.into(),
             },
             Correction::LeaseRemoved { ticket, thread } => Self::LeaseRemoved { ticket, thread },
             Correction::ThreadReplaced(replaced) => Self::ThreadReplaced((&**replaced).into()),
@@ -94,6 +87,7 @@ struct FindingJson<'a> {
 enum SituationJson<'a> {
     ThreadGone,
     NotMerged,
+    MergedNotClosed,
     MergedUnaccepted {
         merged: &'a Commit,
         accepted: Option<&'a Commit>,
@@ -110,6 +104,7 @@ impl<'a> From<&'a Finding> for FindingJson<'a> {
             situation: match &finding.situation {
                 Situation::ThreadGone => SituationJson::ThreadGone,
                 Situation::NotMerged => SituationJson::NotMerged,
+                Situation::MergedNotClosed => SituationJson::MergedNotClosed,
                 Situation::MergedUnaccepted { merged, accepted } => {
                     SituationJson::MergedUnaccepted {
                         merged,
@@ -148,7 +143,7 @@ impl<'a> From<&'a FailedCorrection> for FailedJson<'a> {
         let (attempt, run) = match &failed.attempt {
             Attempt::RecordEvents => ("record_events", None),
             Attempt::EndRun(run) => ("end_run", Some(run)),
-            Attempt::Close => ("close", None),
+            Attempt::Land => ("land", None),
             Attempt::RemoveLease => ("remove_lease", None),
         };
         Self {
@@ -256,14 +251,12 @@ fn correction_text(out: &mut impl Write, correction: &Correction) -> io::Result<
             }
             Ok(())
         }
-        Correction::Closed {
-            ticket,
-            landed,
-            cleaning,
-        } => {
+        Correction::Landed { ticket, landed } => {
             landed_texts(out, landed)?;
-            writeln!(out, "closed {ticket}: everything was merged as accepted")?;
-            kept_texts(out, cleaning)
+            writeln!(
+                out,
+                "returned {ticket} to ready: everything was merged as accepted"
+            )
         }
         Correction::LeaseRemoved { ticket, thread } => {
             writeln!(out, "released {ticket}: its thread {thread} is gone")
@@ -301,6 +294,9 @@ fn described(finding: &Finding) -> String {
         Situation::NotMerged => {
             format!("the ticket is accepted, but {pull_request} is not merged yet")
         }
+        Situation::MergedNotClosed => {
+            format!("{pull_request} was merged, but the ticket is not closed")
+        }
         Situation::MergedUnaccepted {
             merged,
             accepted: Some(accepted),
@@ -324,6 +320,7 @@ fn option(remedy: Remedy, finding: &Finding) -> String {
     match remedy {
         Remedy::Claim => format!("{CLAIM}: `atelier ticket claim {ticket}`"),
         Remedy::Merge => format!("{CLAIM} and merge it: `atelier ticket merge {ticket}`"),
+        Remedy::Close => close_option(ticket),
         Remedy::CheckWhatWasMerged => format!("{CLAIM} and check what was merged"),
         Remedy::ReplaceWorker => {
             format!("{CLAIM} and run `atelier run continue {run} --because gone --context <file>`")
