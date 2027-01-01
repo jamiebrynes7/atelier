@@ -5,10 +5,12 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::domain::agent::Id;
-use crate::domain::worker::{Model, PermissionMode, Provider, Settings};
+use crate::domain::title::Title;
+use crate::domain::worker::{Model, PermissionMode, Provider, Settings, Thinking};
 use crate::paseo::{Answer, CLOSED, ERROR, Error, IDLE, PATIENCE};
 
 const NO_MODEL: &str = "-";
+const THINKING_IF_UNKNOWN: &str = "auto";
 const MODE_IF_UNKNOWN: &str = "default";
 const BETWEEN_TURNS: [&str; 3] = [IDLE, CLOSED, ERROR];
 
@@ -20,9 +22,13 @@ pub(crate) struct Inspected {
     #[serde(default, deserialize_with = "if_understood")]
     status: Option<String>,
     #[serde(default, deserialize_with = "if_understood")]
+    name: Option<Title>,
+    #[serde(default, deserialize_with = "if_understood")]
     provider: Option<Provider>,
     #[serde(default, deserialize_with = "if_understood")]
     model: Option<Model>,
+    #[serde(default, deserialize_with = "if_understood")]
+    thinking: Option<Thinking>,
     #[serde(default, deserialize_with = "if_understood")]
     mode: Option<PermissionMode>,
     #[serde(default, deserialize_with = "if_understood")]
@@ -52,6 +58,15 @@ impl Inspected {
 
     pub(crate) fn pending_permissions(self) -> Vec<Permission> {
         self.pending_permissions.unwrap_or_default()
+    }
+
+    pub(crate) fn title(&self) -> Option<Title> {
+        self.name.clone()
+    }
+
+    pub(crate) fn thinking(&self) -> Option<Thinking> {
+        let thinking = self.thinking.clone();
+        thinking.filter(|level| level.as_ref() != THINKING_IF_UNKNOWN)
     }
 
     pub(crate) fn settings(self) -> Settings {
@@ -106,6 +121,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_thinking_level_counts_only_if_paseo_knows_one() {
+        for (thinking, expected) in [
+            (json!("high"), Some("high")),
+            (json!("auto"), None),
+            (json!(null), None),
+            (json!(3), None),
+        ] {
+            let answer = json!({"Id": "a", "Archived": false, "Thinking": thinking});
+            let inspected = serde_json::from_value::<Inspected>(answer).unwrap();
+            let found = inspected.thinking().map(String::from);
+            assert_eq!(found.as_deref(), expected, "{thinking}");
+        }
+    }
 
     #[test]
     fn what_paseo_fills_in_for_unknown_is_left_out() {

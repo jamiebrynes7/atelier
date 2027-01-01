@@ -16,6 +16,7 @@ const IMPORTED: &str = "imported";
 const STATUS_CHANGED: &str = "status_changed";
 const LEASED: &str = "leased";
 const RELEASED: &str = "released";
+const HANDED_OVER: &str = "handed_over";
 const RUN_STARTED: &str = "run_started";
 const REPORTED: &str = "reported";
 const ANSWERED: &str = "answered";
@@ -76,6 +77,9 @@ impl TryFrom<Record> for Event {
                 }
                 LEASED => Kind::Leased(Holder::deserialize(Value::Object(record.details))?),
                 RELEASED => Kind::Released(Holder::deserialize(Value::Object(record.details))?),
+                HANDED_OVER => {
+                    Kind::HandedOver(Transfer::deserialize(Value::Object(record.details))?)
+                }
                 RUN_STARTED => {
                     Kind::RunStarted(RunStart::deserialize(Value::Object(record.details))?)
                 }
@@ -122,9 +126,8 @@ pub(crate) struct Key {
 pub(crate) fn last_holder(events: &[Event]) -> Option<&agent::Id> {
     let mut newest_first = events.iter().rev();
     newest_first.find_map(|event| match &event.kind {
-        Kind::Leased(Holder { thread }) => Some(Some(thread)),
         Kind::Released(_) => Some(None),
-        _ => None,
+        kind => kind.new_holder().map(Some),
     })?
 }
 
@@ -135,6 +138,7 @@ pub enum Kind {
     StatusChanged(StatusChange),
     Leased(Holder),
     Released(Holder),
+    HandedOver(Transfer),
     RunStarted(RunStart),
     Reported(ChangeReported),
     Answered(ProbeAnswered),
@@ -175,6 +179,15 @@ impl Kind {
         matches!(self, Self::WorkerFailed(_) | Self::WorkerStopped(_))
     }
 
+    pub(crate) fn new_holder(&self) -> Option<&agent::Id> {
+        match self {
+            Self::Leased(Holder { thread }) | Self::HandedOver(Transfer { to: thread, .. }) => {
+                Some(thread)
+            }
+            _ => None,
+        }
+    }
+
     pub fn run(&self) -> Option<&run::Id> {
         match self {
             Self::RunStarted(RunStart { run, .. })
@@ -195,6 +208,7 @@ impl Kind {
             | Self::StatusChanged(_)
             | Self::Leased(_)
             | Self::Released(_)
+            | Self::HandedOver(_)
             | Self::Unknown { .. } => None,
         }
     }
@@ -208,6 +222,7 @@ impl Display for Kind {
             Self::StatusChanged(_) => STATUS_CHANGED,
             Self::Leased(_) => LEASED,
             Self::Released(_) => RELEASED,
+            Self::HandedOver(_) => HANDED_OVER,
             Self::RunStarted(_) => RUN_STARTED,
             Self::Reported(_) => REPORTED,
             Self::Answered(_) => ANSWERED,
@@ -240,6 +255,12 @@ pub struct StatusChange {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Holder {
     pub thread: agent::Id,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Transfer {
+    pub from: agent::Id,
+    pub to: agent::Id,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -355,6 +376,10 @@ impl From<Event> for Record {
             Kind::Leased(Holder { thread }) | Kind::Released(Holder { thread }) => {
                 Map::from_iter([("thread".to_owned(), thread.to_string().into())])
             }
+            Kind::HandedOver(Transfer { from, to }) => Map::from_iter([
+                ("from".to_owned(), from.to_string().into()),
+                ("to".to_owned(), to.to_string().into()),
+            ]),
             Kind::RunStarted(RunStart {
                 run,
                 run_kind,
@@ -489,6 +514,26 @@ mod tests {
             let line = format!(r#"{{"time":"2026-12-28T10:00:00Z","kind":"{kind}"{thread}}}"#);
             assert!(!matches!(event(&line).kind, Kind::Unknown { .. }));
             assert_eq!(serde_json::to_string(&event(&line)).unwrap(), line);
+            let damaged = line.replace(thread, "");
+            assert!(serde_json::from_str::<Event>(&damaged).is_err());
+        }
+    }
+
+    #[test]
+    fn a_handover_survives_a_round_trip_and_makes_its_second_thread_the_holder() {
+        let [old, new] = [
+            "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+            "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa",
+        ];
+        let at = r#"{"time":"2026-12-28T10:00:00Z","kind""#;
+        let line = format!(r#"{at}:"handed_over","from":"{old}","to":"{new}"}}"#);
+        assert_eq!(serde_json::to_string(&event(&line)).unwrap(), line);
+        let leased = format!(r#"{at}:"leased","thread":"{old}"}}"#);
+        let mut events = vec![event(&leased), event(&line)];
+        assert_eq!(last_holder(&events).unwrap().as_str(), new);
+        events.push(event(&format!(r#"{at}:"released","thread":"{new}"}}"#)));
+        assert_eq!(last_holder(&events), None);
+        for thread in [old, new] {
             let damaged = line.replace(thread, "");
             assert!(serde_json::from_str::<Event>(&damaged).is_err());
         }

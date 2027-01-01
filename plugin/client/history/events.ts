@@ -126,7 +126,9 @@ class TicketEvents {
   private shownOfTicket(event: Exclude<Event, RunEvent>): Shown | null {
     switch (event.kind) {
       case "leased":
-        return this.isTakeover(event) ? plain("New thread took over", null) : null;
+        return this.isTakeover(event) ? TAKEOVER : null;
+      case "handed_over":
+        return TAKEOVER;
       case "status_changed":
         return event.to === "accepted" && this.isLeftToMerge(event) ? plain("Ready to merge", linkTo(this.onlyProposalBefore(event))) : null;
       case "unknown":
@@ -243,8 +245,21 @@ class TicketEvents {
 
   private isTakeover(lease: EventOf<"leased">): boolean {
     const before = this.events.slice(0, this.events.indexOf(lease));
-    const last = before.findLast((event) => event.kind === "leased");
-    return last !== undefined && last.thread !== lease.thread;
+    const last = before.map(newHolderOf).findLast((thread) => thread !== null);
+    return last !== undefined && last !== lease.thread;
+  }
+}
+
+const TAKEOVER = plain("New thread took over", null);
+
+function newHolderOf(event: Event): string | null {
+  switch (event.kind) {
+    case "leased":
+      return event.thread;
+    case "handed_over":
+      return event.to;
+    default:
+      return null;
   }
 }
 

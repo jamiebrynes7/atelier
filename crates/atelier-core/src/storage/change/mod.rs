@@ -145,6 +145,14 @@ impl Change<'_> {
         self.events.entry(id).or_default().push(event);
     }
 
+    pub(crate) fn check_editable(&self, id: &ticket::Id) -> Result<(), Error> {
+        let path = self.storage.ticket(id)?.path;
+        match self.storage.git.first_uncommitted_of(&[&path])? {
+            Some(path) => Err(Error::UncommittedChanges(path)),
+            None => self.check_recordable(id),
+        }
+    }
+
     pub(crate) fn check_recordable(&self, id: &ticket::Id) -> Result<(), Error> {
         let path = self.storage.ticket(id)?.folder().join(history::FILE);
         self.appendable_history(&path)?;

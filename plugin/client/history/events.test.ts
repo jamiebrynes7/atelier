@@ -31,6 +31,7 @@ test("each event reads and opens what the spec's table says", () => {
     [events("run_started", "worker_failed"), "Worker failed", CHAT],
     [events("run_started", "worker_stopped"), "Worker stopped", CHAT],
     [events("leased", "run_started", ["leased", { thread: "b" }]), "New thread took over", null],
+    [events("leased", "run_started", "handed_over"), "New thread took over", null],
     [events("run_started", "pr_opened", "status_changed"), "Ready to merge", link(PR)],
     [events("run_started", "status_changed"), "Ready to merge", null],
     [events("run_started", "unknown"), "teleported", null],
@@ -58,6 +59,8 @@ test("a history starts at the first run, and leaves out what the table doesn't n
 test("a thread takes over only from another one", () => {
   assert.deepEqual(texts(events("run_started", "leased")), ["Started"]);
   assert.deepEqual(texts(events("leased", "run_started", "released", "leased")), ["Started"]);
+  assert.deepEqual(texts(events("leased", "run_started", "handed_over", ["leased", { thread: "b" }])), ["Started", "New thread took over"]);
+  assert.deepEqual(texts(events("leased", "run_started", "handed_over", "leased")), ["Started", "New thread took over", "New thread took over"]);
 });
 
 test("a run that ended before a new one started is one event with its report", () => {

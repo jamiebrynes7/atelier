@@ -19,6 +19,7 @@ export const event = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("status_changed"), time, to: z.string() }),
   z.object({ kind: z.literal("leased"), time, thread: z.string() }),
   z.object({ kind: z.literal("released"), time }),
+  z.object({ kind: z.literal("handed_over"), time, from: z.string(), to: z.string() }),
   z.object({
     kind: z.literal("run_started"),
     ...ofRun,

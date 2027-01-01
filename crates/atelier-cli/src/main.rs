@@ -43,7 +43,7 @@ enum Command {
     Ticket(TicketArgs),
     #[command(about = "Show the kinds of tickets, what each needs and how its workers go about it")]
     Kind(KindArgs),
-    #[command(about = "Manage the calling thread, the Paseo agent that runs the command")]
+    #[command(about = "Name threads, and hand one over to a new one")]
     Thread(ThreadArgs),
     #[command(about = "Group tickets into workstreams, and close those")]
     Workstream(WorkstreamArgs),
@@ -61,7 +61,7 @@ enum Command {
     Wait(WaitArgs),
     #[command(
         about = "Bring the records of tickets that no thread looks after up to date",
-        long_about = "Compare the records of open tickets that no thread looks after with Paseo and GitHub: those whose thread is archived or deleted, and those without a lease that have an open run. What is safe is corrected. An accepted ticket whose PRs were all merged as accepted is closed, a run whose start was interrupted ends as failed, and a lease is removed if no run and no PR is open. Everything else is listed with what can be done about it. It merges nothing, closes no PR and leaves every working agent alone. It fails if something could not be checked or corrected, and does the rest anyway. Anyone can run it, at any time."
+        long_about = "Compare the records of open tickets that no thread looks after with Paseo and GitHub: those whose thread is archived or deleted, and those without a lease that have an open run. What is safe is corrected. An accepted ticket whose PRs were all merged as accepted is closed, a run whose start was interrupted ends as failed, and a lease is removed if no run and no PR is open. If a thread is gone and one of its tickets has an unfinished run and is not accepted, a new thread is started that takes over all its tickets, as by `atelier thread replace`. Everything else is listed with what can be done about it, such as accepted work that is not merged yet. It merges nothing, closes no PR and leaves every working agent alone. It fails if something could not be checked or corrected, and does the rest anyway. Anyone can run it, at any time."
     )]
     Reconcile(ReconcileArgs),
     #[command(about = "Commit edits to texts and settings")]

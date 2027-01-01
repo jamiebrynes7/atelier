@@ -39,7 +39,7 @@ fn reconcile_with_trouble(sandbox: &Sandbox) -> (Value, String) {
 }
 
 fn nothing() -> Value {
-    json!({"corrected": [], "findings": [], "unchecked": [], "failed": []})
+    json!({"corrected": [], "findings": [], "unchecked": [], "failed": [], "being_replaced": [], "not_replaced": []})
 }
 
 fn found(reconciled: &Value) -> Vec<[String; 2]> {
@@ -90,6 +90,11 @@ impl Dispatcher<'_> {
 
     fn holder(&self) -> Value {
         self.sandbox.show(&self.ticket)["lease"]["thread"].clone()
+    }
+
+    fn release(&self) {
+        let release = ["ticket", "release", &self.ticket];
+        self.sandbox.succeed_as(ALICE, &release);
     }
 
     fn kinds(&self) -> Vec<String> {
@@ -365,7 +370,7 @@ fn each_situation_is_listed_with_what_can_be_done_and_changes_nothing() {
                 let dispatcher = Dispatcher::ready(&sandbox);
                 let worker = Worker::start(&dispatcher);
                 happen(&dispatcher, &worker);
-                archive_thread(&sandbox);
+                dispatcher.release();
                 let state = || {
                     let ticket = sandbox.read(&format!("{}/ticket.md", dispatcher.folder));
                     (ticket, dispatcher.recorded("01"))
@@ -426,7 +431,7 @@ fn a_report_that_is_not_saved_is_named_and_left_to_the_next_thread() {
     let worker = Worker::start(&dispatcher);
     worker.reports(1, &probe("answered"));
     sandbox.paseo.set(&worker.agent, Agent::Archived);
-    archive_thread(&sandbox);
+    dispatcher.release();
     let reconciled = reconcile(&sandbox);
     assert_eq!(found(&reconciled), [[worker.id(), "thread_gone".into()]]);
     assert_eq!(reconciled["findings"][0]["unsaved_report"], true);
@@ -442,7 +447,7 @@ fn two_runs_in_different_situations_are_two_findings() {
     let site = delivered(&dispatcher);
     close_by_hand(&sandbox, PR);
     let other = Worker::start_elsewhere(&dispatcher);
-    archive_thread(&sandbox);
+    dispatcher.release();
     let reconciled = reconcile(&sandbox);
     let expected = [
         [site.id(), "closed_unmerged".into()],
@@ -456,7 +461,7 @@ fn a_run_that_another_one_continues_is_no_finding_of_its_own() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let second = delivered(&dispatcher).continued("ci", &[]);
-    archive_thread(&sandbox);
+    dispatcher.release();
     let reconciled = reconcile(&sandbox);
     assert_eq!(found(&reconciled), [[second.id(), "thread_gone".into()]]);
     assert_eq!(reconciled["findings"][0]["pr"], PR);
@@ -556,7 +561,7 @@ fn a_worker_that_cannot_be_looked_at_is_not_taken_for_gone() {
     let dispatcher = Dispatcher::ready(&sandbox);
     let worker = Worker::start(&dispatcher);
     sandbox.paseo.set(&worker.agent, Agent::Archived);
-    archive_thread(&sandbox);
+    dispatcher.release();
     sandbox.paseo.fail_with(Fault::Refusing("ls"));
     let (reconciled, _) = reconcile_with_trouble(&sandbox);
     assert_eq!(found(&reconciled).len(), 0);
@@ -568,6 +573,7 @@ fn a_ticket_that_cannot_be_read_hides_no_other() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let damaged = dispatcher.another();
+    sandbox.succeed_as(ALICE, &["ticket", "release", &damaged.ticket]);
     let path = format!("{}/ticket.md", damaged.folder);
     sandbox.write(&path, "damaged");
     archive_thread(&sandbox);
@@ -615,7 +621,7 @@ fn what_happened_outside_is_recorded_once() {
     worker.asks(0, "question", "Which one?", None);
     deliver(&worker, PR);
     close_by_hand(&sandbox, PR);
-    archive_thread(&sandbox);
+    dispatcher.release();
 
     let reconciled = reconcile(&sandbox);
 
@@ -859,8 +865,9 @@ fn a_start_that_is_still_going_is_left_alone() {
     sandbox.paseo.let_go("run");
     stdout_of(start.wait_with_output().unwrap());
     let reconciled = reconcile(&sandbox);
-    let expected = [[dispatcher.run_id("01"), "thread_gone".into()]];
-    assert_eq!(found(&reconciled), expected);
+    let corrected = &reconciled["corrected"][0];
+    assert_eq!(corrected["correction"], "thread_replaced");
+    assert_eq!(corrected["tickets"], json!([dispatcher.ticket]));
 }
 
 #[test]
@@ -921,7 +928,7 @@ fn an_interrupted_continuation_leaves_the_workspace_and_its_branch() {
         if is_agent_started {
             dispatcher.finish_after_all("run");
         }
-        archive_thread(&sandbox);
+        dispatcher.release();
 
         let reconciled = reconcile(&sandbox);
 
@@ -949,7 +956,7 @@ fn a_workspace_in_another_repository_is_not_left_by_an_interrupted_start() {
     let options = ["--repo", &elsewhere, "--context", "context.md"];
     let start = [&["run", "start", &dispatcher.ticket][..], &options].concat();
     dispatcher.interrupt(&start, "run");
-    archive_thread(&sandbox);
+    dispatcher.release();
 
     let reconciled = reconcile(&sandbox);
 

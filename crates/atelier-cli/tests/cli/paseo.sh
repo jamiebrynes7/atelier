@@ -25,7 +25,7 @@ label_agent() {
     printf '%s' "${2#*=}" > "labels/$1/${2%%=*}"
 }
 got() {
-    echo "\"Provider\":\"$provider\",\"Model\":\"${model:-large}\",\"Mode\":\"${mode:-auto}\",\"AvailableModes\":[{\"id\":\"auto\"},{\"id\":\"plan\"}]"
+    echo "\"Name\":\"$title\",\"Thinking\":\"${thinking:-auto}\",\"Provider\":\"$provider\",\"Model\":\"${model:-large}\",\"Mode\":\"${mode:-auto}\",\"AvailableModes\":[{\"id\":\"auto\"},{\"id\":\"plan\"}]"
 }
 [ -f hanging ] && exec sleep 600
 [ -f garbled ] && echo "what?" && exit 0
@@ -62,6 +62,15 @@ while [ -f "paused-$command" ]; do sleep 0.02; done
     echo ']'
     exit 0
 }
+[ "$1 $3 $4 $5" = "logs --filter text --json" ] && {
+    [ -f "agents/$2" ] || {
+        echo "Error: No agent found matching: $2" >&2
+        exit 1
+    }
+    [ -f "messages/$2" ] || answer "{\"agentId\":\"$2\",\"items\":[]}"
+    cat "messages/$2"
+    exit 0
+}
 printf '%s\0' "$@" > "arguments-$command"
 id=$(printf '%08x' $$)
 case $command in
@@ -81,12 +90,18 @@ workspace-create)
     while [ $# -gt 0 ]; do
         case $1 in
         --path) project=$2 ;;
+        --isolation) isolation=$2 ;;
         --new-branch) branch=$2 ;;
         --base) base=$2 ;;
         --title) title=$2 ;;
         esac
         shift
     done
+    [ "$isolation" = local ] && {
+        entry="{\"workspaceId\":\"wks_$id\",\"name\":\"$title\",\"cwd\":\"$project\"}"
+        echo "$entry" > "workspaces/wks_$id"
+        answer "$entry"
+    }
     [ -f misplacing ] && branch="$branch-1"
     worktree="$state/worktrees/$branch"
     git -C "$project" worktree add --quiet -b "$branch" "$worktree" "$base" >&2 ||
@@ -111,7 +126,7 @@ workspace-archive)
     kept=
     if [ -f keeping ]; then
         kept=",\"directoryLeftBehind\":{\"path\":\"$worktree\",\"reason\":\"busy\"}"
-    else
+    elif [ -f "worktrees/${3#wks_}.project" ]; then
         git -C "$(cat "worktrees/${3#wks_}.project")" worktree remove --force "$worktree" >&2
     fi
     rm "workspaces/$3"
@@ -150,9 +165,12 @@ run)
         --provider) provider=$2 ;;
         --model) model=$2 ;;
         --mode) mode=$2 ;;
+        --thinking) thinking=$2 ;;
+        --title) title=$2 ;;
         --label)
             label_agent "$agent" "$2"
-            names="$names,\"${2%%=*}\":\"\""
+            value=$(printf '%s' "${2#*=}" | sed 's/["\\]/\\&/g')
+            names="$names,\"${2%%=*}\":\"$value\""
             ;;
         --) break ;;
         esac
@@ -171,10 +189,12 @@ stop)
     answer "{\"agentId\":\"$2\"}"
     ;;
 archive)
-    case " $* " in *" --force "*) refuse FORCED "The fake never archives by force" ;; esac
     [ -f "agents/$2" ] || refuse AGENT_NOT_FOUND "Agent not found: $2"
     grep -q '"Archived":true' "agents/$2" && refuse AGENT_ALREADY_ARCHIVED "Agent $2 is already archived"
-    grep -q '"Status":"running"' "agents/$2" && refuse AGENT_RUNNING "Agent $2 is currently running"
+    case " $* " in
+    *" --force "*) ;;
+    *) grep -q '"Status":"running"' "agents/$2" && refuse AGENT_RUNNING "Agent $2 is currently running" ;;
+    esac
     archive_agent "agents/$2"
     answer "{\"agentId\":\"$2\",\"status\":\"archived\"}"
     ;;

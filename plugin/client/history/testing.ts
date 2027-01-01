@@ -11,6 +11,7 @@ const DEFAULTS: { [Kind in Event["kind"]]: Omit<EventOf<Kind>, "kind" | "time"> 
   status_changed: { to: "accepted" },
   leased: { thread: "a" },
   released: {},
+  handed_over: { from: "a", to: "b" },
   run_started: { run: FIRST, run_kind: "change", repository: "site" },
   reported: { run: FIRST, met: 2, total: 3 },
   answered: { run: FIRST },

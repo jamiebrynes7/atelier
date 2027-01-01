@@ -13,12 +13,15 @@ use crate::domain::{agent, criteria, host, instructions, kind, repository, ticke
 use crate::github;
 use crate::github::pull_request::{LookUpFailed, Obstacle};
 use crate::paseo;
+use crate::paseo::labels::StudioDirectory;
 use crate::paseo::{chat, labels, plugin};
 use crate::storage;
+use crate::storage::error::Unreadable;
 use crate::storage::host::settings_file;
 use crate::storage::kind::Unusable;
 use crate::studio::import;
 use crate::studio::outside::Source;
+use crate::studio::replacing::Stray;
 use crate::studio::slots::Occupant;
 use crate::studio::threads::Conflict;
 
@@ -365,6 +368,40 @@ pub enum StudioError {
         "this thread is already waiting; one wait covers all its runs, also those that start later"
     )]
     AlreadyWaiting,
+    #[error("another command is replacing thread {0}")]
+    AlreadyBeingReplaced(agent::Id),
+    #[error("thread {0} is gone and holds no ticket, so there is nothing to take over")]
+    NothingToTakeOver(agent::Id),
+    #[error(
+        "the start of {0} has not finished, and its worker would name the old thread; try again once it has"
+    )]
+    StartNotFinished(run::Id),
+    #[error("the thread holds tickets that can't be read, so repair them first: {}", list(.0))]
+    HeldTicketsUnreadable(Vec<Unreadable>),
+    #[error(
+        "not all tickets of thread {0} and their runs can be read, so it is unclear whether it needs a replacement"
+    )]
+    NeedUnclear(agent::Id),
+    #[error(
+        "thread {thread} holds no ticket here and works for the studio {studio}; name that one with --studio, or claim a ticket here first"
+    )]
+    ThreadOfAnotherStudio {
+        thread: agent::Id,
+        studio: StudioDirectory,
+    },
+    #[error("agent {0} is a worker, and only a thread can be replaced")]
+    WorkerNotAThread(agent::Id),
+    #[error(
+        "paseo does not know the settings of thread {0} any more, and the studio sets no provider"
+    )]
+    NoProviderForThread(agent::Id),
+    #[error("the tickets that thread {0} holds have changed meanwhile")]
+    LeasesChanged(agent::Id),
+    #[error("{reason}, so nothing was handed over{}", left(left_behind.as_ref()))]
+    NotReplaced {
+        reason: Box<StudioError>,
+        left_behind: Option<Stray>,
+    },
     #[error("gave up after {} minutes of failures from {origin}: {reason}", lasted.as_secs() / 60)]
     Unreachable {
         origin: Source,
@@ -384,6 +421,10 @@ fn way_on(kind: run::Kind) -> &'static str {
         run::Kind::Change => "continue it, or end it first",
         run::Kind::Probe => "collect its report, or end it first",
     }
+}
+
+fn left(behind: Option<&Stray>) -> String {
+    behind.map_or_else(String::new, |stray| format!("; left behind: {stray}"))
 }
 
 fn held(occupants: &[Occupant]) -> String {

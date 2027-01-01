@@ -24,22 +24,7 @@ pub(crate) struct Chat {
 
 impl Chat {
     pub(crate) fn of(agent: &Id) -> Result<Self, Error> {
-        let args = ["logs", agent.as_str(), "--filter", "tools", "--json"];
-        Self::read(agent, &Answer::to(&args, PATIENCE)?)
-    }
-
-    fn read(agent: &Id, answer: &Answer) -> Result<Self, Error> {
-        if !answer.status.success() && answer.stderr.starts_with(NOT_FOUND.as_bytes()) {
-            return Err(Error::AgentDeleted);
-        }
-        let Logged { agent_id, items } = answer.read()?;
-        if agent_id != agent.as_str() {
-            return Err(paseo::Error::OtherAgent(agent_id).into());
-        }
-        Ok(Self {
-            running: items.iter().filter_map(RunningCall::of).collect(),
-            accepted: items.into_iter().filter_map(Call::accepted).collect(),
-        })
+        Ok(Logged::of(agent, "tools")?.into())
     }
 
     pub(crate) fn running(&self) -> &[RunningCall] {
@@ -82,6 +67,15 @@ impl Chat {
         match self.accepted.last() {
             Some(call) if call.tool == Tool::Request => call.request().map(Some),
             Some(_) | None => Ok(None),
+        }
+    }
+}
+
+impl From<Logged> for Chat {
+    fn from(Logged { items, .. }: Logged) -> Self {
+        Self {
+            running: items.iter().filter_map(RunningCall::of).collect(),
+            accepted: items.into_iter().filter_map(Call::accepted).collect(),
         }
     }
 }
@@ -206,9 +200,27 @@ fn acceptance(output: &Value) -> Option<Timestamp> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Logged {
+pub(super) struct Logged {
     agent_id: String,
-    items: Vec<Value>,
+    pub(super) items: Vec<Value>,
+}
+
+impl Logged {
+    pub(super) fn of(agent: &Id, filter: &str) -> Result<Self, Error> {
+        let args = ["logs", agent.as_str(), "--filter", filter, "--json"];
+        Self::read(agent, &Answer::to(&args, PATIENCE)?)
+    }
+
+    fn read(agent: &Id, answer: &Answer) -> Result<Self, Error> {
+        if !answer.status.success() && answer.stderr.starts_with(NOT_FOUND.as_bytes()) {
+            return Err(Error::AgentDeleted);
+        }
+        let logged: Self = answer.read()?;
+        match logged.agent_id == agent.as_str() {
+            true => Ok(logged),
+            false => Err(paseo::Error::OtherAgent(logged.agent_id).into()),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -251,7 +263,7 @@ mod tests {
             stdout: stdout.into(),
             stderr: stderr.into(),
         };
-        Chat::read(&AGENT.parse().unwrap(), &answer)
+        Logged::read(&AGENT.parse().unwrap(), &answer).map(Chat::from)
     }
 
     impl Chat {

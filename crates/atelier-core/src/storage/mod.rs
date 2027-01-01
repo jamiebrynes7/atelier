@@ -14,6 +14,7 @@ pub mod place;
 pub mod repository;
 pub mod run;
 pub mod settings;
+pub(crate) mod thread;
 pub mod ticket;
 pub(crate) mod waits;
 pub mod workstream;

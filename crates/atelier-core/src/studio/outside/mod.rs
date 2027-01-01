@@ -15,7 +15,7 @@ use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::outside::pull_request::PullRequestSeen;
 use crate::studio::outside::worker::{Idleness, WorkerSeen, see_workers};
-use crate::studio::runs::succession::replaced_by;
+use crate::studio::runs::succession::{ancestry, last_in_line, replaced_by};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -70,6 +70,23 @@ impl Dossier {
     pub(crate) fn with_worker(&self) -> impl Iterator<Item = &KnownRun> {
         self.active()
             .filter(|known| replaced_by(&known.id, self.runs()).is_none())
+    }
+
+    pub(crate) fn unfinished(&self) -> impl Iterator<Item = &KnownRun> {
+        let last = last_in_line(self.runs());
+        last.filter_map(|(id, _)| self.run(id))
+    }
+
+    pub(crate) fn delivery_of<'a>(
+        &'a self,
+        last: &'a KnownRun,
+    ) -> Option<(&'a KnownRun, &'a repository::PullRequest)> {
+        let mut line = ancestry(&last.id, &last.run, self.runs());
+        line.find_map(|(id, run)| {
+            let known = self.run(id).filter(|_| run.end.is_none())?;
+            let address = known.report.as_ref().and_then(Report::pull_request)?;
+            Some((known, address))
+        })
     }
 
     pub(crate) fn run(&self, id: &run::Id) -> Option<&KnownRun> {
