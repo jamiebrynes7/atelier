@@ -7,6 +7,7 @@ mod github;
 mod history;
 mod import;
 mod instructions;
+mod kind;
 mod lease;
 mod merge;
 mod naming;

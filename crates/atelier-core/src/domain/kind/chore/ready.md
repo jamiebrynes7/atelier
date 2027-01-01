@@ -1,0 +1,3 @@
+- The ticket says what is different when it is done.
+- It says where that can be seen, such as in a running system, a file or what a command prints.
+- The proof is written as criteria on the ticket, for example "The server answers over HTTPS with the new certificate".

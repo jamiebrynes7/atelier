@@ -490,6 +490,7 @@ mod tests {
     fn run(kind: Kind, criteria: &[&str]) -> Run {
         Run {
             kind,
+            ticket_kind: None,
             repository: "site".parse().unwrap(),
             host: host::Name::Local,
             branch: "t-7k2m-01".parse().unwrap(),

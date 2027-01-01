@@ -18,7 +18,7 @@ fn a_new_ticket_is_a_normal_priority_draft_in_the_inbox() {
         json!({
             "id": id,
             "title": "Fix the board",
-            "kind": "change",
+            "kind": "idea",
             "status": "draft",
             "priority": "normal",
             "created_at": ticket["created_at"],
@@ -240,7 +240,7 @@ fn a_malformed_ticket_is_named_and_left_alone_while_others_keep_working() {
     ] {
         let error = sandbox.fail(args);
         assert!(error.contains(&broken.path), "{error}");
-        assert!(error.contains("line 4"), "{error}");
+        assert!(error.contains("line 5"), "{error}");
         assert_eq!(error.lines().count(), 1, "{error}");
     }
     assert_eq!(sandbox.read(&broken.path), content);

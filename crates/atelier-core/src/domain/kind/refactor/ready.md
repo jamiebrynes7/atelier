@@ -1,0 +1,3 @@
+- The ticket says what gets better, such as what will be easier to change or to understand.
+- It says which behaviour must stay the same.
+- The proof is written as criteria on the ticket, for example "The tests of the import pass before the change, and pass unchanged after it".

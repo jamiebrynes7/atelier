@@ -80,6 +80,18 @@ repository on GitHub has to allow the method.
 GitHub decides whether a pull request is ready to merge. Add a ruleset there that names your CI checks as
 required. Without one, a pull request can be merged before a check that starts late has appeared.
 
+## Say what kind of work a ticket is
+
+Each ticket has a kind, such as `bug` or `chore`, that says what it delivers, what it needs before it is ready
+and how its worker proves the result. `atelier kind list` names the kinds, and `atelier kind show bug` prints
+the texts of one. A new ticket is an `idea`, which can't become ready until you give it another kind:
+
+```bash
+atelier ticket edit <ticket> --kind bug
+```
+
+A ticket from before there were kinds has none. Give it one in the same way before a run can start.
+
 ## Change how workers work
 
 Workers follow built-in instructions, and you can replace each of these texts with a file in the studio:
@@ -100,6 +112,10 @@ atelier commit instructions/change.md
 ```
 
 To return to the built-in text, `git rm` the file and commit that with git.
+
+If the ticket's kind has a text for workers, the brief has it in the section "This kind of work", before these
+instructions. Let your `change.md` refer to it for what proves the result, and say what to do without it, as the
+built-in text does.
 
 The files are [Jinja templates](https://docs.rs/minijinja/latest/minijinja/syntax/). They can use `run`,
 `ticket`, `title`, `repository`, `branch`, `base_branch` and `base_commit`. `change.md` and `continue.md`

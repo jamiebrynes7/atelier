@@ -31,6 +31,19 @@ pub enum Origin {
     BuiltInForEmptyFile,
 }
 
+#[derive(Debug)]
+pub(crate) struct Named {
+    name: Name,
+    template: Template,
+}
+
+impl Named {
+    pub(crate) fn fill(&self, values: &Values<'_>) -> Result<Passage, Error> {
+        let filled = self.template.fill(values);
+        filled.map_err(|reason| invalid(self.name, reason))
+    }
+}
+
 impl Storage {
     pub(crate) fn instructions(&self, name: Name) -> Result<Text, Error> {
         let (origin, content) = match self.own_instructions(name)? {
@@ -45,10 +58,13 @@ impl Storage {
         })
     }
 
-    pub(crate) fn template(&self, name: Name) -> Result<Template, Error> {
+    pub(crate) fn template(&self, name: Name) -> Result<Named, Error> {
         let own = self.own_instructions(name)?;
         let source = own.unwrap_or_else(|| name.built_in().to_owned());
-        Template::parse(name, source).map_err(|reason| invalid(name, reason))
+        match Template::parse(name.scope(), source) {
+            Ok(template) => Ok(Named { name, template }),
+            Err(reason) => Err(invalid(name, reason)),
+        }
     }
 
     fn own_instructions(&self, name: Name) -> Result<Option<String>, Error> {
@@ -64,12 +80,6 @@ impl Storage {
             })
         })
     }
-}
-
-pub(crate) fn filled(template: &Template, values: &Values<'_>) -> Result<Passage, Error> {
-    template
-        .fill(values)
-        .map_err(|reason| invalid(template.name(), reason))
 }
 
 pub(crate) fn name_of(file: &str) -> Option<Name> {

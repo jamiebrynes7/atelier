@@ -10,6 +10,7 @@ pub mod criteria;
 pub mod history;
 pub mod host;
 pub mod instructions;
+pub mod kind;
 pub mod passage;
 pub mod prompt;
 pub mod questions;

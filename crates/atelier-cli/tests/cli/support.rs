@@ -122,7 +122,7 @@ impl Sandbox {
     }
 
     pub fn add(&self, title: &str) -> AddedTicket {
-        let ticket = self.json(&["ticket", "add", title]);
+        let ticket = self.json(&["ticket", "add", title, "--kind", "feature"]);
         AddedTicket {
             id: ticket["id"].as_str().unwrap().to_owned(),
             path: ticket["path"].as_str().unwrap().to_owned(),

@@ -52,9 +52,9 @@ fn a_workspace_stays_when_its_run_ends_and_goes_when_the_ticket_closes() {
     let nothing = (true, json!({"archived": [], "kept": []}));
     for (kind, report) in [
         ("probe", probe("answered")),
-        ("change", change("rejected")),
-        ("change", change("failed")),
-        ("change", change("completed")),
+        ("feature", change("rejected")),
+        ("feature", change("failed")),
+        ("feature", change("completed")),
     ] {
         let dispatcher = first.another_of(kind);
         let worker = ended(&dispatcher, &report);

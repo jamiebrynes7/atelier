@@ -39,6 +39,12 @@ impl Studio {
         let runs = self.storage.runs_of(ticket)?;
         let stored = self.storage.ticket(ticket)?.ticket;
         check_continuable(&stored, &earlier, &runs, thread)?;
+        let kind = self
+            .kind_of(&stored)
+            .map_err(|unknown| StudioError::ContinuesUnknownKind {
+                run: args.run.clone(),
+                unknown,
+            })?;
         self.answered_blockers(&stored)?;
         self.check_ci_runs(args, &earlier, &runs)?;
         let worker = match &earlier.run.worker {
@@ -55,7 +61,12 @@ impl Studio {
                 expected: earlier.run.branch.clone(),
             });
         }
-        let prepared = self.prepare(&earlier.run.repository, Name::Continue, &args.worker)?;
+        let prepared = self.prepare(
+            &earlier.run.repository,
+            kind.as_ref(),
+            Name::Continue,
+            &args.worker,
+        )?;
         let repository = &prepared.repository;
         self.check_collected(&earlier)?;
         let uncommitted = shared.uncommitted()?;
@@ -87,7 +98,13 @@ impl Studio {
             let branch = earlier.run.branch.clone();
             let reservation = Reservation {
                 id: change.unused_run_id(&ticket.id)?,
-                run: new_run(repository, &ticket, branch, base_commit.clone())?,
+                run: new_run(
+                    repository,
+                    &ticket,
+                    Kind::Change,
+                    branch,
+                    base_commit.clone(),
+                )?,
                 ticket,
                 thread,
                 context: &args.context,

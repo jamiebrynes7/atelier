@@ -6,6 +6,7 @@ use std::str::FromStr;
 use minijinja::{Environment, ErrorKind, UndefinedBehavior, Value, context};
 use thiserror::Error;
 
+use crate::domain::kind::{self, Deliverable};
 use crate::domain::passage::Passage;
 use crate::domain::repository::Branch;
 use crate::domain::run::{self, Run};
@@ -50,17 +51,11 @@ impl Name {
         }
     }
 
-    fn is_reviewed(self) -> bool {
+    pub(crate) fn scope(self) -> Scope {
         match self {
-            Self::Change | Self::Continue => true,
-            Self::Probe | Self::AskingTheUser => false,
+            Self::Change | Self::Continue => Scope::Reviewed,
+            Self::Probe | Self::AskingTheUser => Scope::Any,
         }
-    }
-
-    fn variables(self) -> impl Iterator<Item = &'static str> {
-        VARIABLES
-            .into_iter()
-            .filter(move |&variable| variable != REVIEW_LEVEL || self.is_reviewed())
     }
 }
 
@@ -93,6 +88,29 @@ impl Display for Name {
 #[error("the instructions are `change`, `continue`, `probe` and `asking-the-user`")]
 pub struct InvalidName;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Reviewed,
+    Any,
+}
+
+impl Scope {
+    fn variables(self) -> impl Iterator<Item = &'static str> {
+        VARIABLES
+            .into_iter()
+            .filter(move |&variable| variable != REVIEW_LEVEL || self == Self::Reviewed)
+    }
+}
+
+impl From<Deliverable> for Scope {
+    fn from(deliverable: Deliverable) -> Self {
+        match deliverable {
+            Deliverable::PullRequest => Self::Reviewed,
+            Deliverable::Answer => Self::Any,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Values<'a> {
     pub(crate) id: &'a run::Id,
@@ -104,8 +122,15 @@ pub(crate) struct Values<'a> {
 
 #[derive(Debug)]
 pub(crate) struct Instructions {
+    pub(crate) kind: Option<KindOfWork>,
     pub(crate) work: Passage,
     pub(crate) asking: Passage,
+}
+
+#[derive(Debug)]
+pub(crate) struct KindOfWork {
+    pub(crate) name: kind::Name,
+    pub(crate) text: Passage,
 }
 
 impl From<&Values<'_>> for Value {
@@ -126,23 +151,19 @@ impl From<&Values<'_>> for Value {
 
 #[derive(Debug)]
 pub(crate) struct Template {
-    name: Name,
+    scope: Scope,
     source: String,
 }
 
 impl Template {
-    pub(crate) fn parse(name: Name, source: String) -> Result<Self, Invalid> {
+    pub(crate) fn parse(scope: Scope, source: String) -> Result<Self, Invalid> {
         if source.trim().is_empty() {
             return Err(Invalid::Blank);
         }
-        let template = Self { name, source };
+        let template = Self { scope, source };
         template.check_variables()?;
         template.check_with_samples()?;
         Ok(template)
-    }
-
-    pub(crate) fn name(&self) -> Name {
-        self.name
     }
 
     pub(crate) fn fill(&self, values: &Values<'_>) -> Result<Passage, Invalid> {
@@ -160,13 +181,13 @@ impl Template {
         let unknown = parsed
             .undeclared_variables(false)
             .into_iter()
-            .filter(|used| self.name.variables().all(|known| known != used))
+            .filter(|used| self.scope.variables().all(|known| known != used))
             .map(|used| (first_use(&self.source, &used), used))
             .min();
         let Some((place, variable)) = unknown else {
             return Ok(());
         };
-        let known: Vec<_> = self.name.variables().collect();
+        let known: Vec<_> = self.scope.variables().collect();
         Err(Invalid::Line(InvalidLine::at(
             &self.source,
             place,
@@ -268,6 +289,7 @@ mod tests {
     fn fill(name: Name, source: &str, review_level: ReviewLevel) -> Result<String, Invalid> {
         let run = Run {
             kind: run::Kind::Change,
+            ticket_kind: None,
             repository: "site".parse().unwrap(),
             host: host::Name::Local,
             branch: "t-7k2m-02-show".parse().unwrap(),
@@ -286,7 +308,7 @@ mod tests {
             base_branch: &"release/1".parse().unwrap(),
             review_level,
         };
-        let template = Template::parse(name, source.to_owned())?;
+        let template = Template::parse(name.scope(), source.to_owned())?;
         Ok(template.fill(&values)?.to_string())
     }
 
@@ -295,7 +317,7 @@ mod tests {
     }
 
     fn error(name: Name, source: &str) -> String {
-        let error = Template::parse(name, source.to_owned()).unwrap_err();
+        let error = Template::parse(name.scope(), source.to_owned()).unwrap_err();
         error.to_string()
     }
 
@@ -464,7 +486,7 @@ mod tests {
     #[test]
     fn a_text_that_is_or_comes_out_empty_is_refused() {
         for source in ["", " \n\t\n"] {
-            let parsed = Template::parse(Name::Probe, source.to_owned());
+            let parsed = Template::parse(Name::Probe.scope(), source.to_owned());
             assert_eq!(parsed.unwrap_err(), Invalid::Blank);
         }
         let source = "{% if review_level == \"light\" %}\na\n{% endif %}\n";
@@ -497,7 +519,7 @@ mod tests {
             let steps: Vec<_> = text.lines().take_while(|line| !line.is_empty()).collect();
             let expected = [
                 "1. Settle",
-                "2. Build it, with tests",
+                "2. Do the work. If this brief has a section \"This kind of work\", go about it",
                 "3. Once the checks pass, have subagents review",
                 user_review,
                 "5. Push the branch and open a pull request against `release/1`",

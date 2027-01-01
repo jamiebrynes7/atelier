@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::domain::history::Event;
-use crate::domain::run;
+use crate::domain::kind::Deliverable;
 use crate::domain::ticket::{self, Home, Ticket};
 use crate::domain::{agent, criteria, workstream};
 use crate::studio::Studio;
@@ -31,8 +31,7 @@ impl Studio {
         review: Option<ticket::ReviewLevel>,
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: mark {id} ready"), |ticket| {
-            let fields = &mut ticket.fields;
-            match fields.status {
+            match ticket.fields.status {
                 ticket::Status::Draft | ticket::Status::Ready => {}
                 status @ (ticket::Status::Done | ticket::Status::Scrapped) => {
                     return Err(StudioError::TicketClosed {
@@ -47,12 +46,14 @@ impl Studio {
                     });
                 }
             }
+            let (_, deliverable) = self.work_of(ticket)?;
+            let fields = &mut ticket.fields;
             fields.status = ticket::Status::Ready;
-            fields.review = match (fields.kind, review) {
-                (run::Kind::Change, review) => Some(review.unwrap_or_default()),
-                (run::Kind::Probe, None) => None,
-                (run::Kind::Probe, Some(_)) => {
-                    return Err(StudioError::NoReviewOfProbe(id.clone()));
+            fields.review = match (deliverable, review) {
+                (Deliverable::PullRequest, review) => Some(review.unwrap_or_default()),
+                (Deliverable::Answer, None) => None,
+                (Deliverable::Answer, Some(_)) => {
+                    return Err(StudioError::NoReviewOfAnswer(id.clone()));
                 }
             };
             Ok(())

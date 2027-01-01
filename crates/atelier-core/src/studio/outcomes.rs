@@ -1,6 +1,7 @@
 use crate::domain::brief::AnsweredProbe;
+use crate::domain::kind::Deliverable;
 use crate::domain::passage::Passage;
-use crate::domain::run::{Kind, Outcome};
+use crate::domain::run::Outcome;
 use crate::domain::ticket::{self, Status, Ticket};
 use crate::storage::change::Change;
 use crate::storage::outcome;
@@ -22,7 +23,7 @@ impl Studio {
         Ok(ShownTicket { stored, outcome })
     }
 
-    pub(crate) fn accept_probe(
+    pub(crate) fn accept_answer(
         &self,
         mut change: Change<'_>,
         before: Ticket,
@@ -30,7 +31,7 @@ impl Studio {
     ) -> Result<Accepted, StudioError> {
         let id = before.id.clone();
         if !args.checked.is_empty() {
-            return Err(StudioError::CheckedProbe(id));
+            return Err(StudioError::CheckedAnswer(id));
         }
         let Some(outcome) = args.outcome else {
             return Err(StudioError::OutcomeNeeded(id));
@@ -60,6 +61,7 @@ impl Studio {
             stored,
             unmet: Vec::new(),
             edited: Edited::Changed,
+            delivered: Deliverable::Answer,
         })
     }
 
@@ -78,8 +80,9 @@ impl Studio {
                 blocker: id.clone(),
                 reason: Box::new(reason),
             })?;
-            let fields = &stored.ticket.fields;
-            if (fields.kind, fields.status) != (Kind::Probe, Status::Done) {
+            if stored.ticket.fields.status != Status::Done
+                || self.deliverable_of(&stored.ticket)? != Some(Deliverable::Answer)
+            {
                 continue;
             }
             let outcome::Stored { outcome, path } = self.storage.outcome_beside(&stored.path)?;
@@ -89,7 +92,7 @@ impl Studio {
             })?;
             answered.push(AnsweredProbe {
                 id: id.clone(),
-                title: fields.title.clone(),
+                title: stored.ticket.fields.title,
                 outcome,
             });
         }

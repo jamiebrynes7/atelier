@@ -1,7 +1,8 @@
+use crate::domain::kind::Deliverable;
 use crate::domain::passage::Passage;
 use crate::domain::report::{Judged, Verdict};
 use crate::domain::repository::Commit;
-use crate::domain::run::{self, Acceptance, Kind};
+use crate::domain::run::{self, Acceptance};
 use crate::domain::ticket::{self, Status, Ticket};
 use crate::domain::{agent, criteria};
 use crate::github::pull_request::{PullRequest, Readiness, Target};
@@ -26,6 +27,7 @@ pub struct Accepted {
     pub stored: StoredTicket,
     pub unmet: Vec<Unmet>,
     pub edited: Edited,
+    pub delivered: Deliverable,
     pub cleaning: Cleaning,
 }
 
@@ -65,12 +67,11 @@ impl Studio {
             let change = self.storage.begin()?;
             let ticket = change.ticket(id)?.ticket;
             check_acceptable(&ticket, thread)?;
-            match ticket.fields.kind {
-                Kind::Probe => return self.accept_probe(change, ticket, args),
-                Kind::Change if args.outcome.is_some() => {
-                    return Err(StudioError::OutcomeOfChange(id.clone()));
-                }
-                Kind::Change => {}
+            if self.deliverable_of(&ticket)? == Some(Deliverable::Answer) {
+                return self.accept_answer(change, ticket, args);
+            }
+            if args.outcome.is_some() {
+                return Err(StudioError::OutcomeWithoutAnswer(id.clone()));
             }
             let deliveries = self.deliveries(id)?;
             let pending = deliveries.pending.iter();
@@ -135,6 +136,7 @@ impl Studio {
             cleaning: self.clean_if_closed(&stored),
             stored,
             unmet,
+            delivered: Deliverable::PullRequest,
             edited: match is_changed {
                 true => Edited::Changed,
                 false => Edited::Unchanged,

@@ -5,7 +5,7 @@ use jiff::Timestamp;
 
 use crate::domain::agent;
 use crate::domain::history::{Event, Holder, Kind};
-use crate::domain::run;
+use crate::domain::kind;
 use crate::domain::ticket::{self, Ticket};
 use crate::domain::workstream;
 use crate::storage::change::Change;
@@ -31,6 +31,7 @@ pub struct TicketListing {
 pub struct TicketFilter {
     pub include_archived: bool,
     pub workstream: Option<workstream::Id>,
+    pub kind: Option<kind::Name>,
     pub text: Option<String>,
 }
 
@@ -38,7 +39,9 @@ impl TicketFilter {
     fn matches(&self, stored: &StoredTicket) -> bool {
         let in_workstream = self.workstream.is_none()
             || self.workstream.as_ref() == stored.ticket.home.workstream();
+        let is_of_kind = self.kind.is_none() || self.kind == stored.ticket.fields.kind;
         in_workstream
+            && is_of_kind
             && self
                 .text
                 .as_ref()
@@ -55,6 +58,7 @@ pub enum Edited {
 impl Studio {
     pub fn add_ticket(&self, args: ticket::CreateArgs) -> Result<StoredTicket, StudioError> {
         let mut change = self.storage.begin()?;
+        self.kinds().get(&args.kind)?;
         self.check_registered(&args.repositories)?;
         let id = change.unused_ticket_id()?;
         let created_at = now()?;
@@ -76,25 +80,12 @@ impl Studio {
     ) -> Result<(StoredTicket, Edited), StudioError> {
         self.change_ticket(id, &format!("ticket: edit {id}"), |ticket| {
             self.check_registered(&args.repositories.add)?;
-            if let Some(kind) = args.kind {
-                self.check_kind(ticket, kind)?;
+            if let Some(kind) = &args.kind {
+                self.check_kind_change(ticket, kind)?;
             }
             ticket.edit(args);
             Ok(())
         })
-    }
-
-    fn check_kind(&self, ticket: &Ticket, kind: run::Kind) -> Result<(), StudioError> {
-        let Ticket { id, fields, .. } = ticket;
-        let is_settled =
-            fields.status != ticket::Status::Draft || !self.storage.entries_of(id)?.is_empty();
-        match kind != fields.kind && is_settled {
-            true => Err(StudioError::KindSettled {
-                id: id.clone(),
-                kind: fields.kind,
-            }),
-            false => Ok(()),
-        }
     }
 
     pub(crate) fn change_ticket(
@@ -141,6 +132,9 @@ impl Studio {
     }
 
     pub fn tickets(&self, filter: &TicketFilter) -> Result<TicketListing, StudioError> {
+        if let Some(kind) = &filter.kind {
+            self.kinds().get(kind)?;
+        }
         let scope = match filter.include_archived {
             true => Scope::Everywhere,
             false => Scope::Open,

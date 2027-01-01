@@ -55,6 +55,21 @@ Status: approved
 > **Changed on 2026-12-30, with one workstream per thread:** a thread serves one workstream, and names
 > itself. See "One workstream per thread" under "Leases and reconcile".
 
+> **Changed on 2027-01-01, with kinds of tickets:** this replaces "One kind" under Tickets, and the note
+> above that a ticket's `kind` is `change` or `probe`.
+>
+> - A ticket's kind says what sort of work it is: `feature`, `bug`, `refactor`, `chore`, `probe` or `idea`.
+>   Each kind has a text on what a ticket needs before it is ready, for the thread. It can have another on how
+>   to go about the work and prove it, which becomes the section "This kind of work" of the worker's brief.
+> - A kind delivers a pull request or an answer, and that picks the lifecycle. The runs are still of the kind
+>   `change` or `probe`, and record the ticket's kind as `ticket_kind`. An `idea` delivers nothing, so it can't
+>   be ready. New tickets are ideas.
+> - The kind can change while the ticket is open and has no open run. To a kind that delivers something else,
+>   it changes only on a draft that never had a run.
+> - A ticket from before this has no kind, and counts as delivering a pull request. It needs a kind before it
+>   can be made ready or start a run, but a run that was open goes on and lands.
+> - An import makes bugs and features of beans of these types. Other open beans become ideas.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

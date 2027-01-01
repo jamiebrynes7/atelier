@@ -2,7 +2,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::domain::continuation::Continuation;
 use crate::domain::criteria::Criterion;
-use crate::domain::instructions::{Instructions, Values};
+use crate::domain::instructions::{Instructions, KindOfWork, Values};
 use crate::domain::passage::Passage;
 use crate::domain::report::{Change, FollowUp, Judged, Verdict};
 use crate::domain::repository::PullRequest;
@@ -183,6 +183,9 @@ impl Display for Brief<'_> {
         if let Some(about) = self.about_repository {
             writeln!(f, "## About {}\n\n{about}\n", run.repository)?;
         }
+        if let Some(KindOfWork { name, text }) = &self.instructions.kind {
+            writeln!(f, "## This kind of work: {name}\n\n{text}\n")?;
+        }
         writeln!(f, "## How to work\n\n{}\n", self.instructions.work)?;
         writeln!(
             f,
@@ -275,6 +278,7 @@ mod tests {
     fn brief_of(kind: Kind, start: Start) -> String {
         let run = Run {
             kind,
+            ticket_kind: None,
             repository: "site".parse().unwrap(),
             host: host::Name::Local,
             branch: "t-7k2m-02-show-stale-prs".parse().unwrap(),
@@ -306,6 +310,10 @@ mod tests {
             }],
             about_repository: Some(&"Uses `make`.".parse().unwrap()),
             instructions: &Instructions {
+                kind: Some(KindOfWork {
+                    name: "bug".parse().unwrap(),
+                    text: "Find {{ it }}.".parse().unwrap(),
+                }),
                 work: "Work slowly.\n\n## Report\n\nNone.".parse().unwrap(),
                 asking: "Ask by post.".parse().unwrap(),
             },
@@ -352,6 +360,7 @@ mod tests {
                 "## Criteria\n\n",
                 "- c1: Works\n\n",
                 "## About site\n\nUses `make`.\n\n",
+                "## This kind of work: bug\n\nFind {{ it }}.\n\n",
                 "## How to work\n\nWork slowly.\n\n## Report\n\nNone.\n\n",
                 &format!("## Asking the user\n\nAsk by post.\n\n{REQUESTS}\n"),
                 &format!("## Report\n\n{REPORT}\n"),

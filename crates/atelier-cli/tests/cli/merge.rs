@@ -487,8 +487,9 @@ fn a_ticket_from_before_that_also_had_a_probe_is_merged_like_any_other() {
     answered.reports(1, &probe("answered"));
     answered.collect();
     sandbox.paseo.end_turn(&answered.agent);
-    dispatcher.forget_kind();
+    dispatcher.write_kind(Some("feature"));
     delivered(&dispatcher);
+    dispatcher.write_kind(None);
     assert_eq!(dispatcher.accept(&[HEAD])["status"], "accepted");
     assert_eq!(dispatcher.merge()["status"], "done");
     assert_eq!(dispatcher.end_of(&answered)["outcome"], "answered");

@@ -105,7 +105,9 @@ fn the_plugin_finds_the_studio_that_a_label_names() {
 
     let given = outside.join(name("given"));
     let given = given.to_str().unwrap();
-    let added = sandbox.json(&["ticket", "add", "Wanted", "--studio", given]);
+    let added = sandbox.json(&[
+        "ticket", "add", "Wanted", "--kind", "bug", "--studio", given,
+    ]);
     let id = added["id"].as_str().unwrap();
     sandbox.succeed(&["ticket", "ready", id, "--studio", given]);
     sandbox.succeed_as(ALICE, &["ticket", "claim", id, "--studio", given]);

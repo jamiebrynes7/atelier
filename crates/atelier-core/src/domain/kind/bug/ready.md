@@ -1,0 +1,3 @@
+- The ticket says what happens, and what should happen instead.
+- It says how to reproduce that. If nobody can yet, it says what is known: when and where it was seen, and what has been tried.
+- The proof is written as criteria on the ticket, for example "The repro in the ticket fails before the change and passes after it". If something is too slow, the repro is a measurement, taken the same way before and after.

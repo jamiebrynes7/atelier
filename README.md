@@ -34,7 +34,7 @@ echo 'checkout_root = "~/code"' > hosts/local/config.toml
 printf '[worker]\nprovider = "claude"\n' > atelier.toml
 atelier commit hosts/local/config.toml atelier.toml
 atelier repository add ~/code/github.com/you/site
-atelier ticket add "Show stale pull requests" --repo site
+atelier ticket add "Show stale pull requests" --kind feature --repo site
 atelier ticket ready <ticket>
 ```
 

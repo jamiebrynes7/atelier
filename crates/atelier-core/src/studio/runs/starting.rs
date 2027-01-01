@@ -35,10 +35,16 @@ impl Studio {
         let ticket = self.storage.ticket(id)?.ticket;
         check_dispatch(&ticket, thread)?;
         self.answered_blockers(&ticket)?;
-        let kind = ticket.fields.kind;
+        let (kind, deliverable) = self.work_of(&ticket)?;
+        let run_kind = run::Kind::from(deliverable);
         let earlier = self.storage.runs_of(id)?;
         refuse_open(&args.repository, &earlier)?;
-        let prepared = self.prepare(&args.repository, Name::of_work(kind), &args.worker)?;
+        let prepared = self.prepare(
+            &args.repository,
+            Some(&kind),
+            Name::of_work(run_kind),
+            &args.worker,
+        )?;
         let shared = Shared::newest_in(&args.repository, &earlier)?;
         if let Some(shared) = &shared {
             shared.check_idle()?;
@@ -66,7 +72,7 @@ impl Studio {
         let reserved = self.once_there_is_room(None, |change| {
             let ticket = change.ticket(id)?.ticket;
             check_dispatch(&ticket, thread)?;
-            if ticket.fields.kind != kind {
+            if ticket.fields.kind.as_ref() != Some(&kind.name) {
                 return Err(StudioError::KindChanged(ticket.id));
             }
             refuse_open(&args.repository, &self.storage.runs_of(id)?)?;
@@ -80,7 +86,7 @@ impl Studio {
             }
             let reservation = Reservation {
                 id: run,
-                run: new_run(repository, &ticket, branch, base_commit.clone())?,
+                run: new_run(repository, &ticket, run_kind, branch, base_commit.clone())?,
                 ticket,
                 thread,
                 context: &args.context,
@@ -125,7 +131,6 @@ fn check_dispatch(ticket: &Ticket, thread: &agent::Id) -> Result<(), StudioError
         status => Err(StudioError::NotDispatchable {
             id: ticket.id.clone(),
             status,
-            kind: ticket.fields.kind,
         }),
     }
 }
