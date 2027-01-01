@@ -2,6 +2,7 @@ mod clean;
 mod close;
 mod commit;
 mod continuing;
+mod criteria;
 mod dispatcher;
 mod ending;
 mod github;

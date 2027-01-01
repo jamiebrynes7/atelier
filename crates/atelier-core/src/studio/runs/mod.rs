@@ -13,6 +13,7 @@ use crate::checkout::Checkout;
 use crate::domain::agent;
 use crate::domain::brief::{self, Brief};
 use crate::domain::continuation::Continuation;
+use crate::domain::criteria::Selection;
 use crate::domain::history::{Continued, Event, Kind, RunStart};
 use crate::domain::host;
 use crate::domain::instructions::{self, Values};
@@ -388,6 +389,7 @@ fn new_run(
     repository: &Repository,
     ticket: &Ticket,
     kind: run::Kind,
+    selection: Selection,
     branch: Branch,
     base_commit: Commit,
 ) -> Result<Run, StudioError> {
@@ -398,7 +400,8 @@ fn new_run(
         host: host::Name::Local,
         branch,
         base_commit,
-        criteria: ticket.fields.criteria.items().to_vec(),
+        criteria: selection.criteria,
+        criteria_chosen: selection.is_chosen,
         dispatched_at: now()?,
         continues: None,
         worker: None,

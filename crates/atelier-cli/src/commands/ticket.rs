@@ -83,7 +83,7 @@ enum TicketCommand {
     Release { id: ticket::Id },
     #[command(
         about = "Accept what a ticket's runs delivered, after checking it",
-        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. Refused if no PR waits to be merged: a ticket whose work is finished is closed with `atelier ticket close`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome, the ticket is done, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
+        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. Names each criterion that isn't met, by the latest report on it among the runs of each PR, and accepts anyway. Refused if no PR waits to be merged: a ticket whose work is finished is closed with `atelier ticket close`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome, the ticket is done, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
     )]
     Accept {
         id: ticket::Id,

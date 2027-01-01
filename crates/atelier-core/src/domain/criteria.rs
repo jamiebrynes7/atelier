@@ -19,6 +19,35 @@ impl Criteria {
         &self.items
     }
 
+    pub(crate) fn all(&self) -> Selection {
+        Selection {
+            criteria: self.items.clone(),
+            is_chosen: false,
+        }
+    }
+
+    pub(crate) fn choose(&self, ids: &BTreeSet<Id>) -> Result<Selection, Unknown> {
+        for id in ids {
+            self.position(*id)?;
+        }
+        Ok(self.chosen(ids))
+    }
+
+    pub(crate) fn still_among(&self, earlier: &[Criterion]) -> Selection {
+        self.chosen(&earlier.iter().map(|criterion| criterion.id).collect())
+    }
+
+    fn chosen(&self, ids: &BTreeSet<Id>) -> Selection {
+        let items = self.items.iter();
+        Selection {
+            criteria: items
+                .filter(|item| ids.contains(&item.id))
+                .cloned()
+                .collect(),
+            is_chosen: true,
+        }
+    }
+
     pub(crate) fn add(&mut self, text: Text) -> Id {
         let id = Id(self.next);
         self.next += 1;
@@ -78,6 +107,12 @@ impl TryFrom<Unchecked> for Criteria {
 pub struct Criterion {
     pub id: Id,
     pub text: Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Selection {
+    pub(crate) criteria: Vec<Criterion>,
+    pub(crate) is_chosen: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

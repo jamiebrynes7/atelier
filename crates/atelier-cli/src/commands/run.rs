@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
+
 use atelier_core::domain::continuation::Cause;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::worker::{Model, PermissionMode};
-use atelier_core::domain::{repository, run, ticket};
+use atelier_core::domain::{criteria, repository, run, ticket};
 use atelier_core::studio::merging::Approval;
 use atelier_core::studio::reports::UnreadableRun;
 use atelier_core::studio::runs::ending::Verdict;
@@ -24,12 +26,12 @@ pub(crate) struct RunArgs {
 enum RunCommand {
     #[command(
         about = "Start a worker for a ticket that the calling thread has leased",
-        long_about = "Start a worker for a ticket that the calling thread has leased, on a new branch from the latest commit of the base branch. The ticket has to be ready, and its kind says what the run delivers, a PR or an answer, and how the worker goes about it. The runs of a ticket in one repository share a workspace, with a worktree of the project: the first run creates it, and later ones switch it to their own branch. So it is refused while an earlier run of the ticket in that repository is open, while the turn of an earlier worker there has not ended, or if the worktree has uncommitted changes. The earlier workers are archived once the new one has started. The worker gets a brief made of --context, the ticket's title and criteria, the work text of its kind, the outcomes of the probes that blocked it, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
+        long_about = "Start a worker for a ticket that the calling thread has leased, on a new branch from the latest commit of the base branch. The ticket has to be ready, and its kind says what the run delivers, a PR or an answer, and how the worker goes about it. The runs of a ticket in one repository share a workspace, with a worktree of the project: the first run creates it, and later ones switch it to their own branch. So it is refused while an earlier run of the ticket in that repository is open, while the turn of an earlier worker there has not ended, or if the worktree has uncommitted changes. The earlier workers are archived once the new one has started. The worker gets a brief made of --context, the ticket's title, its criteria or those named with --criterion, the work text of its kind, the outcomes of the probes that blocked it, the repository's brief.md and the report format. It can't see the ticket's body or the studio."
     )]
     Start(StartArgs),
     #[command(
         about = "Start a new worker that goes on with the work of an earlier run",
-        long_about = "Start a new worker that goes on with the work of an earlier run, in its workspace and on its branch and PR. It is a run of its own, with a brief and a report. If the earlier run has reported, it stays open and lands together with this one; if not, it ends as abandoned. Its worker is archived once the new one has started. An accepted ticket is ready again, because the accepted commit will be replaced. Refused if the earlier run has ended, if its worker's turn has not ended, or if its workspace is gone."
+        long_about = "Start a new worker that goes on with the work of an earlier run, in its workspace and on its branch and PR. It is a run of its own, with a brief and a report. If the earlier run has reported, it stays open and lands together with this one; if not, it ends as abandoned. Its worker is archived once the new one has started. If the earlier run was given only some of the ticket's criteria, this one gets the same ones, as they are worded now and without those removed since; otherwise it gets all. An accepted ticket is ready again, because the accepted commit will be replaced. Refused if the earlier run has ended, if its worker's turn has not ended, or if its workspace is gone."
     )]
     Continue(ContinueArgs),
     #[command(
@@ -68,6 +70,12 @@ struct StartArgs {
     )]
     repository: repository::Name,
     #[arg(
+        long = "criterion",
+        value_name = "ID",
+        help = "A criterion that this run is about, such as c1, if the work takes several runs; repeat for several. Without it the run gets all"
+    )]
+    criteria: Option<Vec<criteria::Id>>,
+    #[arg(
         long,
         value_name = "FILE",
         help = "Markdown for this worker, or - for stdin: goal, decisions, spec excerpts, constraints and what is out of scope"
@@ -93,6 +101,12 @@ struct ContinueArgs {
         help = "ci: CI failed; conflict: the PR conflicts with its base branch; gap: a criterion isn't really met; user: the user wants something changed after approving; gone: the worker stopped or disappeared before it reported"
     )]
     because: Cause,
+    #[arg(
+        long = "criterion",
+        value_name = "ID",
+        help = "A criterion that this run is about instead of those of the earlier run; repeat for several"
+    )]
+    criteria: Option<Vec<criteria::Id>>,
     #[arg(
         long,
         value_name = "FILE",
@@ -236,6 +250,7 @@ impl TryFrom<StartArgs> for starting::StartArgs {
         Ok(Self {
             ticket: args.ticket,
             repository: args.repository,
+            criteria: args.criteria.map(BTreeSet::from_iter),
             context: context(&args.context)?,
             worker: args.worker.into(),
             previous: args.previous,
@@ -250,6 +265,7 @@ impl TryFrom<ContinueArgs> for continuing::ContinueArgs {
         Ok(Self {
             run: args.run,
             because: args.because,
+            criteria: args.criteria.map(BTreeSet::from_iter),
             context: context(&args.context)?,
             worker: args.worker.into(),
             approval: match args.approved {

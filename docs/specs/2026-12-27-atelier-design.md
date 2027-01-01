@@ -104,6 +104,15 @@ Status: approved
 >   landed since it last went from `draft` to `ready`. `ticket list` marks it, and `reconcile` lists it for the
 >   user to decide. `reconcile` closes no ticket, and starts no thread for such a one.
 
+> **Changed on 2027-01-01, with criteria for each run:** a run can be about some of its ticket's criteria.
+>
+> - `atelier run start --criterion <id>` names them, and the run's brief and report hold only those. Without it, a
+>   run gets all. The run records that they were chosen, as `criteria_chosen`.
+> - A run that continues one with chosen criteria gets the same ones, as they are worded now and without those
+>   removed since. `run continue --criterion` names others instead.
+> - For each PR, `ticket accept` goes by the latest report on each criterion among its runs, because a run that
+>   continues another can be about other criteria. It doesn't matter here if the criterion was reworded since.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

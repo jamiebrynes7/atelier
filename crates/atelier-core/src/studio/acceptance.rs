@@ -1,6 +1,6 @@
 use crate::domain::kind::Deliverable;
 use crate::domain::passage::Passage;
-use crate::domain::report::{Judged, Verdict};
+use crate::domain::report::{Statement, Verdict};
 use crate::domain::repository::Commit;
 use crate::domain::run::{self, Acceptance};
 use crate::domain::ticket::{self, Status, Ticket};
@@ -10,7 +10,7 @@ use crate::program::ask_each;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::cleanup::Cleaning;
-use crate::studio::deliveries::{Delivered, Delivery};
+use crate::studio::deliveries::Delivery;
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
 use crate::studio::tickets::{Edited, StoredTicket, now, save_edited};
@@ -172,14 +172,15 @@ fn checked_commit(seen: &PullRequest, checked: &[Commit]) -> Result<Commit, Stud
 fn unmet(ticket: &Ticket, deliveries: &[Delivery]) -> Vec<Unmet> {
     let criteria = ticket.fields.criteria.items();
     let mut unmet = Vec::new();
-    for Delivered { stored, report } in deliveries.iter().map(|delivery| &delivery.latest) {
-        for Judged { id, verdict } in &report.criteria {
+    for delivery in deliveries {
+        let latest = Statement::latest_on_each(delivery.statements());
+        for (id, Statement { run, verdict, .. }) in latest {
             if let Verdict::Unmet { reason } = verdict
-                && criteria.iter().any(|criterion| criterion.id == *id)
+                && criteria.iter().any(|criterion| criterion.id == id)
             {
                 unmet.push(Unmet {
-                    run: stored.id.clone(),
-                    criterion: *id,
+                    run: run.clone(),
+                    criterion: id,
                     reason: reason.clone(),
                 });
             }

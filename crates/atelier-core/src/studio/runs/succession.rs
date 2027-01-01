@@ -1,6 +1,8 @@
 use std::iter::successors;
 
-use crate::domain::report::{Change, Findings};
+use jiff::Timestamp;
+
+use crate::domain::report::{Change, Findings, Statement};
 use crate::domain::repository::{self, PullRequest};
 use crate::domain::run::{self, Run};
 use crate::storage::run::Stored;
@@ -91,6 +93,19 @@ pub(crate) fn replaced_by<'a>(
 }
 
 #[derive(Debug)]
+pub(crate) struct Reported<'a> {
+    pub(crate) stored: &'a Stored,
+    at: Timestamp,
+    pub(crate) change: Change,
+}
+
+impl Reported<'_> {
+    pub(crate) fn statements(&self) -> impl Iterator<Item = Statement<'_>> {
+        Statement::all_in(&self.stored.id, &self.stored.run, self.at, &self.change)
+    }
+}
+
+#[derive(Debug)]
 pub(crate) struct Line<'a>(Vec<&'a Stored>);
 
 impl<'a> Line<'a> {
@@ -106,16 +121,20 @@ impl<'a> Line<'a> {
         self.0.iter().skip(1).copied()
     }
 
-    pub(crate) fn latest_report(
-        &self,
-        studio: &Studio,
-    ) -> Result<Option<(&'a run::Id, Change)>, StudioError> {
-        for stored in &self.0 {
-            if let Some(Findings::Change(change)) = studio.findings_of(stored)? {
-                return Ok(Some((&stored.id, change)));
+    pub(crate) fn reports(&self, studio: &Studio) -> Result<Vec<Reported<'a>>, StudioError> {
+        let mut reports = Vec::new();
+        for &stored in &self.0 {
+            if let Some(report) = studio.storage.report(stored)?
+                && let Findings::Change(change) = report.findings
+            {
+                reports.push(Reported {
+                    stored,
+                    at: report.reported_at,
+                    change,
+                });
             }
         }
-        Ok(None)
+        Ok(reports)
     }
 
     pub(crate) fn pull_request(&self, studio: &Studio) -> Result<Option<PullRequest>, StudioError> {

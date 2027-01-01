@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
@@ -10,7 +10,7 @@ use thiserror::Error;
 use crate::domain::criteria::{self, Criterion};
 use crate::domain::passage::Passage;
 use crate::domain::repository::{Project, PullRequest, Remote};
-use crate::domain::run::{Kind, Outcome, Run};
+use crate::domain::run::{self, Kind, Outcome, Run};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Report {
@@ -245,6 +245,46 @@ impl TryFrom<Entry> for Judged {
             id: entry.id,
             verdict,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Statement<'a> {
+    pub(crate) run: &'a run::Id,
+    pub(crate) reported_at: Timestamp,
+    pub(crate) criterion: &'a Criterion,
+    pub(crate) verdict: &'a Verdict,
+}
+
+impl<'a> Statement<'a> {
+    pub(crate) fn all_in(
+        id: &'a run::Id,
+        run: &'a Run,
+        reported_at: Timestamp,
+        change: &'a Change,
+    ) -> impl Iterator<Item = Self> {
+        change.criteria.iter().filter_map(move |judged| {
+            let mut given = run.criteria.iter();
+            Some(Self {
+                run: id,
+                reported_at,
+                criterion: given.find(|criterion| criterion.id == judged.id)?,
+                verdict: &judged.verdict,
+            })
+        })
+    }
+
+    pub(crate) fn latest_on_each(
+        statements: impl IntoIterator<Item = Self>,
+    ) -> BTreeMap<criteria::Id, Self> {
+        let mut latest = BTreeMap::new();
+        for statement in statements {
+            let known = latest.entry(statement.criterion.id).or_insert(statement);
+            if (known.reported_at, known.run) < (statement.reported_at, statement.run) {
+                *known = statement;
+            }
+        }
+        latest
     }
 }
 
@@ -502,12 +542,41 @@ mod tests {
                     text: "It works".parse().unwrap(),
                 })
                 .collect(),
+            criteria_chosen: false,
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
             continues: None,
             worker: None,
             accepted: None,
             end: None,
         }
+    }
+
+    #[test]
+    fn a_criterion_goes_by_its_latest_report_and_not_by_its_latest_run() {
+        let runs: [run::Id; 2] = ["t-7k2m-01", "t-7k2m-02"].map(|id| id.parse().unwrap());
+        let criteria = ["c1", "c2"].map(|id| Criterion {
+            id: id.parse().unwrap(),
+            text: "It works".parse().unwrap(),
+        });
+        let verdict = Verdict::Met {
+            evidence: "A test".parse().unwrap(),
+        };
+        let [early, late] = ["2026-12-28T10:00:00Z", "2026-12-28T11:00:00Z"]
+            .map(|time| time.parse::<Timestamp>().unwrap());
+        let statement = |run, reported_at, criterion| Statement {
+            run,
+            reported_at,
+            criterion,
+            verdict: &verdict,
+        };
+        let latest = Statement::latest_on_each([
+            statement(&runs[0], late, &criteria[0]),
+            statement(&runs[1], early, &criteria[0]),
+            statement(&runs[1], late, &criteria[1]),
+            statement(&runs[0], late, &criteria[1]),
+        ]);
+        let latest: Vec<_> = latest.values().map(|latest| latest.run).collect();
+        assert_eq!(latest, [&runs[0], &runs[1]]);
     }
 
     #[derive(Deserialize)]
