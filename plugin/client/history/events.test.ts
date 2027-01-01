@@ -81,6 +81,15 @@ test("an ended run says how it ended", () => {
   assert.deepEqual(texts([...ending("answered"), ...next])[0], "Run 1 answered");
 });
 
+test("a ticket that goes on after a merge tells the merge and then its next run", () => {
+  const other = `${PR}2`;
+  const first = events("run_started", "pr_opened", "reported", "status_changed", ["run_ended", { outcome: "landed" }], ["status_changed", { to: "ready" }]);
+  assert.deepEqual(texts(first), ["Started", "PR 41 opened", "Reported, 2 of 3 met", "Ready to merge", "PR 41 merged"]);
+  const next = events(["run_started", second], ["pr_opened", { ...second, pr: other }], "status_changed", ["run_ended", { ...second, outcome: "landed" }], ["status_changed", { to: "ready" }], ["status_changed", { to: "done" }]);
+  const both = [...first, ...next.map((event, index) => ({ ...event, time: timeOf(10 + index) }))];
+  assert.deepEqual(texts(both), ["Run 1 merged", "Run 2 started", "PR 412 opened", "Ready to merge", "PR 412 merged"]);
+});
+
 test("a merge and an answer are told once", () => {
   const landed = ["run_ended", { outcome: "landed" }] as const;
   const merge = events("run_started", "pr_opened", [...landed]);
