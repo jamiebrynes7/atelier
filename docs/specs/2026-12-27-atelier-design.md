@@ -104,6 +104,11 @@ Status: approved
 >   landed since it last went from `draft` to `ready`. `ticket list` marks it, and `reconcile` lists it for the
 >   user to decide. `reconcile` closes no ticket, and starts no thread for such a one.
 
+> **Changed on 2027-01-01, with `atelier thread stop`:** the user can stop all the unfinished work of a thread. Its
+> runs end as `abandoned`, its tickets keep their status and become available, and then the thread is archived. The
+> plugin runs `atelier reconcile` by itself when a thread is archived that still holds a ticket. The sidebar's design
+> describes both, under "Threads that go away".
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

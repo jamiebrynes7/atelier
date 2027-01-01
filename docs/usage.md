@@ -70,6 +70,10 @@ ticket. Select it in Paseo
 under Settings → Sidebar → Sidebar view. It is offered once a studio's folder is a project in Paseo.
 Paseo's daemon needs `atelier` on its `PATH`, in the version that the plugin comes from.
 
+Right-click a thread, or press and hold it, to archive it. If it still has unfinished runs, you can hand them over to
+a new thread or stop the work instead. The menu of a workstream's heading, and of "Inbox", archives all threads that
+are finished there.
+
 ## Use the ticket panel
 
 Beside a thread's chat, the plugin's panel "Tickets" lists the tickets that the thread holds. Beside a
@@ -207,9 +211,11 @@ paseo plugin reload atelier
 
 ## Pick up work that was left behind
 
-If you archive or delete a thread, its tickets have nobody to look after them. `atelier reconcile` finds
-them and corrects what is safe. If a run was still going, it starts a new thread that takes over all the
-tickets, with the same title and settings. What is left is listed with what you can do about it. With
+If you archive or delete a thread in Paseo itself, its tickets have nobody to look after them. `atelier reconcile`
+finds them and corrects what is safe. If a run was still going, it starts a new thread that takes over all the
+tickets, with the same title and settings. The plugin runs it when you archive a thread, but Paseo doesn't tell it
+of a deleted one. After a minute, "Needs you" then says that the ticket has no thread. Right-click that row to start
+one. What is left is listed with what you can do about it. With
 `--json`, each entry has its next steps in `options`, and one of these as its `finding`:
 
 | `finding` | Meaning |
