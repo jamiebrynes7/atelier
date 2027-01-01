@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type CheckedTool, checkedTool, type Fields, text } from "./checked-tool.ts";
+import { type Fields, notingTool, type NotingTool, text } from "./checked-tool.ts";
 import type { Worker } from "./worker.ts";
 
 const COMPLETED = "completed";
@@ -8,16 +8,16 @@ const COMMON = {
   name: "atelier_report",
   title: "Report",
   notesWhenAccepted: (_input, reported_at) => ({ request: null, report: { reported_at } }),
-} satisfies Partial<CheckedTool>;
+} satisfies Partial<NotingTool>;
 
 const HOW_TO_REPORT =
   "Report the result of your run to Atelier. Call it when you are done, and again if your work changes after that: the latest report counts, and each one is complete by itself. No text may be blank.";
 
 export function report(worker: Worker) {
-  return checkedTool(worker.kind === "change" ? changeReport(worker.criteria) : probeReport);
+  return notingTool(worker.kind === "change" ? changeReport(worker.criteria) : probeReport);
 }
 
-function changeReport(criteria: string[]): CheckedTool {
+function changeReport(criteria: string[]): NotingTool {
   return {
     ...COMMON,
     description: `${HOW_TO_REPORT} Every field is required.
@@ -43,7 +43,7 @@ function changeReport(criteria: string[]): CheckedTool {
   };
 }
 
-const probeReport: CheckedTool = {
+const probeReport: NotingTool = {
   ...COMMON,
   description: `${HOW_TO_REPORT} Every field is required.
 

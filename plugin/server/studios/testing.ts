@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
+export interface Failure {
+  fails: string;
+  isKilled?: boolean;
+}
+
 export class FakeStudio {
   readonly root: string;
 
@@ -28,7 +33,7 @@ export class FakeStudio {
   }
 
   async install(script: string) {
-    const recordCall = `require("node:fs").appendFileSync(${JSON.stringify(this.path("calls"))}, process.argv.slice(2).join(" ") + "\\n");`;
+    const recordCall = `require("node:fs").appendFileSync(${JSON.stringify(this.path("calls"))}, JSON.stringify(process.argv.slice(2)) + "\\n");`;
     await writeFile(this.path("bin", "atelier"), `#!${process.execPath}\n${recordCall}\n${script}\n`);
     await chmod(this.path("bin", "atelier"), 0o755);
   }
@@ -37,7 +42,21 @@ export class FakeStudio {
     await this.install(`console.log(${JSON.stringify(JSON.stringify(overview))});`);
   }
 
+  async answer(answers: Record<string, object | Failure>) {
+    await this.install(`
+      const answer = ${JSON.stringify(answers)}[process.argv.slice(2, 4).join(" ")];
+      if (answer.fails) console.error(answer.fails);
+      else console.log(JSON.stringify(answer));
+      if (answer.isKilled) process.kill(process.pid, "SIGKILL");
+      process.exitCode = answer.fails ? 1 : 0;`);
+  }
+
   async calls(): Promise<string[]> {
-    return (await readFile(this.path("calls"), "utf8")).split("\n").slice(0, -1);
+    return (await this.argumentsOfCalls()).map((args) => args.join(" "));
+  }
+
+  async argumentsOfCalls(): Promise<string[][]> {
+    const lines = (await readFile(this.path("calls"), "utf8")).split("\n").slice(0, -1);
+    return lines.map((line) => JSON.parse(line));
   }
 }
