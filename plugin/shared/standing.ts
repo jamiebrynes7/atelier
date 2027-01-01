@@ -31,11 +31,14 @@ interface Work {
   settled: Settled | null;
 }
 
+export function isFinished(agent: Judged, holdsLease: boolean): boolean {
+  return lastStatusOf(agent)?.kind === "archivable" && !holdsLease;
+}
+
 export function threadStanding(agent: Judged, thread: { title: string; holdsLease: boolean; hasRuns: boolean }, now: number): Standing {
   const status = lastStatusOf(agent);
-  const isFinished = status?.kind === "archivable" && !thread.holdsLease;
   const isWaiting = thread.hasRuns || hasWorkInFlight(agent);
-  const settled = isFinished ? "idle" : isWaiting ? "waiting" : null;
+  const settled = isFinished(agent, thread.holdsLease) ? "idle" : isWaiting ? "waiting" : null;
   return standingOf(agent, { title: thread.title, request: null, needsUser: status?.kind === "needs_user" ? status.text : undefined, settled }, now);
 }
 

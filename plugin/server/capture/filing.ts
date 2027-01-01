@@ -1,6 +1,6 @@
 import type { FiledTicket, Outcome } from "../../shared/capture.ts";
 import { CliFailure } from "../studios/cli.ts";
-import { messageOf } from "./errors.ts";
+import { messageOf } from "../errors.ts";
 import { addDraft, type Draft, draftAsTyped, draftOf, type WriteUp } from "./ticket.ts";
 
 export class Filing {

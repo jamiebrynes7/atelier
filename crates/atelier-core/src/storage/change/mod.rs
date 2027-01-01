@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::domain::agent;
 use crate::domain::history::Event;
 use crate::domain::passage::Passage;
 use crate::domain::report::Report;
@@ -70,6 +71,10 @@ impl Change<'_> {
 
     pub fn workstream(&self, id: &workstream::Id) -> Result<storage::workstream::Stored, Error> {
         self.storage.workstream(id)
+    }
+
+    pub(crate) fn is_thread_locked(&self, thread: &agent::Id) -> Result<bool, Error> {
+        self.storage.is_thread_locked(thread)
     }
 
     pub(crate) fn histories(&self) -> Result<history::Listing, Error> {

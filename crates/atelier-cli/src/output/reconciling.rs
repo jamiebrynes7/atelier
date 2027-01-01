@@ -204,7 +204,9 @@ pub(crate) fn trouble(reconciled: &Reconciled) {
         eprintln!("atelier: could not replace thread {thread}: {reason}");
     }
     for thread in &reconciled.being_replaced {
-        eprintln!("atelier: another command is replacing thread {thread}, so it is left alone");
+        eprintln!(
+            "atelier: another command is replacing or stopping thread {thread}, so it is left alone"
+        );
     }
     for correction in &reconciled.corrections {
         if let Correction::ThreadReplaced(replaced) = correction {

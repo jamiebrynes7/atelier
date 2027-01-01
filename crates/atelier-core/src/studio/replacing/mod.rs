@@ -1,6 +1,6 @@
 mod handover;
-mod held;
-mod predecessor;
+pub(super) mod held;
+pub(super) mod predecessor;
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
@@ -222,8 +222,8 @@ impl Studio {
         thread: &agent::Id,
         note: Option<&Passage>,
     ) -> Result<HandedOver, StudioError> {
-        let lock = self.storage.try_to_lock_replacement(thread)?;
-        let lock = lock.ok_or_else(|| StudioError::AlreadyBeingReplaced(thread.clone()))?;
+        let lock = self.storage.try_to_lock_thread(thread)?;
+        let lock = lock.ok_or_else(|| StudioError::ThreadBusy(thread.clone()))?;
         let predecessor = Predecessor::of(thread)?;
         let held = self.held_by(thread)?;
         let has_ticket = !held.tickets.is_empty();
@@ -249,7 +249,7 @@ impl Studio {
         if !held.needs_a_thread()? {
             return Ok(Takeover::NotNeeded { held: held.ids() });
         }
-        let Some(lock) = self.storage.try_to_lock_replacement(thread)? else {
+        let Some(lock) = self.storage.try_to_lock_thread(thread)? else {
             return Ok(Takeover::UnderWay);
         };
         let held = self.held_by(thread)?;

@@ -380,13 +380,18 @@ pub enum StudioError {
         "this thread is already waiting; one wait covers all its runs, also those that start later"
     )]
     AlreadyWaiting,
-    #[error("another command is replacing thread {0}")]
-    AlreadyBeingReplaced(agent::Id),
+    #[error("another command is replacing or stopping thread {0}")]
+    ThreadBusy(agent::Id),
+    #[error("not every run of thread {0} could be stopped, so it is not archived; try again")]
+    WorkNotStopped(agent::Id),
+    #[error("the work of thread {thread} was stopped, but it could not be archived: {reason}")]
+    StoppedNotArchived {
+        thread: agent::Id,
+        reason: paseo::Error,
+    },
     #[error("thread {0} is gone and holds no ticket, so there is nothing to take over")]
     NothingToTakeOver(agent::Id),
-    #[error(
-        "the start of {0} has not finished, and its worker would name the old thread; try again once it has"
-    )]
+    #[error("the start of {0} has not finished; try again once it has")]
     StartNotFinished(run::Id),
     #[error("the thread holds tickets that can't be read, so repair them first: {}", list(.0))]
     HeldTicketsUnreadable(Vec<Unreadable>),
@@ -401,7 +406,7 @@ pub enum StudioError {
         thread: agent::Id,
         studio: StudioDirectory,
     },
-    #[error("agent {0} is a worker, and only a thread can be replaced")]
+    #[error("agent {0} is a worker, and only a thread can be replaced or stopped")]
     WorkerNotAThread(agent::Id),
     #[error(
         "paseo does not know the settings of thread {0} any more, and the studio sets no provider"

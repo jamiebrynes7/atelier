@@ -49,9 +49,31 @@ struct EndedJson<'a> {
     run: RunJson<'a>,
     also_ended: &'a [run::Id],
     ticket_status: ticket::Status,
+    #[serde(flatten)]
+    pull_request: LeftOpenJson<'a>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct LeftOpenJson<'a> {
     open_pull_request: Option<&'a repository::PullRequest>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unchecked_pull_request: Option<UncheckedJson<'a>>,
+}
+
+impl<'a> From<&'a Option<LeftOpen>> for LeftOpenJson<'a> {
+    fn from(left: &'a Option<LeftOpen>) -> Self {
+        let left = left.as_ref();
+        let unsure = left.and_then(|left| Some((&left.address, left.unsure.as_ref()?)));
+        Self {
+            open_pull_request: left
+                .filter(|left| left.unsure.is_none())
+                .map(|left| &left.address),
+            unchecked_pull_request: unsure.map(|(url, error)| UncheckedJson {
+                url,
+                error: error.to_string(),
+            }),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -208,19 +230,7 @@ pub(crate) fn ended_json(ended: &Ended) -> io::Result<()> {
         run: RunJson::from(&ended.stored),
         also_ended: &ended.earlier,
         ticket_status: ended.ticket.ticket.fields.status,
-        open_pull_request: match &ended.pull_request {
-            Some(LeftOpen {
-                address,
-                unsure: None,
-            }) => Some(address),
-            Some(LeftOpen { .. }) | None => None,
-        },
-        unchecked_pull_request: ended.pull_request.as_ref().and_then(|left| {
-            Some(UncheckedJson {
-                url: &left.address,
-                error: left.unsure.as_ref()?.to_string(),
-            })
-        }),
+        pull_request: LeftOpenJson::from(&ended.pull_request),
     })
 }
 

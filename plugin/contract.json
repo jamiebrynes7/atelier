@@ -228,6 +228,64 @@
     },
     { "id": "t-7k2m-03", "kind": "change", "criteria": [], "report": null }
   ],
+  "reconciled": {
+    "corrected": [
+      {
+        "correction": "thread_replaced",
+        "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+        "was": "archived",
+        "replaced_by": "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa",
+        "title": "Importer",
+        "tickets": ["t-7k2m"]
+      }
+    ],
+    "findings": [],
+    "unchecked": [],
+    "failed": [],
+    "being_replaced": [],
+    "not_replaced": []
+  },
+  "reconcile_troubles": {
+    "unchecked": {
+      "tickets": [
+        "t-7k2m"
+      ],
+      "source": "paseo",
+      "reason": "paseo gave no answer"
+    },
+    "failed": {
+      "ticket": "t-7k2m",
+      "attempt": "remove_lease",
+      "reason": "git commit failed: the disk is full"
+    },
+    "not_replaced": {
+      "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+      "reason": "paseo has no provider `codex`"
+    }
+  },
+  "stopped": {
+    "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+    "stopped": [
+      {
+        "run": "t-7k2m-01",
+        "title": "Parse epics",
+        "outcome": "abandoned",
+        "also_ended": [],
+        "open_pull_request": "https://github.com/me/site/pull/41",
+        "unsaved_report": null,
+        "left_behind": []
+      }
+    ],
+    "kept": [{ "run": "t-4p6r-01", "workspace": "wks_2", "reason": "its worktree has uncommitted changes" }],
+    "not_stopped": [
+      {
+        "ticket": "t-2m8x",
+        "title": "Keep blockers",
+        "run": "t-2m8x-01",
+        "reason": "the start of t-2m8x-01 has not finished; try again once it has"
+      }
+    ]
+  },
   "located": { "id": "t-7k2m", "path": "inbox/t-7k2m/ticket.md" },
   "capture": {
     "settings": [

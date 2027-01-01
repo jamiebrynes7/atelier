@@ -26,6 +26,7 @@ mod repository;
 mod run;
 mod serving;
 mod sharing;
+mod stopping;
 mod studio;
 mod support;
 mod ticket;

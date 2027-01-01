@@ -78,8 +78,7 @@ Other agents                   2 >
   folder icon (`{}` above) with the repository, and a small laptop icon (`[]`) with the host's name. Its
   dot is level with the title.
 - Finished threads are never hidden. They stay where they are until the user archives them.
-- Actions are in a menu, opened by right-click or long press. On a thread: archive. On a workstream:
-  archive all finished threads.
+- Actions are in a menu, which "The context menu" describes.
 - With more than one studio, each gets a heading above its workstreams. With one, there is none.
 - A sidebar row opens the board, which is a full-page screen instead of a workspace tab.
 - "Needs you" lists only what an agent is blocked on, or work that has stopped. Drafts to triage and
@@ -108,6 +107,27 @@ A thread is placed by the first of these that applies:
 - With several studios, the rules go over all of them, and the one that the agent's `atelier.studio` label
   names goes first. A workstream label counts only in that studio. Without a studio label, it counts in the
   studio that has the workstream.
+
+### The context menu
+
+Right-click opens it, or press and hold on a phone. Escape or a tap beside it closes it. An entry runs at once,
+apart from "Stop the work...", which asks first.
+
+| On | Entries |
+|---|---|
+| A thread without unfinished runs | "Archive", or "Interrupt and archive" while it is in a turn |
+| A thread with unfinished runs | "Hand over", "Stop the work..." |
+| A workstream's heading, and "Inbox" | "Archive 3 finished threads", or a grey "No finished threads" |
+| A row "<ticket> has no thread" | "Start a new thread" |
+
+- A run is unfinished if the query lists it and its ticket isn't accepted. "Who needs the user" says what
+  finished means.
+- While a thread is handed over or stopped, or a new one is started for a ticket, the menu says so and offers
+  nothing else. It does the same while the studio hasn't answered, because only that says what is unfinished.
+- A thread can hold tickets of two studios. The menu is then about the unfinished runs in one of them. Those in the
+  other get a new thread once this one is archived.
+- Rows under "Other agents", and runs, have no menu. Nor has the ticket panel.
+- What an entry does is under "Threads that go away".
 
 ### Dots
 
@@ -165,6 +185,10 @@ row its text, apart from a failure:
   none.
 - Agents under "Other agents" get no row, nor does a run that is starting or unreachable. A row goes away
   when Paseo no longer lists its agent.
+- **"<ticket> has no thread"** is a row about a run and not about an agent: an unfinished run whose ticket nobody
+  holds, or whose thread Paseo doesn't list, for a minute since the app first saw it. A click opens the worker's
+  chat, if Paseo lists it. If the worker itself needs the user, that row is there as well. A thread on a host that
+  the app isn't connected to may still be there, so it gives no row, and the minute starts again once the host is back.
 - A request waits since it was made, and a question or permission since the app first saw it, which after a
   reload is its agent's last activity, because Paseo gives no time for it. Everything else waits since the
   agent's last turn ended.
@@ -219,17 +243,54 @@ needs the user is what the table above says, by the same code as in the sidebar.
 Every active run should have a thread. Workers outlive their thread by design, so archiving a thread
 never kills work.
 
-- **Archiving from the sidebar.** If the thread has active runs or unaccepted PRs, the plugin asks:
-  hand over to a new thread, stop the runs, or cancel. Stopping ends each run as `abandoned` and
-  archives its worker, unless that would lose uncommitted or unpushed work. PRs stay open. "Archive
-  all" covers only finished threads.
-- **Archiving a workspace.** The plugin warns if it holds a thread with active runs or a worker that
-  has not handed over. Paseo blocks the archive until the user confirms.
-- **Archiving any other way.** Paseo has no way to stop an agent from being archived, only to hear
-  of it afterwards. `atelier reconcile` then starts a replacement thread.
+- **Archive**, in the sidebar, is only for threads without unfinished runs. Tickets that such a thread still
+  holds become available by the reconcile that follows. Archiving all finished threads does the same for each.
+- **Hand over** runs `atelier thread replace <id>`. A notice says that it has started, and another says why if it
+  failed. The open chat stays as it is.
+- **Stop the work** lists the unfinished runs, and asks. Then it runs `atelier thread stop <id>`, described below,
+  and says which workers were kept and why, and which pull requests stay open. With nothing to say, it closes.
+- **Start a new thread** runs `atelier reconcile`. A notice says why if none was started. A ticket that nobody
+  holds has no old thread to replace, so there it says that a thread has to claim it.
+- **Archiving a workspace.** The plugin warns if it holds a thread with unfinished runs, or the worker of an
+  unfinished run that has not reported. Paseo blocks the archive until the user confirms. Archiving by Atelier's own
+  commands isn't held up. A studio that can't be asked gives no warning, and the plugin's log says why.
+- **Archiving any other way.** Paseo has no way to stop an agent from being archived, only to hear of it
+  afterwards. The plugin then runs `atelier reconcile` in each studio where the thread still holds a ticket, and
+  that starts a replacement if one is needed. After a handover there is none to hold, and after a stop at most tickets
+  without unfinished runs, which reconcile frees. It runs once at a time for each studio, and once more if another
+  thread was archived meanwhile. Leases decide, and not labels, because a thread can lack its label or hold tickets of
+  another studio as well.
+- **Deleting a thread** is something that Paseo tells no plugin about. The replacement comes with the next reconcile,
+  and the row "<ticket> has no thread" offers to run it.
 
-Later the plugin will run `atelier reconcile` when a thread is archived, so that the replacement comes at
-once. Until then it comes with the next reconcile that someone runs.
+Starting and stopping agents can take minutes, so the plugin gives these commands 15, and the app asks for the
+outcome instead of waiting for one answer.
+
+### Stopping a thread's work
+
+`atelier thread stop` does this for each unfinished run of the tickets that the thread holds:
+
+1. It interrupts the worker. A report that was made and not collected is saved first. If it can't be read, that is
+   said and stops nothing.
+2. It ends the run as `abandoned`, with the reason that the user stopped the thread's work, and with it the runs that
+   it continued.
+
+Then it archives the workers and their workspaces by the rules for the workspaces of closed tickets. They are kept, and
+named, if uncommitted or unpushed work would be lost. Only after that the leases of these tickets end. The tickets keep
+their status.
+
+- An open pull request is left alone, and named. Accepted tickets aren't touched.
+- The thread is archived last. A worker that is gone already is no obstacle.
+- If a run can't be stopped, for example because it is still starting, the others are stopped all the same. The
+  thread isn't archived and keeps the leases of what is left. The command says why, and another try carries on.
+- If the command is cut off, the thread still holds the tickets that it was working on. Another try finds the runs that
+  were ended since the thread got them, and still archives and names their workers. The sidebar offers that only while
+  a run is unfinished or the dialog is open. After that "Archive" frees the tickets, and the workers that are left go
+  when their ticket closes.
+- It takes the same lock as `atelier thread replace`, so the two can't work on one thread at once. While either has it,
+  the thread can't start or continue a run, which would otherwise outlive it.
+
+### Replacing a thread
 
 | Situation | What happens |
 |---|---|
@@ -255,7 +316,7 @@ once. Until then it comes with the next reconcile that someone runs.
 - A run without a lease on its ticket has no old thread, so it stays a finding.
 - `atelier thread replace` replaces the calling thread, or the one whose id is given, with or without a
   note and a ticket. A thread that is gone can be named only while it still holds a ticket. "Hand over" in
-  the sidebar will use the same command. A live thread that holds no ticket here and whose label names another
+  the sidebar uses the same command. A live thread that holds no ticket here and whose label names another
   studio is refused.
 - A ticket whose file can't be read can't change hands. A live thread has to repair it first. If the thread is
   gone, the others move, and the first message names this one.
@@ -296,8 +357,8 @@ How it stays safe:
 - A live thread is archived as the very last step, in one call to Paseo, because the command may run inside
   it. If that fails, it is a warning.
 
-If a replacement can't be started, the run is listed directly under its workstream, and "Needs you" says
-"<ticket> has no thread".
+If a replacement can't be started, the run is listed directly under its workstream, and after a minute "Needs
+you" says "<ticket> has no thread".
 
 ## Architecture
 
@@ -308,10 +369,12 @@ sidebar view (client) --- agents, status, questions, labels ------ Paseo
                   |
                   +--- on turns, requests and reports: note them on the agent
                   +--- on turn end: clear unread
-                  +--- on archive: atelier reconcile
+                  +--- on archive of a thread: atelier reconcile
+                  +--- before archive of a workspace: warn
 ```
 
-- **The CLI** owns all studio data and rules. Archiving, handing over and stopping runs are CLI commands.
+- **The CLI** owns all studio data and rules. Handing over, stopping and reconciling are CLI commands. Only the
+  plain archiving of a thread is a call from the app to Paseo.
 - **One query**, `atelier overview --json`, returns what the sidebar and the board need from one studio:
   all workstreams, closed ones included; the current leases; the active runs with their ticket, thread,
   worker, repository, host and stage; the number of inbox drafts; and the files that couldn't be read. A run is
@@ -323,7 +386,7 @@ sidebar view (client) --- agents, status, questions, labels ------ Paseo
   asks from there and from the plugin's notes. `atelier run requests` is for threads. The plugin asks
   each studio every 3 seconds, and there is no daemon or cache.
 - **The plugin's server half** runs the CLI, and notes turns, requests and reports in the agents' Paseo
-  metadata. It clears unread state. It holds no other state.
+  metadata. It clears unread state. Apart from the commands that it is running, it holds no state.
 - **The client half** draws the sidebar from Paseo's live agent data, the metadata, and the query. On each
   device it remembers which rows are expanded, and the last titles of workstreams and of the 500 newest
   tickets. It writes titles only when one is new or has changed.
@@ -379,13 +442,17 @@ not converted.
 - **A turn can't be read when it ends.** It counts as one without a status, and the plugin's log says why.
   Its agent stays unread.
 - **An unread mark can't be cleared.** It stays, and the plugin's log says why. Nothing else changes.
+- **Handing over, stopping or starting a thread fails.** A notice, or the dialog, gives the CLI's error. If the app
+  loses the plugin before it has heard the outcome, or the command was killed or printed something unreadable, it says
+  that the outcome isn't known.
+- **The reconcile after an archive fails.** The plugin's log says why, and the row "<ticket> has no thread" appears.
 - **The view throws.** Paseo offers to switch back to its default view.
 
 ## Testing seams
 
 - **CLI, existing seam:** the binary against a temporary studio with fake `paseo` and `gh`. Covers
-  the query, labels at lease and dispatch, and the replacement: name, leases, handover, two
-  reconciles at once, and a failed start.
+  the query, labels at lease and dispatch, the replacement: name, leases, handover, two
+  reconciles at once, and a failed start; and stopping: reports, kept workspaces, and a second try.
 - **Plugin, pure functions:** from agents, metadata and the query to the rows of the sidebar, and
   from a turn's tool calls to a status. Every table in this spec is a set of cases here.
 - **By hand, once:** the plugin in Paseo on desktop and on a phone, in a dark and a light theme.
@@ -420,15 +487,15 @@ not converted.
   until the agent ends another turn. While a question or permission of the agent's own turn is open, the agent
   isn't marked unread.
 
+- `workspace.archive.before` can warn, and the archive waits until the user confirms. For agents there is only
+  `agent.archive.after`, which also runs for each agent of an archived workspace, and not for a deleted agent.
+- A right-click and a long press both reach a plugin's rows, and a menu can be drawn over the whole app.
+- A call from the app to the plugin is given up after 30 seconds, whatever the plugin still does.
+
 From Paseo's documentation, not tested:
 
 - `addSidebarView` replaces the sidebar list. The user selects it once in Settings.
-- `workspace.archive.before` can warn and block. For agents there is only `agent.archive.after`.
 - Child agents raise no attention. Detached ones do.
-
-## To verify before relying on them
-
-- That a long press or right-click menu can be built with what plugins may import.
 
 ## Delivery
 

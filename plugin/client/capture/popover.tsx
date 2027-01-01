@@ -1,8 +1,9 @@
 import { type PluginButtonContentProps, type PluginButtonIconProps, useComposers } from "@getpaseo/plugin/client";
 import { copyText, Icon, Markdown, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { COMMAND, type FiledTicket } from "../../shared/capture.ts";
+import { Button } from "../button.tsx";
 import type { Looks } from "./command.ts";
 import { explanationOf, type IdeaPill, type Progress } from "./pill.ts";
 
@@ -73,19 +74,6 @@ function PutBack({ view, text }: { view: Look; text: string }) {
   return <Button view={view} label={label} onPress={copy} />;
 }
 
-function Button({ view, label, onPress }: { view: Look; label: string; onPress(): void }) {
-  const { border } = view.theme.colors;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.button, { borderColor: border, minHeight: view.layout.compact ? 44 : 32 }, pressed && { backgroundColor: border }]}
-    >
-      <Text style={plain(view)}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function Plain({ view, text }: { view: Look; text: string }) {
   return (
     <Text selectable style={plain(view)}>
@@ -111,5 +99,4 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 8 },
   title: { fontWeight: "600" },
   buttons: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, paddingTop: 8 },
-  button: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, justifyContent: "center" },
 });

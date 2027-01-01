@@ -206,11 +206,12 @@ impl Studio {
     pub(crate) fn undo_if_interrupted(
         &self,
         id: &run::Id,
+        thread: Option<&agent::Id>,
     ) -> Result<Option<Undone<'_>>, StudioError> {
         let Some(lock) = self.storage.try_to_lock_start(id)? else {
             return Ok(None);
         };
-        let (change, ticket) = self.begin_unless_held(&id.ticket, None)?;
+        let (change, ticket) = self.begin_unless_held(&id.ticket, thread)?;
         let mut others = self.storage.runs_of(&id.ticket)?;
         let Some(position) = others.iter().position(|stored| stored.id == *id) else {
             return Ok(None);

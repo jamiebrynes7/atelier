@@ -314,7 +314,7 @@ impl Studio {
                 continue;
             }
             let run = stored.id;
-            let undone = match self.undo_if_interrupted(&run) {
+            let undone = match self.undo_if_interrupted(&run, None) {
                 Ok(Some(undone)) => undone,
                 Ok(None) => continue,
                 Err(claimed @ StudioError::Leased { .. }) => return Err(claimed),

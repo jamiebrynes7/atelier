@@ -214,6 +214,9 @@ impl Studio {
             context,
             start,
         } = reservation;
+        if change.is_thread_locked(thread)? {
+            return Err(StudioError::ThreadBusy(thread.clone()));
+        }
         if let brief::Start::Continuing(handover) = &start {
             run.continues = Some(handover.continuation.clone());
         }

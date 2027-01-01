@@ -5,12 +5,14 @@ import { offerWhereStudiosAre } from "./client/offer.ts";
 import { PANEL, PanelOpener } from "./client/panel/opener.tsx";
 import { Panel } from "./client/panel/panel.tsx";
 import { Sidebar } from "./client/sidebar.tsx";
+import { ThreadJobs } from "./client/threads/jobs.ts";
 
 export default function contribute(client: PluginClientContext) {
   const withdrawCapture = offerCapture(client, looks);
+  const jobs = new ThreadJobs(client);
   const withdrawRest = offerWhereStudiosAre(client, () => {
     const withdraw = [
-      client.addSidebarView({ id: "atelier", title: "Atelier", Component: Sidebar }),
+      client.addSidebarView({ id: "atelier", title: "Atelier", Component: (view) => <Sidebar {...view} jobs={jobs} /> }),
       client.addWorkspacePanel({ id: PANEL, title: "Tickets", icon: "ListTree", locations: ["explorer"], Component: Panel }),
       client.addChatFooterItem({ id: "open-tickets", Component: PanelOpener }),
     ];

@@ -10,9 +10,9 @@ use crate::studio::error::StudioError;
 use crate::studio::replacing::Condition;
 
 #[derive(Debug)]
-pub(super) struct Predecessor {
+pub(in crate::studio) struct Predecessor {
     pub(super) id: agent::Id,
-    pub(super) condition: Condition,
+    pub(in crate::studio) condition: Condition,
     pub(super) title: Option<Title>,
     pub(super) settings: worker::Settings,
     pub(super) thinking: Option<Thinking>,
@@ -21,7 +21,7 @@ pub(super) struct Predecessor {
 }
 
 impl Predecessor {
-    pub(super) fn of(thread: &agent::Id) -> Result<Self, StudioError> {
+    pub(in crate::studio) fn of(thread: &agent::Id) -> Result<Self, StudioError> {
         let inspected = match Inspected::of(thread, PATIENCE) {
             Err(error) if error.is_agent_not_found() => return Ok(Self::deleted(thread)),
             inspected => inspected?,
@@ -57,7 +57,10 @@ impl Predecessor {
         }
     }
 
-    pub(super) fn check_studio(&self, studio: &StudioDirectory) -> Result<(), StudioError> {
+    pub(in crate::studio) fn check_studio(
+        &self,
+        studio: &StudioDirectory,
+    ) -> Result<(), StudioError> {
         match &self.studio {
             Some(other) if other != studio => Err(StudioError::ThreadOfAnotherStudio {
                 thread: self.id.clone(),

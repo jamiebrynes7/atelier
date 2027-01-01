@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -100,6 +101,11 @@ impl Used {
         self.runs.last().map(|(id, _)| id.clone())
     }
 
+    fn is_left_by(&self, stopped: &BTreeSet<run::Id>) -> bool {
+        let has_ended = self.runs.iter().all(|(_, run)| run.end.is_some());
+        has_ended && self.runs.iter().any(|(id, _)| stopped.contains(id))
+    }
+
     fn archive(&self, workspace: &Workspace) -> Result<(), Reason> {
         for (id, run) in &self.runs {
             let Some(worker) = &run.worker else {
@@ -189,27 +195,28 @@ impl Studio {
     fn clean_runs_of(&self, ticket: &ticket::Id) -> Result<Cleaning, StudioError> {
         let mut unreadable = Vec::new();
         let used = self.used_by(ticket, &mut unreadable)?;
-        if used.is_empty() {
-            return Ok(Cleaning {
-                unreadable,
-                ..Cleaning::default()
-            });
-        }
-        let cleaning = match Workspace::all() {
-            Ok(active) => clean(used, &active),
-            Err(error) => {
-                let error = Arc::new(error);
-                let not_listed = |used| kept(used, Reason::NotListed(Arc::clone(&error)));
-                Cleaning {
-                    kept: used.into_iter().filter_map(not_listed).collect(),
-                    ..Cleaning::default()
-                }
-            }
-        };
         Ok(Cleaning {
             unreadable,
-            ..cleaning
+            ..clean_if_listed(used)
         })
+    }
+
+    pub(crate) fn clean_after(&self, stopped: &BTreeSet<run::Id>) -> Cleaning {
+        let tickets: BTreeSet<_> = stopped.iter().map(|run| &run.ticket).collect();
+        let mut unreadable = Vec::new();
+        let mut used = Vec::new();
+        let mut failure = None;
+        for ticket in tickets {
+            match self.used_by(ticket, &mut unreadable) {
+                Ok(found) => used.extend(found.into_iter().filter(|used| used.is_left_by(stopped))),
+                Err(reason) => failure = Some(reason),
+            }
+        }
+        Cleaning {
+            unreadable,
+            failure,
+            ..clean_if_listed(used)
+        }
     }
 
     fn used_by(
@@ -225,6 +232,23 @@ impl Studio {
             }
         }
         Ok(Used::by(runs))
+    }
+}
+
+fn clean_if_listed(used: Vec<Used>) -> Cleaning {
+    if used.is_empty() {
+        return Cleaning::default();
+    }
+    match Workspace::all() {
+        Ok(active) => clean(used, &active),
+        Err(error) => {
+            let error = Arc::new(error);
+            let not_listed = |used| kept(used, Reason::NotListed(Arc::clone(&error)));
+            Cleaning {
+                kept: used.into_iter().filter_map(not_listed).collect(),
+                ..Cleaning::default()
+            }
+        }
     }
 }
 

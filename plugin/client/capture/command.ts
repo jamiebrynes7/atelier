@@ -1,5 +1,6 @@
 import type { PluginAgentCommandContext, PluginClientContext } from "@getpaseo/plugin/client";
 import { captureOutcome, COMMAND, startCapture } from "../../shared/capture.ts";
+import { finished } from "../long-work.ts";
 import { IdeaPill, labelOf, type Progress } from "./pill.ts";
 
 type Button = Pick<Parameters<PluginClientContext["addComposerPill"]>[0]["button"], "icon" | "behavior">;
@@ -34,16 +35,11 @@ export function offerCapture(client: PluginClientContext, looks: Looks) {
   }
 
   async function capture(pill: IdeaPill) {
-    const lost = (cause: unknown) => {
-      const reason = cause instanceof Error ? cause.message : "The plugin gave no answer";
-      pill.settle({ status: "not filed", reason, mayBeFiled: true });
-    };
     try {
-      const { id } = await client.rpc(startCapture, { text: pill.text });
-      const onClosed = ({ error }: { error?: Error }) => lost(error);
-      await client.subscribe(captureOutcome, { id }, (outcome) => pill.settle(outcome), { onClosed }).ready;
+      pill.settle(await finished(client, { start: startCapture, outcome: captureOutcome }, { text: pill.text }));
     } catch (cause) {
-      lost(cause);
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      pill.settle({ status: "not filed", reason, mayBeFiled: true });
     }
   }
 

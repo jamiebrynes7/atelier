@@ -1,10 +1,11 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::github::GitHub;
@@ -324,6 +325,20 @@ pub fn stdout_of(output: Output) -> String {
 pub fn stderr_of_refused(output: Output) -> String {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     String::from_utf8(output.stderr).unwrap()
+}
+
+pub fn shape_of(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let shapes = fields.iter().map(|(key, value)| (key, shape_of(value)));
+            json!(shapes.collect::<BTreeMap<_, _>>())
+        }
+        Value::Array(items) => json!(items.iter().map(shape_of).collect::<Vec<_>>()),
+        Value::Null => json!("null"),
+        Value::Bool(_) => json!("boolean"),
+        Value::Number(_) => json!("number"),
+        Value::String(_) => json!("string"),
+    }
 }
 
 pub fn make_executable(path: &Path) {

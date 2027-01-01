@@ -118,6 +118,11 @@ Status: approved
 > - That stops no ticket from being closed. Some criteria can't be proved by a run, such as "at 100% for a week".
 >   The thread writes what proves them in the ticket's text.
 
+> **Changed on 2027-01-01, with `atelier thread stop`:** the user can stop all the unfinished work of a thread. Its
+> runs end as `abandoned`, its tickets keep their status and become available, and then the thread is archived. The
+> plugin runs `atelier reconcile` by itself when a thread is archived that still holds a ticket. The sidebar's design
+> describes both, under "Threads that go away".
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

@@ -41,6 +41,14 @@ enum ThreadCommand {
         )]
         note: Option<String>,
     },
+    #[command(
+        about = "Stop the work of a thread and archive it",
+        long_about = "Stop every unfinished run of the calling thread, or of the one named, and archive the thread. Use it only if the user wants the work stopped. A ticket that is accepted is left alone, because its work only waits for the merge. For each other run the worker is interrupted and a report that was not collected yet is saved. The run then ends as abandoned, together with the runs that it continued. The ticket keeps its status and becomes available. The workspace of the worker is archived unless uncommitted or unpushed work would be lost; then it is kept and named. Open PRs stay open and are named too. The thread is archived at the very end, so a thread that stops itself is interrupted there. If a run can't be stopped, for example because it is still starting, the thread is not archived and keeps that ticket, and the same command carries on with the rest later. Other tickets that the thread holds become available with the next `atelier reconcile`."
+    )]
+    Stop {
+        #[arg(help = "The thread to stop, instead of the calling one")]
+        thread: Option<agent::Id>,
+    },
 }
 
 impl ThreadArgs {
@@ -56,10 +64,7 @@ impl ThreadArgs {
                 Ok(())
             }
             ThreadCommand::Replace { thread, note } => {
-                let thread = match thread {
-                    Some(thread) => thread,
-                    None => calling_thread()?.ok_or(Failure::OutsidePaseo)?,
-                };
+                let thread = named_or_calling(thread)?;
                 let note = note.map(|file| file_text(&file).map_err(Failure::Note));
                 let note = note.transpose()?;
                 let note = note.map(|note| note.parse().map_err(Failure::BlankNote));
@@ -76,6 +81,24 @@ impl ThreadArgs {
                 }
                 Ok(printed?)
             }
+            ThreadCommand::Stop { thread } => {
+                let thread = named_or_calling(thread)?;
+                let stopped = self.context.open_studio()?.stop_thread(&thread)?;
+                output::unfinished(&stopped.cleaning);
+                let printed = match self.context.json {
+                    true => output::stopping::json(&stopped),
+                    false => output::stopping::text(&mut io::stdout().lock(), &stopped),
+                };
+                stopped.archive_thread()?;
+                Ok(printed?)
+            }
         }
+    }
+}
+
+fn named_or_calling(thread: Option<agent::Id>) -> Result<agent::Id, Failure> {
+    match thread {
+        Some(thread) => Ok(thread),
+        None => calling_thread()?.ok_or(Failure::OutsidePaseo),
     }
 }
