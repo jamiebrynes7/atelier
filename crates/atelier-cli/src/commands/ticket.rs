@@ -31,7 +31,10 @@ enum TicketCommand {
     Add(AddArgs),
     #[command(about = "List tickets, highest priority first, then oldest first")]
     List(ListArgs),
-    #[command(about = "Show a ticket")]
+    #[command(
+        about = "Show a ticket",
+        long_about = "Show a ticket. If it delivers a PR, this names the criteria that aren't covered: one is covered if the latest report of a landed run on its current text says that it is met. With --json they are `uncovered_criteria`, which is empty if all are covered, and absent for a ticket that delivers no PR, or if it can't be told, which a warning says."
+    )]
     Show { id: ticket::Id },
     #[command(
         about = "Show what happened to a ticket, oldest first",
@@ -83,7 +86,7 @@ enum TicketCommand {
     Release { id: ticket::Id },
     #[command(
         about = "Accept what a ticket's runs delivered, after checking it",
-        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. Refused if no PR waits to be merged: a ticket whose work is finished is closed with `atelier ticket close`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome, the ticket is done, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
+        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. Names each criterion that isn't met, by the latest report on it among the runs of each PR, and accepts anyway. Refused if no PR waits to be merged: a ticket whose work is finished is closed with `atelier ticket close`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome, the ticket is done, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
     )]
     Accept {
         id: ticket::Id,
@@ -114,7 +117,7 @@ enum TicketCommand {
     },
     #[command(
         about = "Close a ready ticket whose work is finished, and archive it",
-        long_about = "Close a ready ticket whose work is finished, and archive it. It is done, its lease ends, and the workspaces of its runs are archived as by `atelier run clean`; any that had to be kept are named. Merging the PRs of a ticket doesn't close it, because more work can follow. Refused while a run is open, while accepted PRs wait for `atelier ticket merge`, and while another thread holds the ticket, unless that thread is archived or deleted. A ticket that delivers an answer, such as a probe, is done with `atelier ticket accept --outcome` instead."
+        long_about = "Close a ready ticket whose work is finished, and archive it. It is done, its lease ends, and the workspaces of its runs are archived as by `atelier run clean`; any that had to be kept are named. Merging the PRs of a ticket doesn't close it, because more work can follow. Criteria that aren't covered are named and don't stop it: one is covered if the latest report of a landed run on its current text says that it is met. Refused while a run is open, while accepted PRs wait for `atelier ticket merge`, and while another thread holds the ticket, unless that thread is archived or deleted. A ticket that delivers an answer, such as a probe, is done with `atelier ticket accept --outcome` instead."
     )]
     Close { id: ticket::Id },
     #[command(
@@ -249,6 +252,7 @@ impl TicketArgs {
             }
             TicketCommand::Show { id } => {
                 let shown = studio.show_ticket(&id)?;
+                output::coverage_caveats(&shown.coverage);
                 let leases = Leases::of([&shown.stored]);
                 match json {
                     true => output::shown_ticket_json(&shown, &leases)?,
@@ -389,13 +393,10 @@ impl TicketArgs {
             }
             TicketCommand::Close { id } => {
                 let closed = studio.close_ticket(&id, calling_thread()?.as_ref())?;
+                output::coverage_caveats(&closed.coverage);
                 output::unfinished(&closed.cleaning);
                 match json {
-                    true => output::merging::settled_json(
-                        &closed.stored,
-                        &closed.cleaning,
-                        &Leases::default(),
-                    )?,
+                    true => output::merging::closed_json(&closed)?,
                     false => output::merging::closed_text(&closed)?,
                 }
                 Ok(())

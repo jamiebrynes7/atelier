@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
 use jiff::Timestamp;
@@ -10,7 +10,7 @@ use thiserror::Error;
 use crate::domain::criteria::{self, Criterion};
 use crate::domain::passage::Passage;
 use crate::domain::repository::{Project, PullRequest, Remote};
-use crate::domain::run::{Kind, Outcome, Run};
+use crate::domain::run::{self, Kind, Outcome, Run};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Report {
@@ -245,6 +245,61 @@ impl TryFrom<Entry> for Judged {
             id: entry.id,
             verdict,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Statement<'a> {
+    pub(crate) run: &'a run::Id,
+    pub(crate) reported_at: Timestamp,
+    pub(crate) criterion: &'a Criterion,
+    pub(crate) verdict: &'a Verdict,
+}
+
+impl<'a> Statement<'a> {
+    pub(crate) fn all_in(
+        id: &'a run::Id,
+        run: &'a Run,
+        reported_at: Timestamp,
+        change: &'a Change,
+    ) -> impl Iterator<Item = Self> {
+        change.criteria.iter().filter_map(move |judged| {
+            let mut given = run.criteria.iter();
+            Some(Self {
+                run: id,
+                reported_at,
+                criterion: given.find(|criterion| criterion.id == judged.id)?,
+                verdict: &judged.verdict,
+            })
+        })
+    }
+
+    pub(crate) fn latest_on_each(
+        statements: impl IntoIterator<Item = Self>,
+    ) -> BTreeMap<criteria::Id, Self> {
+        let mut latest = BTreeMap::new();
+        for statement in statements {
+            let known = latest.entry(statement.criterion.id).or_insert(statement);
+            if (known.reported_at, known.run) < (statement.reported_at, statement.run) {
+                *known = statement;
+            }
+        }
+        latest
+    }
+
+    pub(crate) fn uncovered(
+        criteria: &[Criterion],
+        landed: impl IntoIterator<Item = Self>,
+    ) -> Vec<Criterion> {
+        let landed = landed.into_iter();
+        let current = landed.filter(|statement| criteria.contains(statement.criterion));
+        let latest = Self::latest_on_each(current);
+        let is_covered = |criterion: &Criterion| {
+            let latest = latest.get(&criterion.id);
+            latest.is_some_and(|latest| matches!(latest.verdict, Verdict::Met { .. }))
+        };
+        let uncovered = criteria.iter().filter(|criterion| !is_covered(criterion));
+        uncovered.cloned().collect()
     }
 }
 
@@ -502,11 +557,75 @@ mod tests {
                     text: "It works".parse().unwrap(),
                 })
                 .collect(),
+            criteria_chosen: false,
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
             continues: None,
             worker: None,
             accepted: None,
             end: None,
+        }
+    }
+
+    #[test]
+    fn a_criterion_goes_by_its_latest_report_and_not_by_its_latest_run() {
+        let runs: [run::Id; 2] = ["t-7k2m-01", "t-7k2m-02"].map(|id| id.parse().unwrap());
+        let criteria = ["c1", "c2"].map(|id| Criterion {
+            id: id.parse().unwrap(),
+            text: "It works".parse().unwrap(),
+        });
+        let verdict = Verdict::Met {
+            evidence: "A test".parse().unwrap(),
+        };
+        let [early, late] = ["2026-12-28T10:00:00Z", "2026-12-28T11:00:00Z"]
+            .map(|time| time.parse::<Timestamp>().unwrap());
+        let statement = |run, reported_at, criterion| Statement {
+            run,
+            reported_at,
+            criterion,
+            verdict: &verdict,
+        };
+        let latest = Statement::latest_on_each([
+            statement(&runs[0], late, &criteria[0]),
+            statement(&runs[1], early, &criteria[0]),
+            statement(&runs[1], late, &criteria[1]),
+            statement(&runs[0], late, &criteria[1]),
+        ]);
+        let latest: Vec<_> = latest.values().map(|latest| latest.run).collect();
+        assert_eq!(latest, [&runs[0], &runs[1]]);
+    }
+
+    #[test]
+    fn a_criterion_is_covered_by_the_latest_report_on_its_current_wording() {
+        let worded = |text: &str| Criterion {
+            id: "c1".parse().unwrap(),
+            text: text.parse().unwrap(),
+        };
+        let [before, now] = ["It works", "It works offline"].map(worded);
+        let met = Verdict::Met {
+            evidence: "A test".parse().unwrap(),
+        };
+        let unmet = Verdict::Unmet {
+            reason: "No time".parse().unwrap(),
+        };
+        let run = "t-7k2m-01".parse().unwrap();
+        for (said, is_covered) in [
+            (&[][..], false),
+            (&[(&now, &met)], true),
+            (&[(&before, &met)], false),
+            (&[(&now, &met), (&now, &unmet)], false),
+            (&[(&now, &unmet), (&now, &met)], true),
+            (&[(&now, &met), (&before, &unmet)], true),
+        ] {
+            let times = (0..).map(|second| Timestamp::from_second(second).unwrap());
+            let statements = said.iter().zip(times);
+            let statements = statements.map(|(&(criterion, verdict), reported_at)| Statement {
+                run: &run,
+                reported_at,
+                criterion,
+                verdict,
+            });
+            let uncovered = Statement::uncovered(std::slice::from_ref(&now), statements);
+            assert_eq!(uncovered.is_empty(), is_covered, "{said:?}");
         }
     }
 

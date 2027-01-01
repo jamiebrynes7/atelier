@@ -30,12 +30,21 @@ pub(crate) struct Entry {
     pub(crate) id: Id,
     pub(crate) run: Result<Run, Unreadable>,
     pub(crate) has_report: bool,
+    folder: PathBuf,
 }
 
 impl Entry {
     pub(crate) fn may_be_active(&self) -> bool {
         let has_ended = self.run.as_ref().is_ok_and(|run| run.end.is_some());
         !has_ended && !self.has_report
+    }
+
+    pub(crate) fn into_stored(self) -> Result<Stored, Unreadable> {
+        Ok(Stored {
+            id: self.id,
+            run: self.run?,
+            folder: self.folder,
+        })
     }
 }
 
@@ -78,15 +87,8 @@ impl Storage {
     }
 
     pub(crate) fn runs_of(&self, ticket: &ticket::Id) -> Result<Vec<Stored>, Error> {
-        let folder = self.ticket(ticket)?.folder().to_path_buf();
-        let mut runs = Vec::new();
-        for Entry { id, run, .. } in self.runs_in(ticket, &folder)? {
-            runs.push(Stored {
-                folder: folder_in(&folder, id.number),
-                run: run?,
-                id,
-            });
-        }
+        let entries = self.entries_of(ticket)?.into_iter();
+        let mut runs: Vec<_> = entries.map(Entry::into_stored).collect::<Result<_, _>>()?;
         runs.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(runs)
     }
@@ -120,6 +122,7 @@ impl Storage {
                 },
                 run,
                 has_report: self.root.join(&folder.path).join(REPORT_FILE).is_file(),
+                folder: folder.path,
             });
         }
         Ok(runs)

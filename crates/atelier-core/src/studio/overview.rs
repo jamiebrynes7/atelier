@@ -95,6 +95,7 @@ impl Overview {
             id,
             run,
             has_report,
+            ..
         } in entries
         {
             if has_report {

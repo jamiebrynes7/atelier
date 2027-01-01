@@ -7,6 +7,7 @@ use crate::storage::change::Change;
 use crate::storage::outcome;
 use crate::studio::Studio;
 use crate::studio::acceptance::{AcceptArgs, Accepted};
+use crate::studio::coverage::Coverage;
 use crate::studio::error::StudioError;
 use crate::studio::runs::succession::refuse_open;
 use crate::studio::tickets::{Edited, StoredTicket, save_edited};
@@ -15,13 +16,18 @@ use crate::studio::tickets::{Edited, StoredTicket, save_edited};
 pub struct ShownTicket {
     pub stored: StoredTicket,
     pub outcome: Option<Passage>,
+    pub coverage: Result<Option<Coverage>, StudioError>,
 }
 
 impl Studio {
     pub fn show_ticket(&self, id: &ticket::Id) -> Result<ShownTicket, StudioError> {
         let stored = self.ticket(id)?;
         let outcome = self.storage.outcome_beside(&stored.path)?.outcome;
-        Ok(ShownTicket { stored, outcome })
+        Ok(ShownTicket {
+            coverage: self.coverage_of(&stored.ticket),
+            stored,
+            outcome,
+        })
     }
 
     pub(crate) fn accept_answer(

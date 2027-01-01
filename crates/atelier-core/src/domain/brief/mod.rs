@@ -4,7 +4,7 @@ use crate::domain::continuation::Continuation;
 use crate::domain::criteria::Criterion;
 use crate::domain::instructions::{Instructions, KindOfWork, Values};
 use crate::domain::passage::Passage;
-use crate::domain::report::{Change, FollowUp, Judged, Verdict};
+use crate::domain::report::{Change, FollowUp, Statement, Verdict};
 use crate::domain::repository::PullRequest;
 use crate::domain::run::{self, Kind};
 use crate::domain::ticket;
@@ -51,6 +51,7 @@ pub(crate) struct Handover<'a> {
     pub(crate) continuation: &'a Continuation,
     pub(crate) pull_request: Option<&'a PullRequest>,
     pub(crate) report: Option<(&'a run::Id, &'a Change)>,
+    pub(crate) statements: Vec<Statement<'a>>,
     pub(crate) uncommitted: Uncommitted,
 }
 
@@ -178,7 +179,15 @@ impl Display for Brief<'_> {
             writeln!(f)?;
         }
         if let Start::Continuing(handover) = &self.start {
-            write!(f, "{}", EarlierReport(handover.report))?;
+            write!(
+                f,
+                "{}",
+                EarlierReport {
+                    report: handover.report,
+                    statements: &handover.statements,
+                    criteria: &run.criteria,
+                }
+            )?;
         }
         if let Some(about) = self.about_repository {
             writeln!(f, "## About {}\n\n{about}\n", run.repository)?;
@@ -201,12 +210,16 @@ impl Display for Brief<'_> {
 }
 
 #[derive(Debug)]
-struct EarlierReport<'a>(Option<(&'a run::Id, &'a Change)>);
+struct EarlierReport<'a> {
+    report: Option<(&'a run::Id, &'a Change)>,
+    statements: &'a [Statement<'a>],
+    criteria: &'a [Criterion],
+}
 
 impl Display for EarlierReport<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         writeln!(f, "## What was reported before\n")?;
-        let Some((id, report)) = self.0 else {
+        let Some((id, report)) = self.report else {
             return writeln!(
                 f,
                 "No earlier run reported anything. See from the commits and the worktree how far the work got.\n"
@@ -217,29 +230,42 @@ impl Display for EarlierReport<'_> {
             "Run `{id}` reported the change as {}:\n\n{}\n",
             report.outcome, report.summary
         )?;
-        if !report.criteria.is_empty() {
-            writeln!(f, "What it said of the criteria:\n")?;
-            for Judged { id, verdict } in &report.criteria {
-                match verdict {
-                    Verdict::Met { evidence } => {
-                        writeln!(f, "- {id} is met: {}", in_item(evidence))?;
-                    }
-                    Verdict::Unmet { reason } => {
-                        writeln!(f, "- {id} is not met: {}", in_item(reason))?;
-                    }
-                }
+        let latest = Statement::latest_on_each(self.statements.iter().copied());
+        let of_this_run = self.criteria.iter();
+        let latest: Vec<_> = of_this_run
+            .filter_map(|criterion| Some((criterion, latest.get(&criterion.id)?)))
+            .collect();
+        if !latest.is_empty() {
+            writeln!(f, "What was last said of the criteria:\n")?;
+        }
+        for (criterion, statement) in &latest {
+            write!(f, "- {}", criterion.id)?;
+            if statement.criterion != *criterion {
+                write!(f, ", as it was worded then,")?;
             }
+            match statement.verdict {
+                Verdict::Met { .. } => write!(f, " is met")?,
+                Verdict::Unmet { .. } => write!(f, " is not met")?,
+            }
+            if statement.run != id {
+                write!(f, ", said run `{}`", statement.run)?;
+            }
+            let (Verdict::Met { evidence: why } | Verdict::Unmet { reason: why }) =
+                statement.verdict;
+            writeln!(f, ": {}", in_item(why))?;
+        }
+        if !latest.is_empty() {
             writeln!(f)?;
         }
         if !report.decisions.is_empty() {
-            writeln!(f, "Its decisions:\n")?;
+            writeln!(f, "The decisions of `{id}`:\n")?;
             for decision in &report.decisions {
                 writeln!(f, "- {}", in_item(decision))?;
             }
             writeln!(f)?;
         }
         if !report.follow_ups.is_empty() {
-            writeln!(f, "What it left for later:\n")?;
+            writeln!(f, "What `{id}` left for later:\n")?;
             for FollowUp { title, why_not_now } in &report.follow_ups {
                 writeln!(f, "- {}: {}", in_item(title), in_item(why_not_now))?;
             }
@@ -287,6 +313,7 @@ mod tests {
                 id: "c1".parse().unwrap(),
                 text: "Works".parse().unwrap(),
             }],
+            criteria_chosen: false,
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
             continues: None,
             worker: None,
@@ -423,6 +450,7 @@ mod tests {
                     continuation: &continuation,
                     pull_request,
                     report: None,
+                    statements: Vec::new(),
                     uncommitted,
                 }),
             );

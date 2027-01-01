@@ -295,6 +295,7 @@ mod tests {
             branch: "t-7k2m-02-show".parse().unwrap(),
             base_commit: COMMIT.parse().unwrap(),
             criteria: Vec::new(),
+            criteria_chosen: false,
             dispatched_at: "2026-12-28T10:00:00Z".parse().unwrap(),
             continues: None,
             worker: None,

@@ -1,5 +1,6 @@
 use std::io::{self, Write};
 
+use atelier_core::domain::criteria::Criterion;
 use atelier_core::domain::repository::{Commit, PullRequest};
 use atelier_core::domain::run::{self, WorkspaceId};
 use atelier_core::domain::ticket;
@@ -13,7 +14,7 @@ use atelier_core::studio::triage::Scrapped;
 use jiff::Timestamp;
 use serde::Serialize;
 
-use crate::output::{TicketJson, UnreadableJson, json};
+use crate::output::{TicketJson, UnreadableJson, json, uncovered};
 
 #[derive(Serialize)]
 struct MergedJson<'a> {
@@ -128,7 +129,21 @@ pub(crate) fn accepted_text(accepted: &Accepted) -> io::Result<()> {
 pub(crate) fn closed_text(closed: &Closed) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "closed {}", closed.stored.ticket.id)?;
+    let uncovered = uncovered(&closed.coverage);
+    if !uncovered.is_empty() {
+        writeln!(out, "not covered by a landed run:")?;
+        for Criterion { id, text } in uncovered {
+            writeln!(out, "  {id}  {text}")?;
+        }
+    }
     kept_texts(&mut out, &closed.cleaning)
+}
+
+pub(crate) fn closed_json(closed: &Closed) -> io::Result<()> {
+    json(&SettledJson {
+        ticket: TicketJson::with_coverage(&closed.stored, &closed.coverage, &Leases::default()),
+        uncleaned: UncleanedJson::from(&closed.cleaning),
+    })
 }
 
 pub(crate) fn scrapped_text(scrapped: &Scrapped) -> io::Result<()> {
