@@ -11,7 +11,7 @@
 
 "Asking the user" below says where and how to ask, for a review as for a question.
 
-The earlier run settled the design and built the change. Keep its decisions unless one of them is the cause. If a choice with lasting consequences comes up, such as a data model, an interface or a new dependency, ask the user and wait for the answer. Neither a request for a review nor your report holds an open question.
+The earlier run settled the design and built the change. Keep its decisions unless one of them is the cause. If this brief has a section "This kind of work", the whole change has to meet it, but don't repeat what the earlier run already did for it. If a choice with lasting consequences comes up, such as a data model, an interface or a new dependency, ask the user and wait for the answer. Neither a request for a review nor your report holds an open question.
 
 The commits describe the finished change, and each one is complete by itself. Fold the fix into the commit it corrects, by amending it or with a fixup commit and an autosquash rebase. Don't add a follow-up commit for it. If the branch has no pull request yet, finish the change, push the branch and open one against `{{ base_branch }}`. Don't wait for CI and don't merge.
 

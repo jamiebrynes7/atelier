@@ -7,10 +7,11 @@ use crate::beans::criteria::Section;
 use crate::beans::{self, Bean};
 use crate::domain::criteria::Criteria;
 use crate::domain::history::{self, Event, Kind};
+use crate::domain::kind::BuiltIn;
 use crate::domain::repository::Name;
 use crate::domain::ticket::{self, Home, Label, Ticket};
 use crate::domain::workstream::{self, Workstream};
-use crate::domain::{id, run, text};
+use crate::domain::{id, kind, text};
 use crate::storage;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
@@ -397,7 +398,7 @@ impl Plan {
                 labels,
                 repositories: BTreeSet::from([repository.clone()]),
                 review: None,
-                kind: run::Kind::Change,
+                kind: imported_kind(fields.kind, status),
                 blockers,
                 lease: None,
                 criteria,
@@ -411,6 +412,16 @@ impl Plan {
     fn note(&mut self, id: &beans::Id, notes: Vec<Note>) {
         let notes = notes.into_iter().map(|note| (id.clone(), note));
         self.summary.notes.extend(notes);
+    }
+}
+
+fn imported_kind(bean: beans::Type, status: ticket::Status) -> Option<kind::Name> {
+    match bean {
+        beans::Type::Bug => Some(BuiltIn::Bug.into()),
+        beans::Type::Feature => Some(BuiltIn::Feature.into()),
+        beans::Type::Milestone | beans::Type::Epic | beans::Type::Task => {
+            (!status.is_closed()).then(|| BuiltIn::Idea.into())
+        }
     }
 }
 

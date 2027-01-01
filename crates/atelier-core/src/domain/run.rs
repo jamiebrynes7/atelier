@@ -13,12 +13,14 @@ use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit};
 use crate::domain::title::Title;
 use crate::domain::worker::{Model, PermissionMode, Provider, Settings};
-use crate::domain::{agent, host, ticket};
+use crate::domain::{agent, host, kind, ticket};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
     pub kind: Kind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_kind: Option<kind::Name>,
     pub repository: repository::Name,
     pub host: host::Name,
     pub branch: Branch,
@@ -156,34 +158,11 @@ impl Display for Number {
 #[error("a run is numbered from `01`")]
 pub struct InvalidNumber;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    #[default]
     Change,
     Probe,
-}
-
-impl Kind {
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde passes fields by reference"
-    )]
-    pub(crate) fn is_change(&self) -> bool {
-        *self == Self::Change
-    }
-}
-
-impl FromStr for Kind {
-    type Err = InvalidKind;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        match text {
-            "change" => Ok(Self::Change),
-            "probe" => Ok(Self::Probe),
-            _ => Err(InvalidKind),
-        }
-    }
 }
 
 impl Display for Kind {
@@ -194,10 +173,6 @@ impl Display for Kind {
         })
     }
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("a ticket is a `change` or a `probe`")]
-pub struct InvalidKind;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

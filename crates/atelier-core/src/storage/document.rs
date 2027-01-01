@@ -87,7 +87,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::domain::run::Kind;
+    use crate::domain::kind::BuiltIn;
     use crate::domain::ticket::{CreateArgs, Home, Priority, Ticket};
 
     fn ticket(title: &str, label: &str, body: &str) -> Ticket {
@@ -96,7 +96,7 @@ mod tests {
             "2026-12-28T10:00:00Z".parse().unwrap(),
             CreateArgs {
                 title: title.parse().unwrap(),
-                kind: Kind::Change,
+                kind: BuiltIn::Bug.into(),
                 priority: Priority::Normal,
                 labels: BTreeSet::from([label.parse().unwrap()]),
                 repositories: BTreeSet::from(["1.0".parse().unwrap()]),
@@ -171,6 +171,27 @@ mod tests {
             let content = render(&ticket.fields, &ticket.body).unwrap();
             assert_eq!(parsed(&content).unwrap(), ticket, "{content}");
         }
+    }
+
+    #[test]
+    fn a_ticket_has_a_kind_only_if_its_field_names_one() {
+        let bug = render(&ticket("a", "b", "").fields, "").unwrap();
+        let without = bug.replace("kind: bug\n", "");
+        assert_ne!(without, bug);
+        let with = |kind: &str| bug.replace("kind: bug", &format!("kind: {kind}"));
+        for (content, kind) in [
+            (&without, None),
+            (&with("change"), None),
+            (&bug, Some("bug")),
+            (&with("security-fix"), Some("security-fix")),
+        ] {
+            let ticket = parsed(content).unwrap();
+            let kind = kind.map(|name| name.parse().unwrap());
+            assert_eq!(ticket.fields.kind, kind);
+            let saved = render(&ticket.fields, "").unwrap();
+            assert_eq!(saved.contains("kind:"), kind.is_some(), "{saved}");
+        }
+        assert!(matches!(parsed(&with("Bug")), Err(Malformed::Fields(_))));
     }
 
     #[test]

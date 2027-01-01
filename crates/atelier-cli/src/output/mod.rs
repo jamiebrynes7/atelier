@@ -1,4 +1,5 @@
 pub(crate) mod history;
+pub(crate) mod kind;
 pub(crate) mod merging;
 pub(crate) mod overview;
 pub(crate) mod reconciling;
@@ -13,10 +14,9 @@ use atelier_core::beans;
 use atelier_core::checkout::{Refreshed, Root};
 use atelier_core::domain::agent;
 use atelier_core::domain::passage::Passage;
-use atelier_core::domain::run::Kind;
-use atelier_core::domain::ticket;
+use atelier_core::domain::ticket::{self, Ticket};
 use atelier_core::domain::workstream;
-use atelier_core::domain::{repository, worker};
+use atelier_core::domain::{kind as kinds, repository, worker};
 use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::instructions::{self, Origin};
 use atelier_core::storage::repository as repository_files;
@@ -37,7 +37,7 @@ struct TicketJson<'a> {
     id: &'a ticket::Id,
     #[serde(flatten)]
     fields: ticket::Fields,
-    kind: Kind,
+    kind: Option<&'a kinds::Name>,
     lease: Option<LeaseJson<'a>>,
     workstream: Option<&'a workstream::Id>,
     open_blockers: &'a BTreeSet<ticket::Id>,
@@ -183,11 +183,11 @@ impl<'a> TicketJson<'a> {
         Self {
             id: &stored.ticket.id,
             fields: ticket::Fields {
-                kind: Kind::default(),
+                kind: None,
                 lease: None,
                 ..stored.ticket.fields.clone()
             },
-            kind: stored.ticket.fields.kind,
+            kind: stored.ticket.fields.kind.as_ref(),
             lease: leases.on(&stored.ticket).map(LeaseJson::from),
             workstream: stored.ticket.home.workstream(),
             open_blockers: &stored.open_blockers,
@@ -282,6 +282,15 @@ pub(crate) fn naming_reminder() {
         "atelier: this is the first lease of this thread, so name it after its work with `atelier thread name \"<name>\"`, in at most {} characters; if the user already chose a name, leave it alone",
         agent::Name::LONGEST
     );
+}
+
+pub(crate) fn kind_reminder(ticket: &Ticket) {
+    if let Some(kind) = &ticket.fields.kind {
+        eprintln!(
+            "atelier: {} is of the kind `{kind}`; `atelier kind show {kind}` says what it needs before it is ready",
+            ticket.id
+        );
+    }
 }
 
 pub(crate) fn skipped(unreadable: &[Unreadable]) {
@@ -432,7 +441,7 @@ pub(crate) fn ticket_text(shown: &ShownTicket, leases: &Leases) -> io::Result<()
     let fields = &stored.ticket.fields;
     let mut out = io::stdout().lock();
     writeln!(out, "{}  {}", stored.ticket.id, fields.title)?;
-    writeln!(out, "kind:         {}", fields.kind)?;
+    writeln!(out, "kind:         {}", kind_label(fields))?;
     writeln!(out, "status:       {}", fields.status)?;
     if let Some(Lease { thread, state }) = leases.on(&stored.ticket) {
         let lease = match state {
@@ -486,15 +495,17 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
         .map(|stored| stored.ticket.id.to_string().len())
         .max()
         .unwrap_or_default();
+    let kind_width = listing
+        .tickets
+        .iter()
+        .map(|stored| kind_label(&stored.ticket.fields).len())
+        .max()
+        .unwrap_or_default();
     for stored in &listing.tickets {
         let fields = &stored.ticket.fields;
         let blocked = match stored.open_blockers.is_empty() {
             true => String::new(),
             false => format!("  (blocked by {})", joined(&stored.open_blockers)),
-        };
-        let kind = match fields.kind {
-            Kind::Change => "",
-            Kind::Probe => "  (probe)",
         };
         let leased = match leases.on(&stored.ticket).map(|lease| lease.state) {
             None => "",
@@ -504,11 +515,19 @@ pub(crate) fn listing_text(listing: &TicketListing, leases: &Leases) -> io::Resu
         };
         writeln!(
             out,
-            "{:id_width$}  {:6}  {:8}  {}{kind}{leased}{blocked}",
-            stored.ticket.id, fields.priority, fields.status, fields.title
+            "{:id_width$}  {:6}  {:8}  {:kind_width$}  {}{leased}{blocked}",
+            stored.ticket.id,
+            fields.priority,
+            fields.status,
+            kind_label(fields),
+            fields.title
         )?;
     }
     Ok(())
+}
+
+fn kind_label(fields: &ticket::Fields) -> &str {
+    fields.kind.as_ref().map_or("no kind", kinds::Name::as_str)
 }
 
 pub(crate) fn repository_json(

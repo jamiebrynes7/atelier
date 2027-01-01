@@ -8,7 +8,7 @@ use crate::domain::report::Problems;
 use crate::domain::repository::{Branch, Commit, MergeMethod, PullRequest};
 use crate::domain::run::{self, FailedDispatch};
 use crate::domain::worker::{Model, PermissionMode, Provider};
-use crate::domain::{agent, criteria, host, repository, ticket, workstream};
+use crate::domain::{agent, criteria, host, instructions, kind, repository, ticket, workstream};
 use crate::github;
 use crate::github::pull_request::{LookUpFailed, Obstacle};
 use crate::paseo;
@@ -116,22 +116,50 @@ pub enum StudioError {
     AlreadyRegistered(repository::Name),
     #[error("this needs the lease on {0}, and this thread does not hold it; claim it first")]
     LeaseNeeded(ticket::Id),
-    #[error("a {kind} needs a ticket that is ready, and {id} is {status}")]
+    #[error("a run needs a ticket that is ready, and {id} is {status}")]
     NotDispatchable {
         id: ticket::Id,
         status: ticket::Status,
-        kind: run::Kind,
     },
-    #[error("{id} stays a {kind}: only a draft that has no runs can change its kind")]
-    KindSettled { id: ticket::Id, kind: run::Kind },
-    #[error("{0} is a probe, which has no code to review, so it takes no review level")]
-    NoReviewOfProbe(ticket::Id),
-    #[error("{0} is a probe, so it is accepted with its outcome")]
+    #[error(transparent)]
+    UnknownKind(#[from] kind::Unknown),
+    #[error("the kind of {id} is not known, so no work on it can start: {unknown}")]
+    TicketOfUnknownKind {
+        id: ticket::Id,
+        unknown: kind::Unknown,
+    },
+    #[error(
+        "{run} can't be continued, because the kind of its ticket is not known: {unknown}; finish it as it is, or end it and then give the ticket another kind"
+    )]
+    ContinuesUnknownKind {
+        run: run::Id,
+        unknown: kind::Unknown,
+    },
+    #[error("{0} has no kind, which it needs before work on it can start")]
+    NoKind(ticket::Id),
+    #[error(
+        "the kind of {id} is `{kind}`, which delivers nothing, so it needs another one before work on it can start"
+    )]
+    NothingToDeliver { id: ticket::Id, kind: kind::Name },
+    #[error("{id} keeps its kind until {run} has ended")]
+    KindInUse { id: ticket::Id, run: run::Id },
+    #[error(
+        "{id} can't change to the kind `{kind}`, which doesn't deliver the same: only a draft that never had a run can do that"
+    )]
+    DeliverySettled { id: ticket::Id, kind: kind::Name },
+    #[error("the work text of the kind `{kind}` can't be used: {reason}")]
+    WorkText {
+        kind: kind::Name,
+        reason: instructions::Invalid,
+    },
+    #[error("{0} delivers an answer and no code to review, so it takes no review level")]
+    NoReviewOfAnswer(ticket::Id),
+    #[error("{0} delivers an answer, so it is accepted with its outcome")]
     OutcomeNeeded(ticket::Id),
-    #[error("{0} is a change, and only a probe has an outcome")]
-    OutcomeOfChange(ticket::Id),
-    #[error("{0} is a probe, which has no PR, so there is no commit to check")]
-    CheckedProbe(ticket::Id),
+    #[error("{0} delivers a PR, and only a ticket that delivers an answer has an outcome")]
+    OutcomeWithoutAnswer(ticket::Id),
+    #[error("{0} delivers an answer and no PR, so there is no commit to check")]
+    CheckedAnswer(ticket::Id),
     #[error("no run of {0} has answered its question, so there is nothing to accept")]
     NotAnswered(ticket::Id),
     #[error("{} is missing or empty, but it should hold the outcome of the probe {probe}, which this ticket was blocked by; restore it", path.display())]

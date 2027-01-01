@@ -1,0 +1,3 @@
+- The ticket asks one question. Another question is another ticket.
+- It says what depends on the answer, such as a decision or the tickets that wait for it.
+- The proof is written as criteria on the ticket, for example "The answer says how many requests a minute are allowed, and shows how that was measured".

@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use crate::commands::commit::CommitArgs;
+use crate::commands::kind::KindArgs;
 use crate::commands::overview::OverviewArgs;
 use crate::commands::reconcile::ReconcileArgs;
 use crate::commands::repository::RepositoryArgs;
@@ -40,6 +41,8 @@ enum Command {
     Repository(RepositoryArgs),
     #[command(about = "Capture, triage and list tickets")]
     Ticket(TicketArgs),
+    #[command(about = "Show the kinds of tickets, what each needs and how its workers go about it")]
+    Kind(KindArgs),
     #[command(about = "Manage the calling thread, the Paseo agent that runs the command")]
     Thread(ThreadArgs),
     #[command(about = "Group tickets into workstreams, and close those")]
@@ -70,6 +73,7 @@ fn main() -> ExitCode {
         Command::Studio(command) => command.run(),
         Command::Repository(args) => args.run(),
         Command::Ticket(args) => args.run(),
+        Command::Kind(args) => args.run(),
         Command::Thread(args) => args.run(),
         Command::Workstream(args) => args.run(),
         Command::Run(args) => args.run(),

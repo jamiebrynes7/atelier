@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::domain::history::Kind;
+use crate::domain::kind::BuiltIn;
 
 const WRITERS: usize = 8;
 const EVENTS_EACH: usize = 5;
@@ -41,7 +42,7 @@ impl Fixture {
         let id: ticket::Id = "t-test".parse().unwrap();
         let args = ticket::CreateArgs {
             title: "Contended".parse().unwrap(),
-            kind: run::Kind::Change,
+            kind: BuiltIn::Bug.into(),
             priority: ticket::Priority::Normal,
             labels: BTreeSet::new(),
             repositories: BTreeSet::new(),

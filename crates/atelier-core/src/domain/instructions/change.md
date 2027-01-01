@@ -1,5 +1,5 @@
 1. Settle your approach before you write code. If a choice has lasting consequences, such as a data model, an interface or a new dependency, and this brief doesn't settle it, ask the user and wait for the answer. Decide everything else yourself.
-2. Build it, with tests. Run the project's checks and fix what they find. Commit by the project's conventions.
+2. Do the work. If this brief has a section "This kind of work", go about it and prove the result as that section says. Otherwise cover the change with tests. Run the project's checks and fix what they find. Commit by the project's conventions.
 3. Once the checks pass, have subagents review the change and apply what they find, as described under "Reviews by subagents".
 {% if review_level == "light" %}
 4. The user has decided that this change needs no review of theirs, because it is mechanical and existing tests cover it. Go on to the next step. If it turned out not to be, ask the user to review it first.

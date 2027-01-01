@@ -74,9 +74,10 @@ fn beans_become_workstreams_and_tickets() {
     assert!(body.ends_with("## From beans\n\n- Blocked by: site-task\n"));
     assert_eq!(workstream("site-shut")["status"], "done");
 
-    for (id, status, home, priority, labels, blockers) in [
+    for (id, kind, status, home, priority, labels, blockers) in [
         (
             "site-task",
+            json!("idea"),
             "draft",
             Some("site-open"),
             "high",
@@ -85,6 +86,7 @@ fn beans_become_workstreams_and_tickets() {
         ),
         (
             "site-deep",
+            json!("bug"),
             "draft",
             Some("site-open"),
             "low",
@@ -93,6 +95,7 @@ fn beans_become_workstreams_and_tickets() {
         ),
         (
             "site-feat",
+            json!("feature"),
             "done",
             Some("site-open"),
             "normal",
@@ -101,6 +104,7 @@ fn beans_become_workstreams_and_tickets() {
         ),
         (
             "site-late",
+            json!("idea"),
             "draft",
             None,
             "normal",
@@ -109,6 +113,7 @@ fn beans_become_workstreams_and_tickets() {
         ),
         (
             "site-past",
+            Value::Null,
             "done",
             Some("site-shut"),
             "normal",
@@ -117,6 +122,7 @@ fn beans_become_workstreams_and_tickets() {
         ),
         (
             "site-junk",
+            Value::Null,
             "scrapped",
             None,
             "low",
@@ -125,6 +131,7 @@ fn beans_become_workstreams_and_tickets() {
         ),
     ] {
         let ticket = sandbox.show(id);
+        assert_eq!(ticket["kind"], kind, "{id}");
         assert_eq!(ticket["status"], status, "{id}");
         assert_eq!(ticket["workstream"], json!(home), "{id}");
         assert_eq!(ticket["priority"], priority, "{id}");

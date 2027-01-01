@@ -28,6 +28,7 @@ fn a_dispatch_records_the_run_and_starts_its_worker() {
         recorded,
         json!({
             "kind": "change",
+            "ticket_kind": "feature",
             "repository": "site",
             "host": "local",
             "branch": dispatcher.branch("01"),
@@ -193,17 +194,17 @@ fn a_locked_tracking_branch_does_not_stop_a_dispatch() {
 fn a_run_is_of_the_kind_of_its_ticket_which_has_to_be_ready() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::in_workstream(&sandbox);
-    for kind in ["change", "probe"] {
+    for kind in ["feature", "probe"] {
         sandbox.succeed(&["ticket", "edit", &dispatcher.ticket, "--kind", kind]);
         let error = dispatcher.refused(&[]);
-        let expected = format!("a {kind} needs a ticket that is ready");
         assert!(
-            error.contains(&expected) && error.contains("is draft"),
+            error.contains("a run needs a ticket that is ready"),
             "{error}"
         );
+        assert!(error.contains("is draft"), "{error}");
     }
-    for kind in ["change", "probe"] {
-        assert_eq!(dispatcher.another_of(kind).start(&[])["kind"], kind);
+    for (kind, run_kind) in [("feature", "change"), ("probe", "probe")] {
+        assert_eq!(dispatcher.another_of(kind).start(&[])["kind"], run_kind);
     }
 
     let args = [dispatcher.args(&[]), vec!["--kind", "probe"]].concat();

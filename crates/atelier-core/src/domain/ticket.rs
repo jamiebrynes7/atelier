@@ -3,13 +3,13 @@ use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::domain::agent;
 use crate::domain::criteria;
+use crate::domain::kind;
 use crate::domain::repository;
-use crate::domain::run;
 use crate::domain::title::Title;
 use crate::domain::workstream;
 
@@ -30,7 +30,7 @@ impl Ticket {
             home: Home::Inbox,
             fields: Fields {
                 title: args.title,
-                kind: args.kind,
+                kind: Some(args.kind),
                 status: Status::Draft,
                 priority: args.priority,
                 created_at,
@@ -66,7 +66,7 @@ impl Ticket {
             self.fields.title = title;
         }
         if let Some(kind) = args.kind {
-            self.fields.kind = kind;
+            self.fields.kind = Some(kind);
         }
         if let Some(priority) = args.priority {
             self.fields.priority = priority;
@@ -80,8 +80,12 @@ impl Ticket {
 #[serde(deny_unknown_fields)]
 pub struct Fields {
     pub title: Title,
-    #[serde(default, skip_serializing_if = "run::Kind::is_change")]
-    pub kind: run::Kind,
+    #[serde(
+        default,
+        deserialize_with = "kind_if_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub kind: Option<kind::Name>,
     pub status: Status,
     pub priority: Priority,
     pub created_at: Timestamp,
@@ -97,6 +101,11 @@ pub struct Fields {
     pub lease: Option<agent::Id>,
     #[serde(default)]
     pub criteria: criteria::Criteria,
+}
+
+fn kind_if_any<'de, D: Deserializer<'de>>(fields: D) -> Result<Option<kind::Name>, D::Error> {
+    let name = Option::<kind::Name>::deserialize(fields)?;
+    Ok(name.filter(|name| !name.stands_for_none()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,7 +228,7 @@ text_type!(Label, "a label");
 #[derive(Debug, Clone)]
 pub struct CreateArgs {
     pub title: Title,
-    pub kind: run::Kind,
+    pub kind: kind::Name,
     pub priority: Priority,
     pub labels: BTreeSet<Label>,
     pub repositories: BTreeSet<repository::Name>,
@@ -229,7 +238,7 @@ pub struct CreateArgs {
 #[derive(Debug, Clone)]
 pub struct EditArgs {
     pub title: Option<Title>,
-    pub kind: Option<run::Kind>,
+    pub kind: Option<kind::Name>,
     pub priority: Option<Priority>,
     pub labels: Diff<Label>,
     pub repositories: Diff<repository::Name>,

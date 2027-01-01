@@ -14,7 +14,7 @@ fn a_report_is_saved_whatever_became_of_the_worker_and_whatever_follows_it() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     for (kind, report) in [
-        ("change", change("completed")),
+        ("feature", change("completed")),
         ("probe", probe("answered")),
     ] {
         for state in [Agent::Closed, Agent::Archived] {
@@ -89,8 +89,8 @@ fn a_report_that_settles_the_run_ends_it() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     for (kind, report, event) in [
-        ("change", change("rejected"), "reported"),
-        ("change", change("failed"), "reported"),
+        ("feature", change("rejected"), "reported"),
+        ("feature", change("failed"), "reported"),
         ("probe", probe("answered"), "answered"),
         ("probe", probe("failed"), "answered"),
     ] {
@@ -135,8 +135,8 @@ fn a_saved_report_frees_the_slot() {
     let dispatcher = Dispatcher::ready(&sandbox);
     dispatcher.cap_workers_at(1);
     for (kind, report) in [
-        ("change", change("completed")),
-        ("change", change("rejected")),
+        ("feature", change("completed")),
+        ("feature", change("rejected")),
         ("probe", probe("answered")),
     ] {
         let (dispatcher, next) = (dispatcher.another_of(kind), dispatcher.another());
@@ -227,7 +227,7 @@ fn collecting_the_same_report_again_changes_nothing() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     for (kind, report) in [
-        ("change", change("completed")),
+        ("feature", change("completed")),
         ("probe", probe("answered")),
     ] {
         let dispatcher = dispatcher.another_of(kind);

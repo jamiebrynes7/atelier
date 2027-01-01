@@ -55,6 +55,12 @@ fn hint(error: &StudioError) -> &'static str {
         StudioError::NoProvider(_) => {
             "; set `provider` under [worker] in the repository's config.toml or the studio's atelier.toml, and commit it"
         }
+        StudioError::UnknownKind(_) => "; `atelier kind list` describes them",
+        StudioError::NoKind(_)
+        | StudioError::NothingToDeliver { .. }
+        | StudioError::TicketOfUnknownKind { .. } => {
+            "; set one with `atelier ticket edit <ticket> --kind <name>`, from those that `atelier kind list` describes"
+        }
         StudioError::OutcomeNeeded(_) => "; name the file that holds it with --outcome",
         StudioError::CiKeepsFailing { .. } => "; once they agreed, continue again with --approved",
         StudioError::ApprovalNeeded(_) => "; once they agreed, merge again with --approved",

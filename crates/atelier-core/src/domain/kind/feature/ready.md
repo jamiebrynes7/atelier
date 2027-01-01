@@ -1,0 +1,3 @@
+- The ticket describes the behaviour from the user's side: what they do, and what they then see or get.
+- Every choice with lasting consequences is settled, such as a data model, an interface or a new dependency.
+- The proof is written as criteria on the ticket, for example "The list names every pull request older than a week, and says so if there is none". For performance work it is a measurement, taken the same way before and after, with the number to reach.

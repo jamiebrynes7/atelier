@@ -30,7 +30,7 @@ pub fn sandbox() -> Sandbox {
 
 impl<'a> Dispatcher<'a> {
     pub fn in_workstream(sandbox: &'a Sandbox) -> Self {
-        Self::draft(sandbox, "change")
+        Self::draft(sandbox, "feature")
     }
 
     fn draft(sandbox: &'a Sandbox, kind: &str) -> Self {
@@ -66,7 +66,7 @@ impl<'a> Dispatcher<'a> {
     }
 
     pub fn another(&self) -> Self {
-        self.another_of("change")
+        self.another_of("feature")
     }
 
     pub fn another_of(&self, kind: &str) -> Self {
@@ -84,15 +84,14 @@ impl<'a> Dispatcher<'a> {
         }
     }
 
-    pub fn forget_kind(&self) {
+    pub fn write_kind(&self, kind: Option<&str>) {
         let path = format!("{}/ticket.md", self.folder);
         let content = self.sandbox.read(&path);
-        let as_before = content
-            .replace("kind: probe\n", "")
-            .replace("review: null", "review: full");
-        assert!(!as_before.contains("kind") && as_before.contains("review: full"));
-        self.sandbox.write(&path, &as_before);
-        let commit = ["commit", "--quiet", "--all", "-m", "as it used to be"];
+        let others = content.lines().filter(|line| !line.starts_with("kind: "));
+        let mut lines: Vec<_> = others.map(str::to_owned).collect();
+        lines.splice(1..1, kind.map(|kind| format!("kind: {kind}")));
+        self.sandbox.write(&path, &(lines.join("\n") + "\n"));
+        let commit = ["commit", "--quiet", "--all", "-m", "by hand"];
         self.sandbox.git(&commit);
     }
 

@@ -80,7 +80,7 @@ impl WorkstreamArgs {
                 let listing = studio.tickets(&TicketFilter {
                     include_archived: true,
                     workstream: Some(id),
-                    text: None,
+                    ..TicketFilter::default()
                 })?;
                 output::skipped(&listing.unreadable);
                 let leases = Leases::of(&listing.tickets);

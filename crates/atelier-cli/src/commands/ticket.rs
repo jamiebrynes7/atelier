@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use atelier_core::domain::criteria;
+use atelier_core::domain::kind;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::repository;
-use atelier_core::domain::run;
 use atelier_core::domain::ticket;
 use atelier_core::domain::title::Title;
 use atelier_core::domain::workstream;
@@ -64,7 +64,7 @@ enum TicketCommand {
     },
     #[command(
         about = "Approve a ticket for work; only the user decides that",
-        long_about = "Approve a ticket for work. Only the user decides that a ticket is ready. On a ticket that is already ready, this changes its review level. A probe has none, because there is no code to review."
+        long_about = "Approve a ticket for work. Only the user decides that a ticket is ready. On a ticket that is already ready, this changes its review level. A ticket that delivers an answer, such as a probe, has none, because there is no code to review. The ticket needs a kind that delivers something: see `atelier kind list`, and `atelier kind show <name>` for what it needs before it is ready."
     )]
     Ready {
         id: ticket::Id,
@@ -127,6 +127,8 @@ struct ListArgs {
     archived: bool,
     #[arg(long, value_name = "ID", help = "Only tickets of this workstream")]
     workstream: Option<workstream::Id>,
+    #[arg(long, value_name = "NAME", help = "Only tickets of this kind")]
+    kind: Option<kind::Name>,
     #[arg(
         long,
         value_name = "TEXT",
@@ -160,10 +162,11 @@ struct AddArgs {
     title: Title,
     #[arg(
         long,
-        default_value_t,
-        help = "change delivers a PR; probe answers a question, and its code is never merged"
+        default_value_t = kind::BuiltIn::Idea.into(),
+        value_name = "NAME",
+        help = "What sort of work it is; `atelier kind list` names the kinds"
     )]
-    kind: run::Kind,
+    kind: kind::Name,
     #[arg(long, default_value_t, help = "high, normal or low")]
     priority: ticket::Priority,
     #[arg(long = "label", value_name = "LABEL", help = "Repeat for several")]
@@ -195,8 +198,12 @@ struct EditArgs {
 struct ChangeArgs {
     #[arg(long)]
     title: Option<Title>,
-    #[arg(long, help = "change or probe; only for a draft that has no runs")]
-    kind: Option<run::Kind>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Not while a run is open. To a kind that doesn't deliver the same, only for a draft that never had a run"
+    )]
+    kind: Option<kind::Name>,
     #[arg(long, help = "high, normal or low")]
     priority: Option<ticket::Priority>,
     #[arg(long = "add-label", value_name = "LABEL")]
@@ -221,7 +228,9 @@ impl TicketArgs {
                     json,
                     &stored,
                     &format!("added {id} in {}", stored.path.display()),
-                )
+                )?;
+                output::kind_reminder(&stored.ticket);
+                Ok(())
             }
             TicketCommand::List(args) => {
                 let listing = studio.tickets(&args.into())?;
@@ -256,7 +265,13 @@ impl TicketArgs {
                 Ok(())
             }
             TicketCommand::Edit(EditArgs { id, changes }) => {
-                report_edit(json, studio.edit_ticket(&id, changes.into())?)
+                let sets_kind = changes.kind.is_some();
+                let (stored, edited) = studio.edit_ticket(&id, changes.into())?;
+                report_edit(json, &stored, edited)?;
+                if sets_kind {
+                    output::kind_reminder(&stored.ticket);
+                }
+                Ok(())
             }
             TicketCommand::Criterion(CriterionCommand::Add { id, text }) => {
                 let (stored, _) = studio.add_criterion(&id, text)?;
@@ -269,18 +284,24 @@ impl TicketArgs {
                 id,
                 criterion,
                 text,
-            }) => report_edit(json, studio.reword_criterion(&id, criterion, text)?),
-            TicketCommand::Criterion(CriterionCommand::Remove { id, criterion }) => {
-                report_edit(json, studio.remove_criterion(&id, criterion)?)
+            }) => {
+                let (stored, edited) = studio.reword_criterion(&id, criterion, text)?;
+                report_edit(json, &stored, edited)
             }
-            TicketCommand::Block { id, blockers } => report_edit(
-                json,
-                studio.add_blockers(&id, &BTreeSet::from_iter(blockers))?,
-            ),
-            TicketCommand::Unblock { id, blockers } => report_edit(
-                json,
-                studio.remove_blockers(&id, &BTreeSet::from_iter(blockers))?,
-            ),
+            TicketCommand::Criterion(CriterionCommand::Remove { id, criterion }) => {
+                let (stored, edited) = studio.remove_criterion(&id, criterion)?;
+                report_edit(json, &stored, edited)
+            }
+            TicketCommand::Block { id, blockers } => {
+                let blockers = BTreeSet::from_iter(blockers);
+                let (stored, edited) = studio.add_blockers(&id, &blockers)?;
+                report_edit(json, &stored, edited)
+            }
+            TicketCommand::Unblock { id, blockers } => {
+                let blockers = BTreeSet::from_iter(blockers);
+                let (stored, edited) = studio.remove_blockers(&id, &blockers)?;
+                report_edit(json, &stored, edited)
+            }
             TicketCommand::Move { id, workstream } => {
                 let moved = studio.move_ticket(&id, &workstream)?;
                 output::caveats(&moved.caveats);
@@ -398,13 +419,13 @@ fn report(json: bool, stored: &StoredTicket, text: &str) -> Result<(), Failure> 
     Ok(())
 }
 
-fn report_edit(json: bool, (stored, edited): (StoredTicket, Edited)) -> Result<(), Failure> {
+fn report_edit(json: bool, stored: &StoredTicket, edited: Edited) -> Result<(), Failure> {
     let id = &stored.ticket.id;
     let text = match edited {
         Edited::Changed => format!("changed {id}"),
         Edited::Unchanged => format!("{id} already has those values; nothing changed"),
     };
-    report(json, &stored, &text)
+    report(json, stored, &text)
 }
 
 impl From<ListArgs> for TicketFilter {
@@ -412,6 +433,7 @@ impl From<ListArgs> for TicketFilter {
         Self {
             include_archived: args.archived,
             workstream: args.workstream,
+            kind: args.kind,
             text: args.search,
         }
     }

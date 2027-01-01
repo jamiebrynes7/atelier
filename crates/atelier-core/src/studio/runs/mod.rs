@@ -16,6 +16,7 @@ use crate::domain::continuation::Continuation;
 use crate::domain::history::{Continued, Event, Kind, RunStart};
 use crate::domain::host;
 use crate::domain::instructions::{self, Values};
+use crate::domain::kind;
 use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit, Repository};
 use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
@@ -150,11 +151,12 @@ impl Studio {
     fn prepare(
         &self,
         name: &repository::Name,
+        kind: Option<&kind::Kind>,
         work: instructions::Name,
         choice: &WorkerChoice,
     ) -> Result<Prepared, StudioError> {
         let repository = self.storage.repository(name)?.repository;
-        let templates = self.templates(work)?;
+        let templates = self.templates(kind, work)?;
         let configured = self.worker_settings(&repository)?;
         let assignment = Assignment::of(&repository, choice, configured)?;
         Plugin::find()?
@@ -384,11 +386,13 @@ impl Studio {
 fn new_run(
     repository: &Repository,
     ticket: &Ticket,
+    kind: run::Kind,
     branch: Branch,
     base_commit: Commit,
 ) -> Result<Run, StudioError> {
     Ok(Run {
-        kind: ticket.fields.kind,
+        kind,
+        ticket_kind: ticket.fields.kind.clone(),
         repository: repository.name.clone(),
         host: host::Name::Local,
         branch,

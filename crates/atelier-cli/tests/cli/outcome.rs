@@ -1,12 +1,12 @@
 use std::fs;
 use std::process::Stdio;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::dispatcher::{ALICE, BOB, Dispatcher, sandbox, wait_until};
 use crate::paseo::Agent;
 use crate::support::{Sandbox, stderr_of_refused, stdout_of};
-use crate::worker::{Worker, change, probe};
+use crate::worker::{Worker, probe};
 
 const OUTCOME: &str = "By age, says the user.\n\n- Unsure: drafts.\n";
 
@@ -53,56 +53,17 @@ impl Dispatcher<'_> {
 }
 
 #[test]
-fn a_ticket_is_a_change_unless_it_is_said_to_be_a_probe() {
+fn the_kind_of_a_ticket_is_in_its_json_once() {
     let sandbox = Sandbox::studio();
-    let change = sandbox.add("Build it");
-    assert!(!sandbox.read(&change.path).contains("kind"));
-    assert_eq!(sandbox.show(&change.id)["kind"], "change");
-
     let probe = sandbox.json(&["ticket", "add", "Is it fast?", "--kind", "probe"]);
     let id = probe["id"].as_str().unwrap();
-    assert_eq!(probe["kind"], "probe");
     assert_eq!(sandbox.show(id), probe);
     let text = sandbox.succeed(&["ticket", "show", id]);
     assert!(text.contains("kind:         probe"), "{text}");
     let listed = sandbox.json(&["ticket", "list"]);
-    let tickets = listed["tickets"].as_array().unwrap().iter();
-    let kinds: Vec<_> = tickets
-        .map(|ticket| (&ticket["id"], &ticket["kind"]))
-        .collect();
-    assert!(kinds.contains(&(&json!(change.id), &json!("change"))));
-    assert!(kinds.contains(&(&json!(id), &json!("probe"))));
-    for id in [id, &change.id] {
-        let raw = sandbox.succeed(&["ticket", "show", id, "--json"]);
-        assert_eq!(raw.matches("\"kind\"").count(), 1, "{raw}");
-    }
-    let text = sandbox.succeed(&["ticket", "list"]);
-    assert_eq!(text.matches("(probe)").count(), 1, "{text}");
-    assert!(text.contains("Is it fast?  (probe)"), "{text}");
-
-    sandbox.succeed(&["ticket", "edit", &change.id, "--kind", "probe"]);
-    assert_eq!(sandbox.show(&change.id)["kind"], "probe");
-    sandbox.succeed(&["ticket", "edit", &change.id, "--kind", "change"]);
-    assert!(!sandbox.read(&change.path).contains("kind"));
-}
-
-#[test]
-fn the_kind_stays_once_a_ticket_is_ready_or_has_a_run() {
-    let sandbox = sandbox();
-    let dispatcher = Dispatcher::ready(&sandbox);
-    let edit = |kind| ["ticket", "edit", &dispatcher.ticket, "--kind", kind];
-    let commits = sandbox.commits();
-    let error = sandbox.fail(&edit("probe"));
-    assert!(error.contains("stays a change"), "{error}");
-    assert_eq!(sandbox.commits(), commits);
-    assert!(sandbox.succeed(&edit("change")).contains("nothing changed"));
-
-    let worker = Worker::start(&dispatcher);
-    worker.reports(1, &change("rejected"));
-    worker.collect();
-    assert_eq!(dispatcher.status(), "draft");
-    let error = sandbox.fail(&edit("probe"));
-    assert!(error.contains("stays a change"), "{error}");
+    assert_eq!(listed["tickets"][0]["kind"], "probe");
+    let raw = sandbox.succeed(&["ticket", "show", id, "--json"]);
+    assert_eq!(raw.matches("\"kind\"").count(), 1, "{raw}");
 }
 
 #[test]
@@ -213,7 +174,10 @@ fn a_change_takes_no_outcome() {
     let dispatcher = Dispatcher::ready(&sandbox);
     sandbox.write("found.md", OUTCOME);
     let error = dispatcher.not_accepted(&["--outcome", "found.md"]);
-    assert!(error.contains("only a probe has an outcome"), "{error}");
+    assert!(
+        error.contains("only a ticket that delivers an answer has an outcome"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -391,20 +355,22 @@ fn a_ticket_without_a_kind_keeps_the_probes_it_had() {
     worker.reports(1, &probe("answered"));
     worker.collect();
     sandbox.paseo.end_turn(&worker.agent);
-    dispatcher.forget_kind();
+    dispatcher.write_kind(None);
 
     let ticket = &dispatcher.ticket;
     let is_readable = || {
-        assert_eq!(sandbox.show(ticket)["kind"], "change");
+        assert_eq!(sandbox.show(ticket)["kind"], Value::Null);
         assert_eq!(worker.show()["kind"], "probe");
         assert_eq!(worker.show()["report"]["answer"], "Yes");
         let history = sandbox.succeed(&["ticket", "history", ticket]);
         assert!(history.contains("a probe in site"), "{history}");
     };
     is_readable();
+    sandbox.succeed(&["ticket", "edit", ticket, "--kind", "feature"]);
     let later = Worker::start(&dispatcher);
     assert_eq!(later.show()["kind"], "change");
     later.abandon();
+    dispatcher.write_kind(None);
     sandbox.paseo.set(&later.agent, Agent::Running);
     let accepted = sandbox.succeed_as(ALICE, &dispatcher.accept_args(&[]));
     assert!(accepted.contains("kept the workspace"), "{accepted}");
