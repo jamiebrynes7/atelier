@@ -13,6 +13,7 @@ mod merge;
 mod naming;
 mod outcome;
 mod overview;
+mod own_kinds;
 mod paseo;
 mod reconcile;
 mod report;

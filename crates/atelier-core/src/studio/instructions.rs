@@ -1,6 +1,10 @@
+use std::path::PathBuf;
+
 use crate::domain::instructions::{Instructions, KindOfWork, Name, Scope, Template, Values};
-use crate::domain::kind::{self, Kind, Work};
+use crate::domain::kind::definition::Part;
+use crate::domain::kind::{self, Work};
 use crate::storage::instructions::{Named, Text};
+use crate::storage::kind::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 
@@ -25,22 +29,32 @@ impl Templates {
 #[derive(Debug)]
 struct TemplateOfKind {
     name: kind::Name,
+    file: Option<PathBuf>,
     template: Template,
 }
 
 impl TemplateOfKind {
-    fn of(kind: &Kind) -> Result<Option<Self>, StudioError> {
+    fn of(stored: &Stored) -> Result<Option<Self>, StudioError> {
         let Some(Work {
             delivers,
             text: Some(text),
-        }) = &kind.work
+        }) = &stored.kind.work
         else {
             return Ok(None);
         };
-        let name = kind.name.clone();
+        let name = stored.kind.name.clone();
+        let file = stored.own_file(Part::Work);
         match Template::parse(Scope::from(*delivers), text.clone()) {
-            Ok(template) => Ok(Some(Self { name, template })),
-            Err(reason) => Err(StudioError::WorkText { kind: name, reason }),
+            Ok(template) => Ok(Some(Self {
+                name,
+                file,
+                template,
+            })),
+            Err(reason) => Err(StudioError::WorkText {
+                kind: name,
+                file,
+                reason,
+            }),
         }
     }
 
@@ -48,7 +62,11 @@ impl TemplateOfKind {
         let name = self.name.clone();
         match self.template.fill(values) {
             Ok(text) => Ok(KindOfWork { name, text }),
-            Err(reason) => Err(StudioError::WorkText { kind: name, reason }),
+            Err(reason) => Err(StudioError::WorkText {
+                kind: name,
+                file: self.file.clone(),
+                reason,
+            }),
         }
     }
 }
@@ -60,7 +78,7 @@ impl Studio {
 
     pub(crate) fn templates(
         &self,
-        kind: Option<&Kind>,
+        kind: Option<&Stored>,
         work: Name,
     ) -> Result<Templates, StudioError> {
         Ok(Templates {

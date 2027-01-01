@@ -1,3 +1,5 @@
+pub(crate) mod definition;
+
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
@@ -82,7 +84,7 @@ impl Display for Name {
 #[error("the name of a kind is lowercase words joined by hyphens")]
 pub struct InvalidName;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Deliverable {
     PullRequest,
@@ -127,7 +129,7 @@ pub enum BuiltIn {
 }
 
 impl BuiltIn {
-    const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Feature,
         Self::Bug,
         Self::Refactor,
@@ -135,6 +137,12 @@ impl BuiltIn {
         Self::Probe,
         Self::Idea,
     ];
+
+    pub(crate) fn named(name: &Name) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|&kind| Name::from(kind) == *name)
+    }
 
     fn description(self) -> &'static str {
         match self {
@@ -147,7 +155,7 @@ impl BuiltIn {
         }
     }
 
-    fn delivers(self) -> Option<Deliverable> {
+    pub(crate) fn delivers(self) -> Option<Deliverable> {
         match self {
             Self::Feature | Self::Bug | Self::Refactor | Self::Chore => {
                 Some(Deliverable::PullRequest)
@@ -207,39 +215,6 @@ impl From<BuiltIn> for Kind {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Kinds(Vec<Kind>);
-
-impl Kinds {
-    pub(crate) fn built_in() -> Self {
-        Self(BuiltIn::ALL.map(Kind::from).into())
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Kind> {
-        self.0.iter()
-    }
-
-    pub fn get(&self, name: &Name) -> Result<&Kind, Unknown> {
-        let found = self.iter().find(|kind| kind.name == *name);
-        found.ok_or_else(|| Unknown {
-            name: name.clone(),
-            known: self.iter().map(|kind| kind.name.clone()).collect(),
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("there is no kind `{name}`; the kinds are {}", listed(known))]
-pub struct Unknown {
-    name: Name,
-    known: Vec<Name>,
-}
-
-fn listed(names: &[Name]) -> String {
-    let names: Vec<_> = names.iter().map(Name::as_str).collect();
-    names.join(", ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,17 +234,16 @@ mod tests {
 
     #[test]
     fn the_name_of_each_built_in_kind_is_valid_and_finds_it() {
-        let kinds = Kinds::built_in();
         for built_in in BuiltIn::ALL {
             let name = Name::from(built_in);
             assert_eq!(name.as_str().parse(), Ok(name.clone()));
-            assert_eq!(*kinds.get(&name).unwrap(), Kind::from(built_in));
+            assert_eq!(BuiltIn::named(&name), Some(built_in));
         }
     }
 
     #[test]
     fn each_built_in_work_text_is_a_valid_template_of_what_it_delivers() {
-        for kind in Kinds::built_in().iter() {
+        for kind in BuiltIn::ALL.map(Kind::from) {
             if let Some(Work {
                 delivers,
                 text: Some(text),
@@ -282,7 +256,7 @@ mod tests {
 
     #[test]
     fn every_kind_that_delivers_has_its_proof_written_as_criteria() {
-        for kind in Kinds::built_in().iter() {
+        for kind in BuiltIn::ALL.map(Kind::from) {
             let ready = kind.ready.as_ref().unwrap();
             let asks = ready.contains("written as criteria on the ticket");
             assert_eq!(asks, kind.delivers().is_some(), "{}", kind.name);

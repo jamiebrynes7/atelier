@@ -13,6 +13,10 @@ repositories/<name>/
   config.toml             # one repository's settings
   brief.md                # added to the brief of every worker in that repository
 instructions/             # your own instructions for workers, if you write any
+kinds/<name>/             # a kind of ticket that you define or change
+  config.toml             # what it is for, and what it delivers
+  ready.md                # what a ticket needs before it is ready
+  work.md                 # how a worker goes about it, and proves the result
 inbox/<ticket>/           # tickets without a workstream
 workstreams/<workstream>/
   workstream.md
@@ -23,7 +27,7 @@ archive/                  # closed tickets and workstreams, in the same layout
 
 A ticket's folder holds `ticket.md`, its history, its runs and, for a finished probe, `outcome.md`.
 
-You can edit settings, briefs, instructions, specs and the text of tickets, workstreams and outcomes by
+You can edit settings, briefs, instructions, kinds, specs and the text of tickets, workstreams and outcomes by
 hand. Run `atelier commit <files>` afterwards, which checks them first. The fields at the top of a ticket
 or workstream change only through commands. Atelier commits to the studio but never pushes it.
 
@@ -91,6 +95,34 @@ atelier ticket edit <ticket> --kind bug
 ```
 
 A ticket from before there were kinds has none. Give it one in the same way before a run can start.
+
+## Define a kind of your own
+
+If some of your work needs rules that the built-in kinds don't have, give it a kind. For feature flags that
+go out in steps, `kinds/rollout/config.toml` is:
+
+```toml
+description = "A feature flag goes out in steps"
+delivers = "pull-request"
+```
+
+`delivers` is `pull-request` or `answer`, and decides how a ticket is worked on and accepted. Two more files
+are optional. `ready.md` tells the thread what a ticket needs before it is ready, such as who owns the flag.
+`work.md` tells the worker how to go about it and prove the result. It is a template with the variables
+[listed below](#change-how-workers-work), but `review_level` only if the kind delivers a pull request.
+
+```bash
+atelier commit kinds/rollout/config.toml kinds/rollout/work.md
+atelier ticket add "Roll out the new search" --kind rollout
+```
+
+To change a built-in kind, use its name for the folder and add only the files that you want to replace. Start
+from the texts that `atelier kind show <name>` prints. What a built-in kind delivers can't change, and `idea`
+can't be replaced.
+
+A kind with a mistake can't be used until you correct it, also if it replaces a built-in one. `atelier kind list`
+names the file and the problem. If you change what your kind `delivers`, tickets that already had runs can
+finish the open ones, but not start others. A run that is continued then has no section for the kind in its brief.
 
 ## Change how workers work
 

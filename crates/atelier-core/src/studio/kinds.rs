@@ -1,34 +1,63 @@
-use crate::domain::kind::{self, Deliverable, Kind, Kinds};
+use crate::domain::kind::definition::Part;
+use crate::domain::kind::{self, BuiltIn, Deliverable};
 use crate::domain::ticket::{ReviewLevel, Status, Ticket};
+use crate::storage::kind::{Kinds, Stored};
+use crate::storage::run;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::triage::refuse_closed;
 
 impl Studio {
-    pub fn kinds(&self) -> Kinds {
-        Kinds::built_in()
+    pub fn kinds(&self) -> Result<Kinds, StudioError> {
+        Ok(self.storage.kinds()?)
     }
 
-    pub(crate) fn kind_of(&self, ticket: &Ticket) -> Result<Option<Kind>, kind::Unknown> {
-        let name = ticket.fields.kind.as_ref();
-        let kinds = self.kinds();
-        Ok(name.map(|name| kinds.get(name)).transpose()?.cloned())
+    pub fn kind(&self, name: &kind::Name) -> Result<Stored, StudioError> {
+        Ok(self.kinds()?.take(name)?)
     }
 
-    pub(crate) fn work_of(&self, ticket: &Ticket) -> Result<(Kind, Deliverable), StudioError> {
+    pub(crate) fn work_of(&self, ticket: &Ticket) -> Result<(Stored, Deliverable), StudioError> {
         let id = ticket.id.clone();
-        let kind = match self.kind_of(ticket) {
-            Ok(Some(kind)) => kind,
-            Ok(None) => return Err(StudioError::NoKind(id)),
-            Err(unknown) => return Err(StudioError::TicketOfUnknownKind { id, unknown }),
+        let Some(name) = &ticket.fields.kind else {
+            return Err(StudioError::NoKind(id));
         };
-        match kind.delivers() {
-            Some(deliverable) => Ok((kind, deliverable)),
-            None => Err(StudioError::NothingToDeliver {
+        let stored = match self.kinds()?.take(name) {
+            Ok(stored) => stored,
+            Err(reason) => return Err(StudioError::TicketOfUnusableKind { id, reason }),
+        };
+        let Some(deliverable) = stored.kind.delivers() else {
+            return Err(StudioError::NothingToDeliver {
                 id,
-                kind: kind.name,
+                kind: name.clone(),
+            });
+        };
+        match self.deliverable_of(ticket)? {
+            Some(before) if before != deliverable => Err(StudioError::DeliverableChanged {
+                id,
+                kind: name.clone(),
+                file: stored.place_of(Part::Config),
+                before,
+                now: deliverable,
             }),
+            _ => Ok((stored, deliverable)),
         }
+    }
+
+    pub(crate) fn kind_to_continue(
+        &self,
+        ticket: &Ticket,
+        earlier: &run::Stored,
+    ) -> Result<Option<Stored>, StudioError> {
+        let Some(name) = &ticket.fields.kind else {
+            return Ok(None);
+        };
+        let stored = self.kinds()?.take(name).map_err(|reason| {
+            let run = earlier.id.clone();
+            StudioError::ContinuesUnusableKind { run, reason }
+        })?;
+        let still_delivers_the_same =
+            stored.kind.delivers() == Some(Deliverable::from(earlier.run.kind));
+        Ok(still_delivers_the_same.then_some(stored))
     }
 
     pub(crate) fn deliverable_of(
@@ -38,15 +67,19 @@ impl Studio {
         let Some(name) = &ticket.fields.kind else {
             return Ok(Some(Deliverable::PullRequest));
         };
-        if let Ok(kind) = self.kinds().get(name) {
-            return Ok(kind.delivers());
+        if let Some(built_in) = BuiltIn::named(name) {
+            return Ok(built_in.delivers());
         }
-        let runs = self.storage.runs_of(&ticket.id)?;
-        Ok(Some(match (runs.last(), ticket.fields.review) {
-            (Some(newest), _) => newest.run.kind.into(),
-            (None, Some(ReviewLevel::Full | ReviewLevel::Light)) => Deliverable::PullRequest,
-            (None, None) => Deliverable::Answer,
-        }))
+        if let Some(newest) = self.storage.runs_of(&ticket.id)?.last() {
+            return Ok(Some(newest.run.kind.into()));
+        }
+        Ok(match (self.kinds()?.take(name), ticket.fields.review) {
+            (Ok(stored), _) => stored.kind.delivers(),
+            (Err(_), Some(ReviewLevel::Full | ReviewLevel::Light)) => {
+                Some(Deliverable::PullRequest)
+            }
+            (Err(_), None) => Some(Deliverable::Answer),
+        })
     }
 
     pub(crate) fn check_kind_change(
@@ -54,8 +87,7 @@ impl Studio {
         ticket: &Ticket,
         to: &kind::Name,
     ) -> Result<(), StudioError> {
-        let kinds = self.kinds();
-        let to = kinds.get(to)?;
+        let to = self.kind(to)?.kind;
         if ticket.fields.kind.as_ref() == Some(&to.name) {
             return Ok(());
         }

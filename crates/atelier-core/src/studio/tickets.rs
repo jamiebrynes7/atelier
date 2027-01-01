@@ -58,7 +58,7 @@ pub enum Edited {
 impl Studio {
     pub fn add_ticket(&self, args: ticket::CreateArgs) -> Result<StoredTicket, StudioError> {
         let mut change = self.storage.begin()?;
-        self.kinds().get(&args.kind)?;
+        self.kind(&args.kind)?;
         self.check_registered(&args.repositories)?;
         let id = change.unused_ticket_id()?;
         let created_at = now()?;
@@ -133,7 +133,7 @@ impl Studio {
 
     pub fn tickets(&self, filter: &TicketFilter) -> Result<TicketListing, StudioError> {
         if let Some(kind) = &filter.kind {
-            self.kinds().get(kind)?;
+            self.kind(kind)?;
         }
         let scope = match filter.include_archived {
             true => Scope::Everywhere,

@@ -16,7 +16,6 @@ use crate::domain::continuation::Continuation;
 use crate::domain::history::{Continued, Event, Kind, RunStart};
 use crate::domain::host;
 use crate::domain::instructions::{self, Values};
-use crate::domain::kind;
 use crate::domain::passage::Passage;
 use crate::domain::repository::{self, Branch, Commit, Repository};
 use crate::domain::run::{self, End, FailedDispatch, Outcome, Run, Step, Worker};
@@ -27,6 +26,7 @@ use crate::paseo::labels::{Labels, StudioDirectory};
 use crate::paseo::plugin::{Plugin, Unavailable, WorkerLabel};
 use crate::paseo::provider;
 use crate::paseo::workspace::NewAgent;
+use crate::storage;
 use crate::storage::change::Change;
 use crate::storage::lock::Lock;
 use crate::storage::run::Stored;
@@ -151,7 +151,7 @@ impl Studio {
     fn prepare(
         &self,
         name: &repository::Name,
-        kind: Option<&kind::Kind>,
+        kind: Option<&storage::kind::Stored>,
         work: instructions::Name,
         choice: &WorkerChoice,
     ) -> Result<Prepared, StudioError> {

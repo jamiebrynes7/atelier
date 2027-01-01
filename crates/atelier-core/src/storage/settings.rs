@@ -37,7 +37,7 @@ impl Storage {
     }
 }
 
-fn parse<S: DeserializeOwned>(content: &str) -> Result<S, InvalidLine> {
+pub(crate) fn parse<S: DeserializeOwned>(content: &str) -> Result<S, InvalidLine> {
     toml::from_str(content).map_err(|error| {
         let start = error.span().map_or(0, |span| span.start);
         InvalidLine::at(content, start, error.message())

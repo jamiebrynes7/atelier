@@ -42,7 +42,7 @@ pub enum Error {
     AlreadyExists(PathBuf),
     #[error("{} has uncommitted changes; commit or discard them first", .0.display())]
     UncommittedChanges(PathBuf),
-    #[error("{} is not the text of a ticket, workstream, spec, outcome, brief or instructions, nor a file of settings", .0.display())]
+    #[error("{} is not the text of a ticket, workstream, spec, outcome, brief, instructions or kind, nor a file of settings", .0.display())]
     NotEditable(PathBuf),
     #[error("{} was not created by atelier; add tickets, workstreams and repositories with its commands", .0.display())]
     NotCreatedHere(PathBuf),

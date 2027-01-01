@@ -10,6 +10,7 @@ use crate::domain::{host, instructions, repository, ticket, workstream};
 use crate::storage::error::{AtPath, Error, Unreadable};
 use crate::storage::host::HOSTS;
 use crate::storage::instructions::{INSTRUCTIONS, name_of};
+use crate::storage::kind::{KINDS, is_part};
 use crate::storage::outcome::FILE as OUTCOME_FILE;
 use crate::storage::place::{INBOX, TICKETS, WORKSTREAMS, unarchived};
 use crate::storage::repository::{BRIEF_FILE, CONFIG_FILE, REPOSITORIES};
@@ -30,6 +31,7 @@ enum Text {
     StudioSettings,
     HostSettings,
     Instructions(instructions::Name),
+    Kind,
     Run,
 }
 
@@ -42,6 +44,7 @@ impl Text {
             [REPOSITORIES, _, CONFIG_FILE] => Some(Self::RepositorySettings),
             [REPOSITORIES, _, BRIEF_FILE] => Some(Self::Prose),
             [INSTRUCTIONS, file] => name_of(file).map(Self::Instructions),
+            [KINDS, _, file] if is_part(file) => Some(Self::Kind),
             _ => Self::of_work(unarchived(path)),
         }
     }
@@ -85,6 +88,7 @@ impl Storage {
                 Some(Text::Instructions(name)) => {
                     self.template(name)?;
                 }
+                Some(Text::Kind) => self.check_kind_of(path)?,
                 Some(Text::Run) => return Err(Error::RunChangedByHand(path.to_path_buf())),
                 Some(Text::Prose) if absolute.is_file() => {}
                 Some(Text::Prose) | None => return Err(Error::NotEditable(file.clone())),
