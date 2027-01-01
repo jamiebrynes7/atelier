@@ -104,6 +104,20 @@ Status: approved
 >   landed since it last went from `draft` to `ready`. `ticket list` marks it, and `reconcile` lists it for the
 >   user to decide. `reconcile` closes no ticket, and starts no thread for such a one.
 
+> **Changed on 2027-01-01, with criteria for each run:** a run can be about some of its ticket's criteria.
+>
+> - `atelier run start --criterion <id>` names them, and the run's brief and report hold only those. Without it, a
+>   run gets all. The run records that they were chosen, as `criteria_chosen`.
+> - A run that continues one with chosen criteria gets the same ones, as they are worded now and without those
+>   removed since. `run continue --criterion` names others instead.
+> - For each PR, `ticket accept` goes by the latest report on each criterion among its runs, because a run that
+>   continues another can be about other criteria. It doesn't matter here if the criterion was reworded since.
+> - A criterion is covered if the latest report of a landed run on it says that it is met. Only reports on its
+>   current wording count, but those from before the ticket was reopened do. `ticket show` and `ticket close` name
+>   the others, for tickets that deliver a PR.
+> - That stops no ticket from being closed. Some criteria can't be proved by a run, such as "at 100% for a week".
+>   The thread writes what proves them in the ticket's text.
+
 > **Changed on 2027-01-01, with `atelier thread stop`:** the user can stop all the unfinished work of a thread. Its
 > runs end as `abandoned`, its tickets keep their status and become available, and then the thread is archived. The
 > plugin runs `atelier reconcile` by itself when a thread is archived that still holds a ticket. The sidebar's design

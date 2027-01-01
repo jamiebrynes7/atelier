@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
+
 use crate::checkout::Origin;
 use crate::domain::agent;
 use crate::domain::brief::{Start, Uncommitted, Worktree};
+use crate::domain::criteria::{self, Selection};
 use crate::domain::instructions::Name;
 use crate::domain::passage::Passage;
 use crate::domain::repository;
@@ -20,9 +23,20 @@ use crate::studio::triage::refuse_closed;
 pub struct StartArgs {
     pub ticket: ticket::Id,
     pub repository: repository::Name,
+    pub criteria: Option<BTreeSet<criteria::Id>>,
     pub context: Passage,
     pub worker: WorkerChoice,
     pub previous: Option<Passage>,
+}
+
+impl StartArgs {
+    fn selection(&self, ticket: &Ticket) -> Result<Selection, StudioError> {
+        let criteria = &ticket.fields.criteria;
+        Ok(match &self.criteria {
+            Some(named) => criteria.choose(named)?,
+            None => criteria.all(),
+        })
+    }
 }
 
 impl Studio {
@@ -34,6 +48,7 @@ impl Studio {
         let id = &args.ticket;
         let ticket = self.storage.ticket(id)?.ticket;
         check_dispatch(&ticket, thread)?;
+        args.selection(&ticket)?;
         self.answered_blockers(&ticket)?;
         let (kind, deliverable) = self.work_of(&ticket)?;
         let run_kind = run::Kind::from(deliverable);
@@ -86,7 +101,14 @@ impl Studio {
             }
             let reservation = Reservation {
                 id: run,
-                run: new_run(repository, &ticket, run_kind, branch, base_commit.clone())?,
+                run: new_run(
+                    repository,
+                    &ticket,
+                    run_kind,
+                    args.selection(&ticket)?,
+                    branch,
+                    base_commit.clone(),
+                )?,
                 ticket,
                 thread,
                 context: &args.context,

@@ -128,6 +128,17 @@ Merging a ticket's pull requests doesn't close it. The thread keeps the ticket, 
 removed is one ticket with two pull requests. You approve the ticket once, and what it blocks waits until it
 is closed.
 
+Such a ticket has criteria for each step. The thread names those that a run is about, and the worker sees and
+reports on only these:
+
+```bash
+atelier run start <ticket> --repo <name> --context <file> --criterion c1 --criterion c3
+```
+
+`atelier ticket show` and `atelier ticket close` name the criteria that aren't covered. One is covered if the latest
+report of a merged run on its current wording says that it is met. The ticket can be closed anyway: no run can prove
+a criterion such as "at 100% for a week", so the thread writes in the ticket what proves it.
+
 If the thread goes away in between, `atelier ticket list` marks the ticket with `(merged, not closed)`, and
 [`atelier reconcile`](#pick-up-work-that-was-left-behind) lists it. Close it, or have a new thread claim it.
 

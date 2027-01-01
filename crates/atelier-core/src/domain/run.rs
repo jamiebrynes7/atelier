@@ -1,4 +1,5 @@
 use std::fmt::{self, Display, Formatter};
+use std::ops::Not;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -26,6 +27,8 @@ pub struct Run {
     pub branch: Branch,
     pub base_commit: Commit,
     pub criteria: Vec<Criterion>,
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub criteria_chosen: bool,
     pub dispatched_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<Continuation>,

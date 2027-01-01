@@ -7,7 +7,7 @@
 {% else %}
 5. If the fix changes behaviour, ask the user to review it and wait for their answer. Their approval covers only the code that they saw. Address every comment, and ask again until the user approves.
 {% endif %}
-6. Amend the commit that the fix corrects, push with `git push --force-with-lease`, and end with the report described below. It judges all criteria again, not only those that the fix touches.
+6. Amend the commit that the fix corrects, push with `git push --force-with-lease`, and end with the report described below. It judges all criteria of this brief again, not only those that the fix touches.
 
 "Asking the user" below says where and how to ask, for a review as for a question.
 

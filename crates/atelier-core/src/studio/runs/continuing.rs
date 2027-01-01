@@ -1,10 +1,13 @@
+use std::collections::BTreeSet;
+
 use crate::domain::agent;
 use crate::domain::brief::{Handover, Start};
 use crate::domain::continuation::{Cause, Continuation};
+use crate::domain::criteria::{self, Selection};
 use crate::domain::instructions::Name;
 use crate::domain::passage::Passage;
 use crate::domain::repository::PullRequest;
-use crate::domain::run::{self, Kind};
+use crate::domain::run::{self, Kind, Run};
 use crate::domain::ticket::{Status, Ticket};
 use crate::storage::run::Stored;
 use crate::studio::Studio;
@@ -13,7 +16,7 @@ use crate::studio::leases::check_holder;
 use crate::studio::merging::Approval;
 use crate::studio::runs::launch::Site;
 use crate::studio::runs::shared::Shared;
-use crate::studio::runs::succession::{Line, refuse_settled};
+use crate::studio::runs::succession::{Line, Reported, refuse_settled};
 use crate::studio::runs::{Dispatched, Reservation, WorkerChoice, new_run};
 use crate::studio::triage::refuse_closed;
 
@@ -23,9 +26,21 @@ const CI_RUNS_WITHOUT_APPROVAL: usize = 3;
 pub struct ContinueArgs {
     pub run: run::Id,
     pub because: Cause,
+    pub criteria: Option<BTreeSet<criteria::Id>>,
     pub context: Passage,
     pub worker: WorkerChoice,
     pub approval: Approval,
+}
+
+impl ContinueArgs {
+    fn selection(&self, ticket: &Ticket, earlier: &Run) -> Result<Selection, StudioError> {
+        let criteria = &ticket.fields.criteria;
+        Ok(match (&self.criteria, earlier.criteria_chosen) {
+            (Some(named), _) => criteria.choose(named)?,
+            (None, true) => criteria.still_among(&earlier.criteria),
+            (None, false) => criteria.all(),
+        })
+    }
 }
 
 impl Studio {
@@ -39,6 +54,7 @@ impl Studio {
         let runs = self.storage.runs_of(ticket)?;
         let stored = self.storage.ticket(ticket)?.ticket;
         check_continuable(&stored, &earlier, &runs, thread)?;
+        args.selection(&stored, &earlier.run)?;
         let kind = self.kind_to_continue(&stored, &earlier)?;
         self.answered_blockers(&stored)?;
         self.check_ci_runs(args, &earlier, &runs)?;
@@ -88,7 +104,7 @@ impl Studio {
             check_continuable(&ticket, &earlier, &runs, thread)?;
             self.check_ci_runs(args, &earlier, &runs)?;
             let line = Line::up_to(&earlier, &runs);
-            let report = line.latest_report(self)?;
+            let reports = line.reports(self)?;
             let pull_request = line.pull_request(self)?;
             let branch = earlier.run.branch.clone();
             let reservation = Reservation {
@@ -97,6 +113,7 @@ impl Studio {
                     repository,
                     &ticket,
                     Kind::Change,
+                    args.selection(&ticket, &earlier.run)?,
                     branch,
                     base_commit.clone(),
                 )?,
@@ -106,7 +123,10 @@ impl Studio {
                 start: Start::Continuing(Handover {
                     continuation: &continuation,
                     pull_request: pull_request.as_ref(),
-                    report: report.as_ref().map(|(id, change)| (*id, change)),
+                    report: reports
+                        .first()
+                        .map(|newest| (&newest.stored.id, &newest.change)),
+                    statements: reports.iter().flat_map(Reported::statements).collect(),
                     uncommitted,
                 }),
             };

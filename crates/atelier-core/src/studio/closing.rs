@@ -8,6 +8,7 @@ use crate::domain::ticket::{self, Status, Ticket};
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::cleanup::Cleaning;
+use crate::studio::coverage::Coverage;
 use crate::studio::error::StudioError;
 use crate::studio::leases::{Leases, State};
 use crate::studio::outside::{Failure, Source};
@@ -18,6 +19,7 @@ use crate::studio::triage::refuse_closed;
 #[derive(Debug)]
 pub struct Closed {
     pub stored: StoredTicket,
+    pub coverage: Result<Option<Coverage>, StudioError>,
     pub cleaning: Cleaning,
 }
 
@@ -40,6 +42,7 @@ impl Studio {
         let message = format!("ticket: close {id}");
         let (stored, _) = self.save_if_changed(change, &before, ticket, &message)?;
         Ok(Closed {
+            coverage: self.coverage_of(&stored.ticket),
             cleaning: self.clean_if_closed(&stored),
             stored,
         })

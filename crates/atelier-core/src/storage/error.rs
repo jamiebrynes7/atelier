@@ -79,6 +79,7 @@ impl Error {
                 path,
                 reason: Malformed::NotRead(source),
             }),
+            Self::Unreadable(unreadable) => Ok(unreadable),
             error => Err(error),
         }
     }

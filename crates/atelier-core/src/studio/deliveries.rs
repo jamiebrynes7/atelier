@@ -1,6 +1,8 @@
 use std::mem;
 
-use crate::domain::report::{Change, Findings};
+use jiff::Timestamp;
+
+use crate::domain::report::{Change, Findings, Statement};
 use crate::domain::repository;
 use crate::domain::repository::{Commit, PullRequest};
 use crate::domain::run::Outcome;
@@ -15,19 +17,34 @@ pub(crate) struct Delivery {
     pub(crate) pull_request: PullRequest,
     pub(crate) repository: repository::Name,
     earlier: Vec<Delivered>,
-    pub(crate) latest: Delivered,
+    latest: Delivered,
 }
 
 #[derive(Debug)]
 pub(crate) struct Delivered {
     pub(crate) stored: Stored,
-    pub(crate) report: Change,
+    reported_at: Timestamp,
+    report: Change,
 }
 
 impl Delivery {
+    fn delivered(&self) -> impl Iterator<Item = &Delivered> {
+        self.earlier.iter().chain([&self.latest])
+    }
+
     pub(crate) fn runs(&self) -> impl Iterator<Item = &Stored> {
-        let runs = self.earlier.iter().chain([&self.latest]);
-        runs.map(|delivered| &delivered.stored)
+        self.delivered().map(|delivered| &delivered.stored)
+    }
+
+    pub(crate) fn statements(&self) -> impl Iterator<Item = Statement<'_>> {
+        self.delivered().flat_map(|delivered| {
+            let Delivered {
+                stored,
+                reported_at,
+                report,
+            } = delivered;
+            Statement::all_in(&stored.id, &stored.run, *reported_at, report)
+        })
     }
 
     pub(crate) fn accepted_commit(&self) -> Option<&Commit> {
@@ -79,10 +96,18 @@ impl Studio {
                 .storage
                 .report(&stored)?
                 .ok_or_else(|| StudioError::NoSavedReport(stored.id.clone()))?;
+            let reported_at = report.reported_at;
             if let Findings::Change(report) = report.findings
                 && let Some(pull_request) = report.pr.clone()
             {
-                deliveries.add(Delivered { stored, report }, pull_request);
+                deliveries.add(
+                    Delivered {
+                        stored,
+                        reported_at,
+                        report,
+                    },
+                    pull_request,
+                );
             }
         }
         Ok(deliveries)

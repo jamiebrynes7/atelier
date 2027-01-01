@@ -16,10 +16,11 @@ use std::path::{Path, PathBuf};
 use atelier_core::beans;
 use atelier_core::checkout::{Refreshed, Root};
 use atelier_core::domain::agent;
+use atelier_core::domain::criteria::Criterion;
 use atelier_core::domain::passage::Passage;
 use atelier_core::domain::ticket::{self, Ticket};
 use atelier_core::domain::workstream;
-use atelier_core::domain::{kind as kinds, repository, worker};
+use atelier_core::domain::{criteria, kind as kinds, repository, worker};
 use atelier_core::storage::error::Unreadable;
 use atelier_core::storage::instructions::{self, Origin};
 use atelier_core::storage::repository as repository_files;
@@ -27,6 +28,8 @@ use atelier_core::storage::workstream::Stored as StoredWorkstream;
 use atelier_core::studio::Studio;
 use atelier_core::studio::cleanup::Cleaning;
 use atelier_core::studio::closing::MergedNotClosed;
+use atelier_core::studio::coverage::Coverage;
+use atelier_core::studio::error::StudioError;
 use atelier_core::studio::import::Summary;
 use atelier_core::studio::leases::{Lease, Leases, State};
 use atelier_core::studio::outcomes::ShownTicket;
@@ -76,6 +79,8 @@ struct TicketJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     merged_not_closed: Option<bool>,
     path: &'a Path,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uncovered_criteria: Option<Vec<criteria::Id>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -230,6 +235,7 @@ impl<'a> TicketJson<'a> {
             open_blockers: &stored.open_blockers,
             merged_not_closed: None,
             path: &stored.path,
+            uncovered_criteria: None,
             body: None,
             outcome: None,
         }
@@ -239,6 +245,19 @@ impl<'a> TicketJson<'a> {
         Self {
             body: Some(&stored.ticket.body),
             ..Self::summary(stored, leases)
+        }
+    }
+
+    fn with_coverage(
+        stored: &'a StoredTicket,
+        coverage: &Result<Option<Coverage>, StudioError>,
+        leases: &'a Leases,
+    ) -> Self {
+        let coverage = coverage.as_ref().ok().and_then(Option::as_ref);
+        let ids = |coverage: &Coverage| coverage.uncovered.iter().map(|item| item.id).collect();
+        Self {
+            uncovered_criteria: coverage.map(ids),
+            ..Self::full(stored, leases)
         }
     }
 }
@@ -292,6 +311,27 @@ pub(crate) fn unfinished(cleaning: &Cleaning) {
     skipped(&cleaning.unreadable);
     if let Some(error) = &cleaning.failure {
         eprintln!("atelier: could not archive the workspaces of the ticket: {error}");
+    }
+}
+
+pub(crate) fn uncovered(coverage: &Result<Option<Coverage>, StudioError>) -> &[Criterion] {
+    match coverage {
+        Ok(Some(coverage)) => &coverage.uncovered,
+        Ok(None) | Err(_) => &[],
+    }
+}
+
+pub(crate) fn coverage_caveats(coverage: &Result<Option<Coverage>, StudioError>) {
+    match coverage {
+        Ok(Some(Coverage { unreadable, .. })) => {
+            for unreadable in unreadable {
+                eprintln!("atelier: what a run says of the criteria is left out: {unreadable}");
+            }
+        }
+        Ok(None) => {}
+        Err(reason) => {
+            eprintln!("atelier: could not tell which criteria are covered: {reason}");
+        }
     }
 }
 
@@ -385,7 +425,7 @@ pub(crate) fn ticket_json(stored: &StoredTicket, leases: &Leases) -> io::Result<
 pub(crate) fn shown_ticket_json(shown: &ShownTicket, leases: &Leases) -> io::Result<()> {
     json(&TicketJson {
         outcome: shown.outcome.as_ref(),
-        ..TicketJson::full(&shown.stored, leases)
+        ..TicketJson::with_coverage(&shown.stored, &shown.coverage, leases)
     })
 }
 
@@ -473,7 +513,11 @@ pub(crate) fn workstreams_text(listing: &WorkstreamListing) -> io::Result<()> {
 }
 
 pub(crate) fn ticket_text(shown: &ShownTicket, leases: &Leases) -> io::Result<()> {
-    let ShownTicket { stored, outcome } = shown;
+    let ShownTicket {
+        stored,
+        outcome,
+        coverage,
+    } = shown;
     let fields = &stored.ticket.fields;
     let mut out = io::stdout().lock();
     writeln!(out, "{}  {}", stored.ticket.id, fields.title)?;
@@ -512,6 +556,11 @@ pub(crate) fn ticket_text(shown: &ShownTicket, leases: &Leases) -> io::Result<()
     }
     for criterion in fields.criteria.items() {
         writeln!(out, "  {}  {}", criterion.id, criterion.text)?;
+    }
+    let uncovered = uncovered(coverage);
+    if !uncovered.is_empty() {
+        let ids = uncovered.iter().map(|criterion| criterion.id);
+        writeln!(out, "not covered: {}", joined(ids))?;
     }
     match stored.ticket.body.trim() {
         "" => {}
