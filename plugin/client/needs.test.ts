@@ -79,7 +79,7 @@ test("a worker on another host has a row", () => {
   const ref = { kind: "agent", key: "second/w", hostId: "second", id: "w" } as const;
   const agents = [thread("a", { status: "running" }), agent("w", {}, { ref, ...requests("Round up?", 1_000) })];
   const [row] = needsIn(groupsOf(agents, { leases: [lease("a", "t-1")], runs: [run("t-1", "a", "w")] }));
-  assert.deepEqual([row?.text, row?.agent.ref.hostId], ["Round up?", "second"]);
+  assert.deepEqual([row?.text, row?.agent?.ref.hostId], ["Round up?", "second"]);
 });
 
 test("a thread's count tells which of its runs failed or need the user, and its own dot doesn't", () => {
@@ -101,4 +101,15 @@ test("a studio that hasn't answered yet has no rows, and one whose CLI fails has
   const worker = agent("w", { studio: "/work", run: "t-1-01", ticket: "t-1" }, FAILED);
   assert.deepEqual(rows([worker], null, true), []);
   assert.deepEqual(rows([worker], null), ["t-1 failed (Inbox)"]);
+});
+
+test("a run without a thread has a row with its place, next to the row of its worker", () => {
+  const groups = groupsOf([agent("w", {}, requests("Which one?", 1_000))], { runs: [run("t-1", null, "w")] });
+  const worker = groups.studios[0]!.workstreams[0]!.runs[0]!.agent;
+  const threadless = { directory: "/work", ticket: "t-1", title: "Parse epics", workstream: IMPORTER.id, worker, since: ago(60_000) };
+  const shown = needsIn(groups, [threadless]).map(({ text, place, state, agent }) => [text, place, state, agent?.ref.id]);
+  assert.deepEqual(shown, [
+    ["Parse epics has no thread", "Importer", "needs you", "w"],
+    ["Which one?", "Importer", "needs you", "w"],
+  ]);
 });

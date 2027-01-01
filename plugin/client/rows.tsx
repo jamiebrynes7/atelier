@@ -3,9 +3,12 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useRef } from "react";
 import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Standing } from "../shared/standing.ts";
+import type { Point } from "./menu/place.ts";
 import type { AgentState } from "./state.ts";
 
 export type Look = Pick<PluginSidebarViewProps, "theme" | "layout">;
+
+export type OnHold = (at: Point) => void;
 
 const RUNNING_BLUE = "#3b93e8";
 const ERROR_LINES = 3;
@@ -16,10 +19,6 @@ const DOT_COLUMN = 16;
 const GAP = 8;
 const INDENT = DOT_COLUMN + GAP;
 
-export function Row({ view, children }: { view: Look; children: ReactNode }) {
-  return <View style={[styles.row, heightOf(view)]}>{children}</View>;
-}
-
 interface PressableRowProps {
   view: Look;
   label: string;
@@ -27,7 +26,7 @@ interface PressableRowProps {
   expanded?: boolean;
   selected?: boolean;
   onPress: (() => void) | undefined;
-  onHold?: () => void;
+  onHold?: OnHold;
   trailing?: ReactNode;
   children: ReactNode;
 }
@@ -61,30 +60,34 @@ function Guides({ view, depth }: { view: Look; depth: number }) {
   ));
 }
 
-function useHold(open: (() => void) | undefined): object {
+function useHold(open: OnHold | undefined): object {
   const heldAt = useRef<Point | null>(null);
   if (!open) return {};
   return {
     onLongPress({ nativeEvent }: GestureResponderEvent) {
-      heldAt.current = nativeEvent;
+      heldAt.current = pointOf(nativeEvent);
     },
     onPressOut({ nativeEvent }: GestureResponderEvent) {
-      if (heldAt.current && isNear(heldAt.current, nativeEvent)) open();
+      if (heldAt.current && isNear(heldAt.current, pointOf(nativeEvent))) open(heldAt.current);
       heldAt.current = null;
     },
-    onContextMenu(event: { preventDefault(): void; nativeEvent: { pointerType?: string } }) {
+    onContextMenu(event: { preventDefault(): void; nativeEvent: PagePoint & { pointerType?: string } }) {
       event.preventDefault();
-      if (event.nativeEvent.pointerType !== "touch") open();
+      if (event.nativeEvent.pointerType !== "touch") open(pointOf(event.nativeEvent));
     },
   };
 }
 
-type Point = Pick<GestureResponderEvent["nativeEvent"], "pageX" | "pageY">;
+type PagePoint = Pick<GestureResponderEvent["nativeEvent"], "pageX" | "pageY">;
 
 const HELD_WITHIN = 6;
 
+function pointOf({ pageX, pageY }: PagePoint): Point {
+  return { x: pageX, y: pageY };
+}
+
 function isNear(from: Point, to: Point): boolean {
-  return Math.hypot(to.pageX - from.pageX, to.pageY - from.pageY) <= HELD_WITHIN;
+  return Math.hypot(to.x - from.x, to.y - from.y) <= HELD_WITHIN;
 }
 
 interface CountButtonProps {
@@ -184,15 +187,17 @@ export function Count({ view, value }: { view: Look; value: number }) {
   return <Text style={mutedText(view)}>{value}</Text>;
 }
 
-export function Heading({ view, text }: { view: Look; text: string }) {
-  return (
+export function Heading({ view, text, onHold }: { view: Look; text: string; onHold?: OnHold }) {
+  const hold = useHold(onHold);
+  const heading = (
     <Text accessibilityRole="header" numberOfLines={1} style={[styles.heading, mutedText(view)]}>
       {text}
     </Text>
   );
+  return onHold ? <Pressable {...hold}>{heading}</Pressable> : heading;
 }
 
-export function LargeHeading({ view, text, lines = 1, onHold }: { view: Look; text: string; lines?: number; onHold?: () => void }) {
+export function LargeHeading({ view, text, lines = 1, onHold }: { view: Look; text: string; lines?: number; onHold?: OnHold }) {
   const hold = useHold(onHold);
   const heading = (
     <Text

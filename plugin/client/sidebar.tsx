@@ -1,43 +1,104 @@
-import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
-import { ScrollView } from "@getpaseo/plugin/client/ui";
+import { type PluginSidebarViewProps, useAgents, useHosts, usePaseo } from "@getpaseo/plugin/client";
+import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { NeedsYou, OtherAgents, SectionRows } from "./agent-rows.tsx";
+import { type HoldOn, NeedsYou, OtherAgents, SectionRows } from "./agent-rows.tsx";
 import { grouped } from "./grouping.ts";
 import { useListedAgents, useNow, useSections, useStudios } from "./hooks.ts";
+import { type Action, entriesFor, type Target } from "./menu/entries.ts";
+import { Menu } from "./menu/menu.tsx";
+import type { Point } from "./menu/place.ts";
 import { INBOX, needsIn } from "./needs.ts";
-import { Count, ErrorLine, Heading, LargeHeading, Row, Rule, Title } from "./rows.tsx";
+import { Count, ErrorLine, Heading, LargeHeading, PressableRow, Rule, Title } from "./rows.tsx";
+import { threadlessRuns } from "./threadless.ts";
+import { archiveAll } from "./threads/archive.ts";
+import type { ThreadJobs } from "./threads/jobs.ts";
+import { StopDialog } from "./threads/stop-dialog.tsx";
 
-export function Sidebar(view: PluginSidebarViewProps) {
+const withoutThread = threadlessRuns();
+
+export function Sidebar({ jobs, ...view }: PluginSidebarViewProps & { jobs: ThreadJobs }) {
   const agents = useListedAgents();
   const known = useStudios();
   const sections = useSections();
-  const groups = grouped(agents, known.studios, useNow());
+  const now = useNow();
+  const refs = useAgents();
+  const hosts = useHosts();
+  const [menu, setMenu] = useState<{ target: Target; at: Point } | null>(null);
+  const { stopping } = useSyncExternalStore(jobs.subscribe, jobs.current);
+  const act = useActions(jobs);
+  const groups = grouped(agents, known.studios, now);
+  const threadless = withoutThread(known.studios, { listed: agents, refs, hosts }, now);
   const { studios, others } = groups;
+  const holdOn: HoldOn = (target) => (at) => setMenu({ target, at });
+  const entries = menu ? entriesFor(menu.target, groups, threadless, jobs.busyWith) : [];
+  const closeMenu = () => setMenu(null);
   return (
     <ScrollView>
       {known.error !== null && <ErrorLine view={view} text={known.error} />}
       {sections.error !== null && <ErrorLine view={view} text={sections.error} />}
-      <NeedsYou view={view} rows={needsIn(groups)} />
-      {studios.map(({ of: { studio, heading, error, overview }, workstreams, inbox }) => (
-        <View key={studio.directory}>
-          {heading !== null && <LargeHeading view={view} text={heading} />}
-          {error !== null && <ErrorLine view={view} text={error} />}
-          {workstreams.map((workstream) => (
-            <View key={workstream.id}>
-              <Heading view={view} text={workstream.title} />
-              <SectionRows view={view} sections={sections} section={workstream} depth={0} />
-            </View>
-          ))}
-          {workstreams.length > 0 && <Rule view={view} />}
-          <Row view={view}>
-            <Title view={view} text={INBOX} />
-            {overview !== null && <Count view={view} value={overview.inbox_drafts} />}
-          </Row>
-          <SectionRows view={view} sections={sections} section={inbox} depth={1} />
-        </View>
-      ))}
+      <NeedsYou view={view} rows={needsIn(groups, threadless)} holdOn={holdOn} />
+      {studios.map(({ of: { studio, heading, error, overview }, workstreams, inbox }) => {
+        const holdOnSection = (workstream: string | null) => holdOn({ kind: "section", directory: studio.directory, workstream });
+        return (
+          <View key={studio.directory}>
+            {heading !== null && <LargeHeading view={view} text={heading} />}
+            {error !== null && <ErrorLine view={view} text={error} />}
+            {workstreams.map((workstream) => (
+              <View key={workstream.id}>
+                <Heading view={view} text={workstream.title} onHold={holdOnSection(workstream.id)} />
+                <SectionRows view={view} sections={sections} section={workstream} depth={0} holdOn={holdOn} />
+              </View>
+            ))}
+            {workstreams.length > 0 && <Rule view={view} />}
+            <PressableRow view={view} label={INBOX} onPress={undefined} onHold={holdOnSection(null)}>
+              <Title view={view} text={INBOX} />
+              {overview !== null && <Count view={view} value={overview.inbox_drafts} />}
+            </PressableRow>
+            <SectionRows view={view} sections={sections} section={inbox} depth={1} holdOn={holdOn} />
+          </View>
+        );
+      })}
       {studios.length > 1 && <Rule view={view} />}
       <OtherAgents view={view} sections={sections} agents={others} />
+      {menu && entries.length > 0 && (
+        <Menu
+          view={view}
+          at={menu.at}
+          entries={entries}
+          onClose={closeMenu}
+          onChoose={(action) => {
+            closeMenu();
+            act(action);
+          }}
+        />
+      )}
+      {stopping && <StopDialog view={view} stopping={stopping} jobs={jobs} />}
     </ScrollView>
   );
+}
+
+function useActions(jobs: ThreadJobs): (action: Action) => void {
+  const toast = useToast();
+  const paseo = usePaseo();
+  const { notices } = useSyncExternalStore(jobs.subscribe, jobs.current);
+  useEffect(() => {
+    if (notices.length === 0) return;
+    for (const { text, tone } of jobs.takeNotices()) {
+      if (tone === "error") toast.error(text);
+      else toast.show(text, { variant: tone });
+    }
+  }, [jobs, notices, toast]);
+  return (action) => {
+    switch (action.kind) {
+      case "archive":
+        return void archiveAll(action.threads, ({ agent }) => paseo.agents.ref(agent.ref).archive()).then((failure) => failure && jobs.notify(failure));
+      case "ask to stop": {
+        const { directory, thread, runs } = action;
+        return jobs.askToStop({ directory, thread: thread.agent.ref.id, title: thread.title, runs: runs.map(({ id, title }) => ({ id, title })) });
+      }
+      case "start job":
+        return void jobs.start(action.job, action.title);
+    }
+  };
 }

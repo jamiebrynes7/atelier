@@ -29,6 +29,14 @@ export const overview = z.object({
 export type Overview = z.output<typeof overview>;
 export type Stage = Overview["runs"][number]["stage"];
 
+export function unfinishedRunsOf(thread: string, { runs }: Overview): Overview["runs"] {
+  return runs.filter((run) => run.thread === thread && isUnfinished(run));
+}
+
+export function isUnfinished({ stage }: { stage: Stage }): boolean {
+  return stage !== "accepted";
+}
+
 export const listStudios = defineRpc({
   name: "studios.list",
   input: z.object({}),

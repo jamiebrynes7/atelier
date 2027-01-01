@@ -4,27 +4,31 @@ import { OTHER_AGENTS } from "../shared/sections.ts";
 import type { ListedAgent } from "./agents.ts";
 import { dotOf, type Run, runsThat, type Section, spoken, type Thread } from "./grouping.ts";
 import type { useSections } from "./hooks.ts";
+import type { Target } from "./menu/entries.ts";
 import type { NeedRow } from "./needs.ts";
-import { Chevron, Count, CountButton, Dot, Heading, Place, PressableRow, Subtitle, Title, TwoLines } from "./rows.tsx";
+import { Chevron, Count, CountButton, Dot, Heading, type OnHold, Place, PressableRow, Subtitle, Title, TwoLines } from "./rows.tsx";
 import { stateOf } from "./state.ts";
+
+export type HoldOn = (target: Target) => OnHold;
 
 interface Props {
   view: PluginSidebarViewProps;
   sections: ReturnType<typeof useSections>;
 }
 
-export function NeedsYou({ view, rows }: { view: PluginSidebarViewProps; rows: readonly NeedRow[] }) {
+export function NeedsYou({ view, rows, holdOn }: { view: PluginSidebarViewProps; rows: readonly NeedRow[]; holdOn: HoldOn }) {
   if (rows.length === 0) return null;
   return (
     <View>
       <Heading view={view} text="Needs you" />
-      {rows.map(({ agent, state, text, place }) => (
+      {rows.map(({ key, agent, state, text, place, threadless }) => (
         <PressableRow
-          key={agent.ref.key}
+          key={key}
           view={view}
           label={`${text}, ${place}, ${state}`}
-          selected={isActive(view, agent)}
-          onPress={() => view.navigation.openAgent(agent.ref)}
+          selected={agent !== null && isActive(view, agent)}
+          onPress={agent ? () => view.navigation.openAgent(agent.ref) : undefined}
+          onHold={threadless ? holdOn({ kind: "threadless", directory: threadless.directory, ticket: threadless.ticket }) : undefined}
         >
           <TwoLines
             first={
@@ -41,11 +45,11 @@ export function NeedsYou({ view, rows }: { view: PluginSidebarViewProps; rows: r
   );
 }
 
-export function SectionRows({ view, sections, section, depth }: Props & { section: Section; depth: number }) {
+export function SectionRows({ view, sections, section, depth, holdOn }: Props & { section: Section; depth: number; holdOn: HoldOn }) {
   return (
     <>
       {section.threads.map((thread) => (
-        <ThreadRow key={thread.agent.ref.key} view={view} sections={sections} thread={thread} depth={depth} />
+        <ThreadRow key={thread.agent.ref.key} view={view} sections={sections} thread={thread} depth={depth} holdOn={holdOn} />
       ))}
       {section.runs.map((run) => (
         <RunRow key={run.id} view={view} run={run} depth={depth} />
@@ -54,7 +58,7 @@ export function SectionRows({ view, sections, section, depth }: Props & { sectio
   );
 }
 
-function ThreadRow({ view, sections, thread, depth }: Props & { thread: Thread; depth: number }) {
+function ThreadRow({ view, sections, thread, depth, holdOn }: Props & { thread: Thread; depth: number; holdOn: HoldOn }) {
   const { agent, title, state, runs } = thread;
   const isExpanded = sections.isExpanded(agent.ref.id);
   const failed = runsThat("failed", runs);
@@ -68,6 +72,7 @@ function ThreadRow({ view, sections, thread, depth }: Props & { thread: Thread; 
         depth={depth}
         selected={isActive(view, agent)}
         onPress={() => view.navigation.openAgent(agent.ref)}
+        onHold={holdOn({ kind: "thread", key: agent.ref.key })}
         trailing={
           runs.length > 0 && (
             <CountButton

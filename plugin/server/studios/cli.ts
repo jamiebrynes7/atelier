@@ -12,6 +12,17 @@ interface Question<Schema extends z.ZodType> {
   operands?: readonly string[];
   prints: Schema;
   what: string;
+  patienceMs?: number;
+}
+
+export interface Ended<Value> {
+  value: Value;
+  trouble: string | null;
+}
+
+interface Printed {
+  output: string;
+  failure: CliFailure | null;
 }
 
 export class CliFailure extends Error {
@@ -31,26 +42,38 @@ export async function ask<Schema extends z.ZodType>(question: Question<Schema>):
   }
 }
 
-export async function call<Schema extends z.ZodType>({ studio, args, operands = [], prints, what }: Question<Schema>): Promise<z.output<Schema>> {
-  const printed = await run([...args, "--json", "--studio", studio, ...(operands.length > 0 ? ["--", ...operands] : [])]);
+export async function call<Schema extends z.ZodType>(question: Question<Schema>): Promise<z.output<Schema>> {
+  const { output, failure } = await run(question);
+  if (failure) throw failure;
+  return readable(output, question);
+}
+
+export async function callToItsEnd<Schema extends z.ZodType>(question: Question<Schema>): Promise<Ended<z.output<Schema>>> {
+  const { output, failure } = await run(question);
+  if (failure && (failure.mayHaveWorked || output.trim() === "")) throw failure;
+  return { value: readable(output, question), trouble: failure && failure.message };
+}
+
+function readable<Schema extends z.ZodType>(output: string, { prints, what }: Question<Schema>): z.output<Schema> {
   try {
-    return prints.parse(JSON.parse(printed));
+    return prints.parse(JSON.parse(output));
   } catch {
     throw new CliFailure(`${PROGRAM} printed ${what} that can't be read`, { mayHaveWorked: true });
   }
 }
 
-function run(args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(PROGRAM, args, { timeout: TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout, stderr) => {
-      if (error) reject(new CliFailure(reasonFor(error, stderr), { mayHaveWorked: Boolean(error.killed || error.signal) }));
-      else resolve(stdout);
+function run({ studio, args, operands = [], patienceMs = TIMEOUT_MS }: Question<z.ZodType>): Promise<Printed> {
+  const all = [...args, "--json", "--studio", studio, ...(operands.length > 0 ? ["--", ...operands] : [])];
+  return new Promise((resolve) => {
+    execFile(PROGRAM, all, { timeout: patienceMs, killSignal: "SIGKILL", maxBuffer: MAX_OUTPUT_BYTES }, (error, output, stderr) => {
+      const failure = error && new CliFailure(reasonFor(error, stderr, patienceMs), { mayHaveWorked: Boolean(error.killed || error.signal) });
+      resolve({ output, failure });
     });
   });
 }
 
-function reasonFor(error: { code?: string | number | null; killed?: boolean; message: string }, stderr: string): string {
+function reasonFor(error: { code?: string | number | null; killed?: boolean; message: string }, stderr: string, patienceMs: number): string {
   if (error.code === "ENOENT") return `${PROGRAM} is not on the PATH of Paseo's daemon`;
-  if (error.killed) return `${PROGRAM} took longer than ${TIMEOUT_MS / 1000} seconds`;
+  if (error.killed) return `${PROGRAM} took longer than ${patienceMs / 1000} seconds`;
   return stderr.trim() || error.message;
 }

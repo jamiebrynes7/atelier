@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentToolDefinition, PluginServerContext } from "@getpaseo/plugin/server";
 import { withTools } from "../tools/index.ts";
-import { messageOf } from "./errors.ts";
+import { messageOf } from "../errors.ts";
 import { CAPTURE_TOOL } from "./tool.ts";
 import { createHiddenWorkspace, newWorkspaceId } from "./workspace.ts";
 

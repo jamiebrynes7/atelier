@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { messageOf } from "./errors.ts";
+import { messageOf } from "../errors.ts";
 
 const CREATED_ALL_THE_SAME = "Projectless workspaces require a newer client";
 

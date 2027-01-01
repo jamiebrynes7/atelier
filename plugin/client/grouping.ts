@@ -1,5 +1,5 @@
-import { runStanding, type Standing, threadStanding } from "../shared/standing.ts";
-import type { Overview, Studio } from "../shared/studios.ts";
+import { isFinished, runStanding, type Standing, threadStanding } from "../shared/standing.ts";
+import { isUnfinished, type Overview, type Studio } from "../shared/studios.ts";
 import type { Titles } from "../shared/titles.ts";
 import type { ListedAgent } from "./agents.ts";
 
@@ -18,12 +18,15 @@ export type Run = Worked & {
   title: string;
   repository: string | null;
   host: string | null;
+  isUnfinished: boolean;
+  directory: string;
 };
 
 export type Thread = Standing & {
   agent: ListedAgent;
   title: string;
   runs: Run[];
+  isFinished: boolean;
 };
 
 export interface Section {
@@ -116,7 +119,7 @@ function recordedRuns(studio: KnownStudio, { runs }: Overview, agents: readonly 
     const worked: Worked = agent
       ? { agent, ...runStanding(agent, { title: ticket.title, stage }, now) }
       : { agent: null, state: worker === null ? "starting" : "unreachable", need: null };
-    return { studio, workstream, thread, run: { id, ticket: ticket.id, title: ticket.title, repository, host, ...worked } };
+    return { studio, workstream, thread, run: { id, ticket: ticket.id, title: ticket.title, repository, host, directory: studio.studio.directory, isUnfinished: isUnfinished({ stage }), ...worked } };
   });
 }
 
@@ -126,13 +129,13 @@ function labelledRuns(studio: KnownStudio, agents: readonly ListedAgent[], now: 
     if (id === undefined || ticket === undefined || directory !== studio.studio.directory) return [];
     const title = studio.titles.tickets[ticket] ?? ticket;
     const standing = runStanding(agent, { title, stage: null }, now);
-    return [{ studio, workstream, thread, run: { id, ticket, title, repository, host: null, agent, ...standing } }];
+    return [{ studio, workstream, thread, run: { id, ticket, title, repository, host: null, directory: studio.studio.directory, isUnfinished: true, agent, ...standing } }];
   });
 }
 
 function threadOf({ studio, workstream, agent, title, holdsLease, runs }: Holder, now: number): PlacedThread {
   const standing = threadStanding(agent, { title, holdsLease, hasRuns: runs.length > 0 }, now);
-  return { studio, workstream, thread: { agent, title, runs, ...standing } };
+  return { studio, workstream, thread: { agent, title, runs, isFinished: isFinished(agent, holdsLease), ...standing } };
 }
 
 function holderOf(agent: ListedAgent, studios: readonly KnownStudio[]): Holder | null {

@@ -1,10 +1,11 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
 export interface Failure {
   fails: string;
+  prints?: object;
   isKilled?: boolean;
 }
 
@@ -16,7 +17,7 @@ export class FakeStudio {
   }
 
   static async create(t: TestContext): Promise<FakeStudio> {
-    const studio = new FakeStudio(await mkdtemp(path.join(tmpdir(), "atelier-")));
+    const studio = new FakeStudio(await realpath(await mkdtemp(path.join(tmpdir(), "atelier-"))));
     const { PATH } = process.env;
     process.env.PATH = studio.path("bin");
     t.after(() => {
@@ -44,9 +45,12 @@ export class FakeStudio {
 
   async answer(answers: Record<string, object | Failure>) {
     await this.install(`
-      const answer = ${JSON.stringify(answers)}[process.argv.slice(2, 4).join(" ")];
+      const studio = process.argv.indexOf("--studio") + 1;
+      const isOther = studio > 0 && process.argv[studio] !== ${JSON.stringify(this.root)};
+      const answer = isOther ? { fails: "no such studio" } : ${JSON.stringify(answers)}[process.argv.slice(2, 4).join(" ")];
       if (answer.fails) console.error(answer.fails);
-      else console.log(JSON.stringify(answer));
+      const printed = answer.fails ? answer.prints : answer;
+      if (printed) console.log(JSON.stringify(printed));
       if (answer.isKilled) process.kill(process.pid, "SIGKILL");
       process.exitCode = answer.fails ? 1 : 0;`);
   }

@@ -37,7 +37,7 @@ function host() {
     },
     subscribe(_: object, { id }: { id: string }, push: Listener, { onClosed }: { onClosed(closed: { error?: Error }): void }) {
       outcomes.set(id, { push, close: (error) => onClosed({ error }) });
-      return { ready: Promise.resolve() };
+      return Object.assign(() => {}, { ready: Promise.resolve() });
     },
   } as unknown as PluginClientContext;
   const looks = {
@@ -61,8 +61,10 @@ test("each idea has its own pill in the chat where it was typed", async (t) => {
   await settled();
   assert.deepEqual(started, ["first\nline", "second"]);
   outcomes.get("second")!.push(written("The second"));
+  await settled();
   assert.deepEqual(titles(), ["Writing up your idea…", "The second"]);
   outcomes.get("first\nline")!.push({ status: "not filed", reason: "no studio", mayBeFiled: false });
+  await settled();
   assert.deepEqual(titles(), ["Idea not filed", "The second"]);
 });
 
@@ -82,6 +84,7 @@ test("a host that can't be reached leaves the idea in its pill, and sends the us
   type("second");
   await settled();
   outcomes.get("second")!.close();
+  await settled();
   assert.deepEqual(titles(), ["Idea not filed", "Idea not filed"]);
   for (const [index, text] of ["first", "second"].entries()) {
     const pill = state.opened[index]!;

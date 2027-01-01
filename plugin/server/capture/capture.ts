@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Outcome } from "../../shared/capture.ts";
 import { call } from "../studios/cli.ts";
 import { studiosAmong } from "../studios/find.ts";
-import { messageOf } from "./errors.ts";
+import { messageOf } from "../errors.ts";
 import { Filing } from "./filing.ts";
 import { captureTool, type Choices, promptFor } from "./tool.ts";
 import type { Writers } from "./writer.ts";
