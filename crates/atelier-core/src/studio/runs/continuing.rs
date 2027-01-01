@@ -39,12 +39,7 @@ impl Studio {
         let runs = self.storage.runs_of(ticket)?;
         let stored = self.storage.ticket(ticket)?.ticket;
         check_continuable(&stored, &earlier, &runs, thread)?;
-        let kind = self
-            .kind_of(&stored)
-            .map_err(|unknown| StudioError::ContinuesUnknownKind {
-                run: args.run.clone(),
-                unknown,
-            })?;
+        let kind = self.kind_to_continue(&stored, &earlier)?;
         self.answered_blockers(&stored)?;
         self.check_ci_runs(args, &earlier, &runs)?;
         let worker = match &earlier.run.worker {

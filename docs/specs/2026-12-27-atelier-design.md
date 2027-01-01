@@ -70,6 +70,17 @@ Status: approved
 >   can be made ready or start a run, but a run that was open goes on and lands.
 > - An import makes bugs and features of beans of these types. Other open beans become ideas.
 
+> **Changed on 2027-01-01, with kinds of a studio's own:** the kinds above are the built-in ones.
+>
+> - A folder `kinds/<name>/` in the studio defines a kind, with `config.toml` (`description` and `delivers`),
+>   `ready.md` and `work.md`. Named like a built-in kind, it replaces only the files that it has. It can't
+>   change what that kind delivers, and `idea` can't be replaced.
+> - A kind picks one of the two lifecycles and can't define one. Nothing in its texts is enforced.
+> - The files are read as they are, committed or not. A broken kind is refused wherever it is used and never
+>   falls back to the built-in one, but what is open can still be reported, accepted and merged.
+> - If a kind changes what it delivers, a ticket that had runs goes by its newest one, and starts no other. Its
+>   open run can still be continued, without the kind's text.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.

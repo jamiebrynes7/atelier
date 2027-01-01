@@ -3,6 +3,7 @@ use std::io;
 use atelier_core::domain::agent;
 use atelier_core::domain::passage;
 use atelier_core::storage::error::Error;
+use atelier_core::storage::kind::Unusable;
 use atelier_core::studio::error::StudioError;
 use thiserror::Error;
 
@@ -55,11 +56,25 @@ fn hint(error: &StudioError) -> &'static str {
         StudioError::NoProvider(_) => {
             "; set `provider` under [worker] in the repository's config.toml or the studio's atelier.toml, and commit it"
         }
-        StudioError::UnknownKind(_) => "; `atelier kind list` describes them",
+        StudioError::UnusableKind(Unusable::Unknown { .. }) => {
+            "; `atelier kind list` describes them"
+        }
         StudioError::NoKind(_)
         | StudioError::NothingToDeliver { .. }
-        | StudioError::TicketOfUnknownKind { .. } => {
+        | StudioError::TicketOfUnusableKind {
+            reason: Unusable::Unknown { .. },
+            ..
+        } => {
             "; set one with `atelier ticket edit <ticket> --kind <name>`, from those that `atelier kind list` describes"
+        }
+        StudioError::TicketOfUnusableKind {
+            reason: Unusable::Broken { .. },
+            ..
+        } => {
+            "; correct the kind, or set another kind with `atelier ticket edit <ticket> --kind <name>`"
+        }
+        StudioError::DeliverableChanged { .. } => {
+            ", or set another kind with `atelier ticket edit <ticket> --kind <name>`"
         }
         StudioError::OutcomeNeeded(_) => "; name the file that holds it with --outcome",
         StudioError::CiKeepsFailing { .. } => "; once they agreed, continue again with --approved",

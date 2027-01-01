@@ -72,7 +72,7 @@ impl Studio {
         let reserved = self.once_there_is_room(None, |change| {
             let ticket = change.ticket(id)?.ticket;
             check_dispatch(&ticket, thread)?;
-            if ticket.fields.kind.as_ref() != Some(&kind.name) {
+            if ticket.fields.kind.as_ref() != Some(&kind.kind.name) {
                 return Err(StudioError::KindChanged(ticket.id));
             }
             refuse_open(&args.repository, &self.storage.runs_of(id)?)?;

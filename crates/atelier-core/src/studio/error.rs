@@ -1,9 +1,10 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use thiserror::Error;
 
 use crate::checkout;
+use crate::domain::kind::Deliverable;
 use crate::domain::report::Problems;
 use crate::domain::repository::{Branch, Commit, MergeMethod, PullRequest};
 use crate::domain::run::{self, FailedDispatch};
@@ -15,6 +16,7 @@ use crate::paseo;
 use crate::paseo::{chat, labels, plugin};
 use crate::storage;
 use crate::storage::host::settings_file;
+use crate::storage::kind::Unusable;
 use crate::studio::import;
 use crate::studio::outside::Source;
 use crate::studio::slots::Occupant;
@@ -122,18 +124,22 @@ pub enum StudioError {
         status: ticket::Status,
     },
     #[error(transparent)]
-    UnknownKind(#[from] kind::Unknown),
-    #[error("the kind of {id} is not known, so no work on it can start: {unknown}")]
-    TicketOfUnknownKind {
-        id: ticket::Id,
-        unknown: kind::Unknown,
-    },
+    UnusableKind(#[from] Unusable),
+    #[error("the kind of {id} can't be used, so no work on it can start: {reason}")]
+    TicketOfUnusableKind { id: ticket::Id, reason: Unusable },
     #[error(
-        "{run} can't be continued, because the kind of its ticket is not known: {unknown}; finish it as it is, or end it and then give the ticket another kind"
+        "{run} can't be continued, because the kind of its ticket can't be used: {reason}; correct or restore the kind, finish the run as it is, or end it and then give the ticket another kind"
     )]
-    ContinuesUnknownKind {
-        run: run::Id,
-        unknown: kind::Unknown,
+    ContinuesUnusableKind { run: run::Id, reason: Unusable },
+    #[error(
+        "the earlier runs of {id} delivered `{before}`, but its kind `{kind}` now delivers `{now}`, so no work on it can start; restore `delivers` in {}", file.display()
+    )]
+    DeliverableChanged {
+        id: ticket::Id,
+        kind: kind::Name,
+        file: PathBuf,
+        before: Deliverable,
+        now: Deliverable,
     },
     #[error("{0} has no kind, which it needs before work on it can start")]
     NoKind(ticket::Id),
@@ -147,9 +153,10 @@ pub enum StudioError {
         "{id} can't change to the kind `{kind}`, which doesn't deliver the same: only a draft that never had a run can do that"
     )]
     DeliverySettled { id: ticket::Id, kind: kind::Name },
-    #[error("the work text of the kind `{kind}` can't be used: {reason}")]
+    #[error("the work text of the kind `{kind}` can't be used: {}{reason}", prefix(file.as_deref()))]
     WorkText {
         kind: kind::Name,
+        file: Option<PathBuf>,
         reason: instructions::Invalid,
     },
     #[error("{0} delivers an answer and no code to review, so it takes no review level")]
@@ -366,6 +373,10 @@ pub enum StudioError {
     },
     #[error("could not read the clock: {0}")]
     Clock(#[from] jiff::Error),
+}
+
+fn prefix(file: Option<&Path>) -> String {
+    file.map_or_else(String::new, |file| format!("{}: ", file.display()))
 }
 
 fn way_on(kind: run::Kind) -> &'static str {

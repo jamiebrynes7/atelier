@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+use crate::domain::kind::definition::{NotDefinable, Problem};
 use crate::domain::repository::InvalidName;
 use crate::domain::text::InvalidLine;
 use crate::domain::{id, instructions};
@@ -78,6 +79,10 @@ pub enum Malformed {
     Setting(InvalidLine),
     #[error(transparent)]
     Instructions(instructions::Invalid),
+    #[error("its folder can't define a kind: {0}")]
+    KindName(NotDefinable),
+    #[error(transparent)]
+    Kind(Problem),
     #[error("the record is invalid: {0}")]
     Record(serde_json::Error),
 }
