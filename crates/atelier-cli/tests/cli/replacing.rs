@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use crate::dispatcher::{ALICE, BOB, CONTEXT, Dispatcher, STUDIO, sandbox, wait_until};
 use crate::github::{Fault as GitHubFault, HEAD};
 use crate::paseo::{ARCHIVED_AT, Agent, Fault};
-use crate::support::{Sandbox, stderr_of_refused, stdout_of};
+use crate::reconcile::trouble_shape;
+use crate::support::{Sandbox, shape_of, stderr_of_refused, stdout_of};
 use crate::worker::{PR, Worker, change, probe};
 
 const WORKSPACE: &str = "wks_studio";
@@ -26,6 +27,10 @@ fn studio() -> Sandbox {
     });
     sandbox.paseo.change(ALICE, &settings);
     sandbox
+}
+
+fn contract() -> Value {
+    serde_json::from_str(include_str!("../../../../plugin/contract.json")).unwrap()
 }
 
 fn archive(sandbox: &Sandbox, thread: &str) {
@@ -197,7 +202,9 @@ fn an_answer_that_nobody_checked_gets_a_new_thread() {
     worker.reports(1, &probe("answered"));
     sandbox.paseo.end_turn(&worker.agent);
     archive(&sandbox, ALICE);
-    let thread = replacement(&reconcile(&sandbox));
+    let reconciled = reconcile(&sandbox);
+    assert_eq!(shape_of(&reconciled), shape_of(&contract()["reconciled"]));
+    let thread = replacement(&reconciled);
     assert_eq!(holder(&sandbox, &dispatcher.ticket), *thread);
     let message = first_message(&sandbox);
     assert!(message.contains("a probe in site"), "{message}");
@@ -434,7 +441,9 @@ fn without_knowing_the_runs_of_a_ticket_no_lease_of_its_thread_is_removed() {
         archive(&sandbox, ALICE);
         let output = sandbox.atelier(&["reconcile", "--json"]).output().unwrap();
         let reconciled: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(reconciled["not_replaced"][0]["thread"], ALICE, "{path}");
+        let not_replaced = &reconciled["not_replaced"][0];
+        assert_eq!(not_replaced["thread"], ALICE, "{path}");
+        assert_eq!(shape_of(not_replaced), trouble_shape("not_replaced"));
         assert_eq!(reconciled["corrected"], json!([]), "{path}");
         assert_eq!(holder(&sandbox, &idle.ticket), ALICE, "{path}");
         sandbox.write(path, &content);

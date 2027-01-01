@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::dispatcher::{ALICE, BOB, Dispatcher, sandbox, wait_until};
 use crate::github::{Fault as GitHubFault, HEAD, MERGED_AT, NEWER};
 use crate::paseo::{Agent, Fault};
-use crate::support::{Sandbox, stdout_of};
+use crate::support::{Sandbox, shape_of, stdout_of};
 use crate::worker::{PR, Worker, change, probe};
 
 const OTHER_PR: &str = "https://github.com/me/other-1/pull/7";
@@ -56,6 +56,12 @@ fn assert_only_listed_again(sandbox: &Sandbox, first: &Value) {
     assert_eq!(sandbox.commits(), commits);
     assert_eq!(second["corrected"], json!([]));
     assert_eq!(second["findings"], first["findings"]);
+}
+
+pub fn trouble_shape(of: &str) -> Value {
+    let contract = include_str!("../../../../plugin/contract.json");
+    let contract: Value = serde_json::from_str(contract).unwrap();
+    shape_of(&contract["reconcile_troubles"][of])
 }
 
 fn deliver(worker: &Worker, pr: &str) {
@@ -111,11 +117,11 @@ impl Dispatcher<'_> {
         start.wait().unwrap();
     }
 
-    fn interrupt_start(&self, command: &str) {
+    pub fn interrupt_start(&self, command: &str) {
         self.interrupt(&self.args(&[]), command);
     }
 
-    fn finish_after_all(&self, command: &str) {
+    pub fn finish_after_all(&self, command: &str) {
         let paseo = &self.sandbox.paseo;
         let state = || (paseo.workspaces(), paseo.agents_in_workspaces().len());
         let before = state();
@@ -611,7 +617,9 @@ fn a_worker_that_cannot_be_looked_at_is_not_taken_for_gone() {
     sandbox.paseo.fail_with(Fault::Refusing("ls"));
     let (reconciled, _) = reconcile_with_trouble(&sandbox);
     assert_eq!(found(&reconciled).len(), 0);
-    assert_eq!(reconciled["unchecked"][0]["source"], "paseo");
+    let unchecked = &reconciled["unchecked"][0];
+    assert_eq!(unchecked["source"], "paseo");
+    assert_eq!(shape_of(unchecked), trouble_shape("unchecked"));
 }
 
 #[test]
@@ -638,6 +646,7 @@ fn a_correction_that_failed_is_an_error_and_named() {
     let (reconciled, errors) = reconcile_with_trouble(&sandbox);
     let failed = &reconciled["failed"][0];
     assert_eq!(failed["ticket"], *dispatcher.ticket);
+    assert_eq!(shape_of(failed), trouble_shape("failed"));
     assert_eq!(failed["attempt"], "remove_lease");
     assert_eq!(reconciled["corrected"], json!([]));
     assert!(errors.contains("refused by the hook"), "{errors}");

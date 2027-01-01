@@ -17,6 +17,7 @@ pub mod reports;
 pub mod repositories;
 pub mod runs;
 pub mod slots;
+pub mod stopping;
 pub mod threads;
 pub mod tickets;
 pub mod triage;

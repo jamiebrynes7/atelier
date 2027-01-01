@@ -72,6 +72,13 @@ pub struct Ended {
 }
 
 #[derive(Debug)]
+pub(crate) struct GivenUp {
+    pub(crate) outcome: Outcome,
+    pub(crate) earlier: Vec<run::Id>,
+    pub(crate) pull_request: Option<LeftOpen>,
+}
+
+#[derive(Debug)]
 pub struct LeftOpen {
     pub address: Address,
     pub unsure: Option<StudioError>,
@@ -94,15 +101,7 @@ impl Studio {
             reason: Some(args.reason.clone()),
             ..End::new(now()?, args.verdict.into())
         };
-        let took_over = stored.run.worker.is_some();
-        let earlier = match args.verdict {
-            Verdict::Abandoned if !took_over => Vec::new(),
-            Verdict::Abandoned | Verdict::Rejected => end_earlier(&mut change, &line, &end),
-        };
-        let mut run = stored.run.clone();
-        let ended = run.finish(id, end);
-        change.record(id.ticket.clone(), ended);
-        change.save_run(id.clone(), run);
+        let earlier = end_line(&mut change, &line, &stored, end);
         if args.verdict == Verdict::Rejected {
             return_to_draft(&mut change, &id.ticket)?;
         }
@@ -114,6 +113,40 @@ impl Studio {
             ticket: self.ticket(&id.ticket)?,
             pull_request: pull_request.and_then(|address| self.left_open(repository, address)),
             stored: self.storage.run(id)?,
+        })
+    }
+
+    pub(crate) fn give_up(
+        &self,
+        id: &run::Id,
+        thread: &agent::Id,
+        end: End,
+    ) -> Result<GivenUp, StudioError> {
+        let mut change = self.storage.begin()?;
+        check_holder(&change.ticket(&id.ticket)?.ticket, thread)?;
+        let stored = self.storage.run(id)?;
+        let runs = self.storage.runs_of(&id.ticket)?;
+        let line = Line::up_to(&stored, &runs);
+        let pull_request = line.pull_request(self)?;
+        let (outcome, earlier) = match &stored.run.end {
+            Some(end) => {
+                let ended_with_it = |earlier: &&Stored| earlier.run.end.as_ref() == Some(end);
+                let earlier = line.earlier().filter(ended_with_it);
+                (end.outcome, earlier.map(|run| run.id.clone()).collect())
+            }
+            None => {
+                let outcome = end.outcome;
+                let earlier = end_line(&mut change, &line, &stored, end);
+                change.commit(&format!("run: end {id} as {outcome}"))?;
+                (outcome, earlier)
+            }
+        };
+        drop(change);
+        let repository = &stored.run.repository;
+        Ok(GivenUp {
+            outcome,
+            earlier,
+            pull_request: pull_request.and_then(|address| self.left_open(repository, address)),
         })
     }
 
@@ -154,6 +187,20 @@ impl Studio {
         end_earlier(change, &Line::up_to(rejected, &runs), end);
         return_to_draft(change, &rejected.id.ticket)
     }
+}
+
+fn end_line(change: &mut Change<'_>, line: &Line<'_>, last: &Stored, end: End) -> Vec<run::Id> {
+    let took_over = last.run.worker.is_some();
+    let earlier = match end.outcome {
+        Outcome::Abandoned if !took_over => Vec::new(),
+        _ => end_earlier(change, line, &end),
+    };
+    let id = &last.id;
+    let mut run = last.run.clone();
+    let ended = run.finish(id, end);
+    change.record(id.ticket.clone(), ended);
+    change.save_run(id.clone(), run);
+    earlier
 }
 
 fn end_earlier(change: &mut Change<'_>, line: &Line<'_>, end: &End) -> Vec<run::Id> {

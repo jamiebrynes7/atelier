@@ -26,6 +26,17 @@ impl Lock {
             Err(TryLockError::Error(error)) => Err(error).at_path(path),
         }
     }
+
+    pub(crate) fn is_taken(path: &Path) -> Result<bool, Error> {
+        if !path.exists() {
+            return Ok(false);
+        }
+        match open(path)?.try_lock_shared() {
+            Ok(()) => Ok(false),
+            Err(TryLockError::WouldBlock) => Ok(true),
+            Err(TryLockError::Error(error)) => Err(error).at_path(path),
+        }
+    }
 }
 
 fn open(path: &Path) -> Result<File, Error> {

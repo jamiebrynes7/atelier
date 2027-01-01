@@ -26,9 +26,17 @@ fn unless_gone(answer: Result<(), Error>) -> Result<(), Error> {
     }
 }
 
+pub(crate) fn interrupt(agent: &Id) -> Result<(), Error> {
+    unless_gone(stop(agent))
+}
+
 pub(crate) fn stop_and_archive(agent: &Id) -> Result<(), Error> {
-    ask(&["stop", agent.as_str()], PATIENCE)?;
+    stop(agent)?;
     archive(agent)
+}
+
+fn stop(agent: &Id) -> Result<(), Error> {
+    ask(&["stop", agent.as_str()], PATIENCE_FOR_INTERRUPTING)
 }
 
 fn ask(command: &[&str], patience: Duration) -> Result<(), Error> {

@@ -5,6 +5,7 @@ pub(crate) mod overview;
 pub(crate) mod reconciling;
 pub(crate) mod replacing;
 pub(crate) mod run;
+pub(crate) mod stopping;
 pub(crate) mod studio;
 pub(crate) mod wait;
 

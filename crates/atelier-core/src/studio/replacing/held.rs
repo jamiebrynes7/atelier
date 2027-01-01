@@ -15,10 +15,10 @@ use crate::studio::outside::worker::see_workers;
 use crate::studio::outside::{Dossier, KnownRun, Source, Standing};
 
 #[derive(Debug)]
-pub(super) struct Held {
+pub(in crate::studio) struct Held {
     thread: agent::Id,
-    pub(super) tickets: Vec<HeldTicket>,
-    pub(super) damaged: Vec<Unreadable>,
+    pub(in crate::studio) tickets: Vec<HeldTicket>,
+    pub(in crate::studio) damaged: Vec<Unreadable>,
 }
 
 impl Held {
@@ -55,18 +55,18 @@ impl Held {
 }
 
 #[derive(Debug)]
-pub(super) struct HeldTicket {
-    pub(super) stored: Stored,
-    pub(super) dossier: Result<Dossier, StudioError>,
+pub(in crate::studio) struct HeldTicket {
+    pub(in crate::studio) stored: Stored,
+    pub(in crate::studio) dossier: Result<Dossier, StudioError>,
     pub(super) landed_and_idle: Result<Option<run::Id>, StudioError>,
 }
 
 impl HeldTicket {
-    fn is_accepted(&self) -> bool {
+    pub(in crate::studio) fn is_accepted(&self) -> bool {
         self.stored.ticket.fields.status == Status::Accepted
     }
 
-    fn unfinished(&self) -> impl Iterator<Item = &KnownRun> {
+    pub(in crate::studio) fn unfinished(&self) -> impl Iterator<Item = &KnownRun> {
         self.dossier.iter().flat_map(Dossier::unfinished)
     }
 }
@@ -136,7 +136,7 @@ impl Requests {
 }
 
 impl Studio {
-    pub(super) fn held_by(&self, thread: &agent::Id) -> Result<Held, StudioError> {
+    pub(in crate::studio) fn held_by(&self, thread: &agent::Id) -> Result<Held, StudioError> {
         let listing = self.storage.tickets(Scope::Open)?;
         let mut tickets = Vec::new();
         for stored in listing.tickets {
