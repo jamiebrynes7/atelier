@@ -15,7 +15,7 @@ use clap::{Args, Subcommand};
 
 use crate::commands::{Context, body_text, calling_thread, file_text};
 use crate::failure::Failure;
-use crate::output;
+use crate::output::{self, Tickets};
 
 #[derive(Args)]
 pub(crate) struct TicketArgs {
@@ -83,7 +83,7 @@ enum TicketCommand {
     Release { id: ticket::Id },
     #[command(
         about = "Accept what a ticket's runs delivered, after checking it",
-        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. A ticket without a PR to merge is done with this, and the workspaces of its runs are archived as by `atelier run clean`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome and the ticket is done. Only the thread that holds the ticket can accept it."
+        long_about = "Accept what a ticket's runs delivered, after checking the reports against the criteria. Every run needs a saved report. Each PR has to be ready to merge on GitHub, and --checked names the commit that was checked, which must be its newest. After a new push, accept again. Refused if no PR waits to be merged: a ticket whose work is finished is closed with `atelier ticket close`. A probe is accepted with --outcome instead, once a run has answered it and none is open; that saves the outcome, the ticket is done, and the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can accept it."
     )]
     Accept {
         id: ticket::Id,
@@ -101,8 +101,8 @@ enum TicketCommand {
         outcome: Option<String>,
     },
     #[command(
-        about = "Merge the PRs of an accepted ticket, and close it",
-        long_about = "Merge the PRs of an accepted ticket, as the settings of their repositories say, and close the ticket once all have merged. Only the accepted commits are merged. PRs that were merged on GitHub are recorded, so this can be run again at any time. Once the ticket is closed, the workspaces of its runs are archived as by `atelier run clean`. Only the thread that holds the ticket can merge it."
+        about = "Merge the PRs of an accepted ticket, which is then ready again",
+        long_about = "Merge the PRs of an accepted ticket, as the settings of their repositories say. Only the accepted commits are merged. PRs that were merged on GitHub are recorded, so this can be run again at any time. Once all have merged, the ticket is ready again: the thread keeps it, and the workspaces stay. Then either close it with `atelier ticket close`, or start another run if its work takes several steps, such as a PR that adds a feature flag and a later one that removes it. The approval of the ticket and its review level still hold, and tickets that it blocks wait until it is closed. Only the thread that holds the ticket can merge it. On a ticket that is done, this only tries again to archive workspaces that had to be kept."
     )]
     Merge {
         id: ticket::Id,
@@ -112,6 +112,11 @@ enum TicketCommand {
         )]
         approved: bool,
     },
+    #[command(
+        about = "Close a ready ticket whose work is finished, and archive it",
+        long_about = "Close a ready ticket whose work is finished, and archive it. It is done, its lease ends, and the workspaces of its runs are archived as by `atelier run clean`; any that had to be kept are named. Merging the PRs of a ticket doesn't close it, because more work can follow. Refused while a run is open, while accepted PRs wait for `atelier ticket merge`, and while another thread holds the ticket, unless that thread is archived or deleted. A ticket that delivers an answer, such as a probe, is done with `atelier ticket accept --outcome` instead."
+    )]
+    Close { id: ticket::Id },
     #[command(
         about = "Close a ticket that will not be done, and archive it",
         long_about = "Close a ticket that will not be done, and archive it. The workspaces of its runs are archived as by `atelier run clean`, and any that had to be kept are named."
@@ -235,10 +240,10 @@ impl TicketArgs {
             TicketCommand::List(args) => {
                 let listing = studio.tickets(&args.into())?;
                 output::skipped(&listing.unreadable);
-                let leases = Leases::of(&listing.tickets);
+                let tickets = Tickets::look_up(&studio, &listing);
                 match json {
-                    true => output::listing_json(&listing, &leases)?,
-                    false => output::listing_text(&listing, &leases)?,
+                    true => output::listing_json(&tickets)?,
+                    false => output::listing_text(&tickets)?,
                 }
                 Ok(())
             }
@@ -381,6 +386,19 @@ impl TicketArgs {
                     Some(refusal) => Err(refusal.into()),
                     None => Ok(()),
                 }
+            }
+            TicketCommand::Close { id } => {
+                let closed = studio.close_ticket(&id, calling_thread()?.as_ref())?;
+                output::unfinished(&closed.cleaning);
+                match json {
+                    true => output::merging::settled_json(
+                        &closed.stored,
+                        &closed.cleaning,
+                        &Leases::default(),
+                    )?,
+                    false => output::merging::closed_text(&closed)?,
+                }
+                Ok(())
             }
             TicketCommand::Scrap { id } => {
                 let scrapped = studio.scrap_ticket(&id, calling_thread()?.as_ref())?;

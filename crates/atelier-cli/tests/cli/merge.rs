@@ -10,14 +10,14 @@ use crate::worker::{PR, Worker, change, probe, time};
 const OTHER_PR: &str = "https://github.com/me/other/pull/7";
 const SITE: &str = "repositories/site/config.toml";
 
-fn deliver(worker: &Worker, minute: u8, pr: &str) {
+pub fn deliver(worker: &Worker, minute: u8, pr: &str) {
     let mut report = change("completed");
     report["pr"] = json!(pr);
     worker.reports(minute, &report);
     worker.collect();
 }
 
-fn delivered<'a>(dispatcher: &'a Dispatcher<'a>) -> Worker<'a> {
+pub fn delivered<'a>(dispatcher: &'a Dispatcher<'a>) -> Worker<'a> {
     let worker = Worker::start(dispatcher);
     deliver(&worker, 1, PR);
     dispatcher.sandbox.github.open(PR, HEAD);
@@ -42,7 +42,7 @@ fn set(sandbox: &Sandbox, from: &str, to: &str) {
 }
 
 impl Dispatcher<'_> {
-    fn accept(&self, checked: &[&str]) -> Value {
+    pub fn accept(&self, checked: &[&str]) -> Value {
         let checked = checked.iter().flat_map(|commit| ["--checked", commit]);
         let args: Vec<_> = ["ticket", "accept", &self.ticket, "--json"]
             .into_iter()
@@ -51,22 +51,27 @@ impl Dispatcher<'_> {
         serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
     }
 
-    fn accept_refused(&self, checked: &[&str]) -> String {
+    pub fn accept_refused(&self, checked: &[&str]) -> String {
         let checked = checked.iter().flat_map(|commit| ["--checked", commit]);
         let args = ["ticket", "accept", &self.ticket].into_iter();
         self.refused_without_a_commit(&args.chain(checked).collect::<Vec<_>>())
     }
 
-    fn merge(&self) -> Value {
+    pub fn merge(&self) -> Value {
         let args = ["ticket", "merge", &self.ticket, "--approved", "--json"];
         serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
     }
 
-    fn merge_refused(&self, options: &[&str]) -> String {
+    pub fn close(&self) -> Value {
+        let args = ["ticket", "close", &self.ticket, "--json"];
+        serde_json::from_str(&self.sandbox.succeed_as(ALICE, &args)).unwrap()
+    }
+
+    pub fn merge_refused(&self, options: &[&str]) -> String {
         self.refused_without_a_commit(&[&["ticket", "merge", &self.ticket], options].concat())
     }
 
-    fn refused_without_a_commit(&self, args: &[&str]) -> String {
+    pub fn refused_without_a_commit(&self, args: &[&str]) -> String {
         let commits = self.sandbox.commits();
         let error = self.sandbox.fail_as(ALICE, args);
         assert_eq!(self.sandbox.commits(), commits);
@@ -98,7 +103,7 @@ impl Dispatcher<'_> {
 }
 
 #[test]
-fn an_accepted_ticket_is_merged_closed_and_archived_by_one_command() {
+fn an_accepted_ticket_is_merged_by_one_command_and_ready_again() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     set(&sandbox, "\"ask\"", "\"auto\"");
@@ -120,10 +125,17 @@ fn an_accepted_ticket_is_merged_closed_and_archived_by_one_command() {
     let merged: Value = serde_json::from_str(&sandbox.succeed_as(ALICE, &merge)).unwrap();
 
     let landing = json!({"run": worker.id(), "pr": PR, "commit": HEAD, "merged_at": MERGED_AT});
+    let options = merged["options"].as_array().unwrap();
+    for (option, command) in options.iter().zip(["ticket close", "run start"]) {
+        let command = format!("`atelier {command} {}", dispatcher.ticket);
+        assert!(option.as_str().unwrap().contains(&command), "{option}");
+    }
+    assert_eq!(options.len(), 2);
     let expected = json!({
         "ticket": dispatcher.ticket,
-        "status": "done",
+        "status": "ready",
         "merged": [landing],
+        "options": options,
         "kept": [],
     });
     assert_eq!(merged, expected);
@@ -133,19 +145,20 @@ fn an_accepted_ticket_is_merged_closed_and_archived_by_one_command() {
     );
     assert_eq!(sandbox.commits(), commits + 2);
     let shown = sandbox.show(&dispatcher.ticket);
-    assert_eq!(shown["lease"], Value::Null);
-    let path = shown["path"].as_str().unwrap();
-    assert_eq!(path, format!("archive/{}/ticket.md", dispatcher.folder));
-    assert!(!sandbox.path(&dispatcher.folder).exists());
+    assert_eq!(shown["lease"], json!({"thread": ALICE, "state": "held"}));
+    assert_eq!(shown["review"], "full");
+    assert_eq!(shown["path"], format!("{}/ticket.md", dispatcher.folder));
+    assert_eq!(sandbox.paseo.workspaces(), 1);
+    assert!(!sandbox.paseo.is_archived(&worker.agent));
     let end = json!({"at": MERGED_AT, "outcome": "landed"});
     assert_eq!(dispatcher.end_of(&worker), end);
     assert_eq!(
         dispatcher.kinds_since(earlier),
-        ["status_changed", "run_ended", "status_changed", "released"]
+        ["status_changed", "run_ended", "status_changed"]
     );
     let files = sandbox.files_in_last_commit();
     for file in ["history.jsonl", "ticket.md", "runs/01/run.json"] {
-        let file = format!("archive/{}/{file}", dispatcher.folder);
+        let file = format!("{}/{file}", dispatcher.folder);
         assert!(files.contains(&file), "{files:?}");
     }
     assert_eq!(dispatcher.uncommitted(), "");
@@ -163,7 +176,7 @@ fn under_ask_a_merge_waits_for_the_approval_of_the_user() {
         "{error}"
     );
     assert!(sandbox.github.merges().is_empty());
-    assert_eq!(dispatcher.merge()["status"], "done");
+    assert_eq!(dispatcher.merge()["status"], "ready");
 }
 
 #[test]
@@ -425,6 +438,7 @@ fn with_two_prs_a_ticket_stays_accepted_until_both_have_merged() {
     assert_eq!(output.status.code(), Some(1));
     let merged: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(merged["status"], "accepted");
+    assert_eq!(merged["options"], json!([]));
     assert_eq!(merged["merged"][0]["run"], other.id());
     assert_eq!(sandbox.commits(), commits + 1);
     assert_eq!(dispatcher.end_of(&site), Value::Null);
@@ -432,7 +446,7 @@ fn with_two_prs_a_ticket_stays_accepted_until_both_have_merged() {
 
     dispatcher.accept(&[HEAD]);
     let merged = dispatcher.merge();
-    assert_eq!(merged["status"], "done");
+    assert_eq!(merged["status"], "ready");
     assert_eq!(merged["merged"].as_array().unwrap().len(), 1);
     assert_eq!(sandbox.github.merges().len(), 1);
 }
@@ -445,7 +459,7 @@ fn two_prs_are_merged_by_one_command_with_a_commit_in_the_studio_for_each() {
     dispatcher.accept(&[HEAD, NEWER]);
     let commits = sandbox.commits();
     let merged = dispatcher.merge();
-    assert_eq!(merged["status"], "done");
+    assert_eq!(merged["status"], "ready");
     assert_eq!(merged["merged"].as_array().unwrap().len(), 2);
     assert_eq!(sandbox.commits(), commits + 2);
 }
@@ -468,15 +482,15 @@ fn a_run_that_delivered_nothing_does_not_keep_the_ticket_open() {
     sandbox.git(&["commit", "--quiet", "--all", "-m", "abandon"]);
     let commits = sandbox.commits();
 
-    let accepted = dispatcher.accept(&[]);
+    let error = dispatcher.accept_refused(&[]);
+    assert!(error.contains("`atelier ticket close"), "{error}");
+    assert_eq!(dispatcher.status(), "ready");
 
-    assert_eq!(accepted["status"], "done");
-    assert_eq!(accepted["lease"], Value::Null);
-    assert!(accepted["path"].as_str().unwrap().starts_with("archive/"));
+    assert_eq!(dispatcher.close()["status"], "done");
     assert_eq!(sandbox.commits(), commits + 1);
     let changes = sandbox.status_changes(&dispatcher.ticket);
     let last: Vec<_> = changes.iter().map(|(_, to)| to.as_str()).collect();
-    assert_eq!(last, ["ready", "draft", "ready", "accepted", "done"]);
+    assert_eq!(last, ["ready", "draft", "ready", "done"]);
 }
 
 #[test]
@@ -491,7 +505,7 @@ fn a_ticket_from_before_that_also_had_a_probe_is_merged_like_any_other() {
     delivered(&dispatcher);
     dispatcher.write_kind(None);
     assert_eq!(dispatcher.accept(&[HEAD])["status"], "accepted");
-    assert_eq!(dispatcher.merge()["status"], "done");
+    assert_eq!(dispatcher.merge()["status"], "ready");
     assert_eq!(dispatcher.end_of(&answered)["outcome"], "answered");
 }
 
@@ -518,12 +532,14 @@ fn a_merge_by_hand_is_only_recorded_and_needs_no_approval() {
     dispatcher.accept(&[HEAD]);
     sandbox.github.merge_by_hand(PR, HEAD);
     let text = sandbox.succeed_as(ALICE, &["ticket", "merge", &dispatcher.ticket]);
-    assert!(text.contains(MERGED_AT) && text.contains("done"), "{text}");
+    assert!(text.contains(MERGED_AT), "{text}");
+    let close = format!("`atelier ticket close {}`", dispatcher.ticket);
+    assert!(text.contains("is ready") && text.contains(&close), "{text}");
     assert!(sandbox.github.merges().is_empty());
 }
 
 #[test]
-fn another_commit_that_was_merged_closes_nothing_until_it_is_accepted() {
+fn another_commit_that_was_merged_lands_nothing_until_it_is_accepted() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     delivered(&dispatcher);
@@ -537,7 +553,7 @@ fn another_commit_that_was_merged_closes_nothing_until_it_is_accepted() {
     assert_eq!(dispatcher.status(), "accepted");
     dispatcher.accept(&[NEWER]);
     let merged = dispatcher.merge();
-    assert_eq!(merged["status"], "done");
+    assert_eq!(merged["status"], "ready");
     assert_eq!(merged["merged"][0]["commit"], NEWER);
 }
 
@@ -558,7 +574,8 @@ fn an_interrupted_merge_is_finished_by_the_next_one() {
 
     let commits = sandbox.commits();
     let again = dispatcher.merge();
-    assert_eq!(again["status"], "done");
+    assert_eq!(again["status"], "ready");
+    assert_eq!(again["options"].as_array().unwrap().len(), 2);
     assert_eq!(again["merged"], json!([]));
     assert_eq!(sandbox.commits(), commits);
     assert_eq!(worker.events().last().unwrap()["outcome"], "landed");
@@ -581,20 +598,23 @@ fn merging_at_the_same_time_records_a_run_once() {
         assert!(merge.wait().unwrap().success());
     }
     assert_eq!(worker.events().len(), 2);
-    assert_eq!(dispatcher.status(), "done");
+    assert_eq!(dispatcher.status(), "ready");
 }
 
 #[test]
-fn a_merged_ticket_archives_a_worker_that_was_still_busy_when_it_merges_again() {
+fn a_closed_ticket_archives_a_worker_that_was_still_busy_when_it_merges_again() {
     let sandbox = sandbox();
     let dispatcher = Dispatcher::ready(&sandbox);
     let worker = delivered(&dispatcher);
     dispatcher.accept(&[HEAD]);
-    let merged = dispatcher.merge();
-    assert_eq!(merged["status"], "done");
-    assert_eq!(merged["kept"][0]["workspace"], worker.workspace());
-    sandbox.paseo.end_turn(&worker.agent);
     assert_eq!(dispatcher.merge()["kept"], json!([]));
+    let closed = dispatcher.close();
+    assert_eq!(closed["kept"][0]["workspace"], worker.workspace());
+    sandbox.paseo.end_turn(&worker.agent);
+    let again = dispatcher.merge();
+    assert_eq!(again["status"], "done");
+    assert_eq!(again["options"], json!([]));
+    assert_eq!(again["kept"], json!([]));
     assert!(sandbox.paseo.is_archived(&worker.agent));
 }
 
@@ -621,7 +641,7 @@ fn a_merge_that_worked_although_gh_failed_is_recorded() {
     delivered(&dispatcher);
     dispatcher.accept(&[HEAD]);
     sandbox.github.fail_with(Fault::FailingAfterMerges);
-    assert_eq!(dispatcher.merge()["status"], "done");
+    assert_eq!(dispatcher.merge()["status"], "ready");
 }
 
 #[test]
@@ -661,7 +681,8 @@ fn a_worker_whose_commit_was_merged_is_archived_after_its_branch_is_gone() {
     sandbox.github.open(PR, head);
     dispatcher.accept(&[head]);
     sandbox.paseo.end_turn(&worker.agent);
-    assert_eq!(dispatcher.merge()["kept"], json!([]));
+    dispatcher.merge();
+    assert_eq!(dispatcher.close()["kept"], json!([]));
     assert!(sandbox.paseo.is_archived(&worker.agent));
 }
 
@@ -736,6 +757,8 @@ fn a_workstream_waits_for_the_user_once_its_last_open_ticket_closes() {
     dispatcher.accept(&[HEAD]);
     assert!(awaiting().is_empty());
     dispatcher.merge();
+    assert!(awaiting().is_empty());
+    dispatcher.close();
     assert_eq!(awaiting(), ["\"Board\""]);
     let text = sandbox.succeed(&["workstream", "list"]);
     assert_eq!(text.matches("waiting for the user").count(), 1, "{text}");

@@ -242,6 +242,35 @@ fn accepted_work_alone_starts_no_thread_but_goes_along_with_other_work() {
 }
 
 #[test]
+fn a_ticket_that_landed_goes_to_the_new_thread_with_other_work_and_is_not_listed() {
+    let sandbox = studio();
+    let landed = Dispatcher::ready(&sandbox);
+    deliver(&Worker::start(&landed));
+    let accept = ["ticket", "accept", &landed.ticket, "--checked", HEAD];
+    sandbox.succeed_as(ALICE, &accept);
+    sandbox.github.merge_by_hand(PR, HEAD);
+    let unfinished = landed.another();
+    Worker::start(&unfinished);
+    archive(&sandbox, ALICE);
+
+    let reconciled = reconcile(&sandbox);
+
+    let corrections = reconciled["corrected"].as_array().unwrap();
+    assert_eq!(corrections.len(), 2, "{reconciled}");
+    assert_eq!(corrections[0]["correction"], "landed");
+    assert_eq!(corrections[1]["correction"], "thread_replaced");
+    assert_eq!(reconciled["findings"], json!([]));
+    assert_eq!(landed.status(), "ready");
+    let close = format!("`atelier ticket close {}`", landed.ticket);
+    let message = first_message(&sandbox);
+    assert_eq!(message.matches(&close).count(), 1, "{message}");
+    assert!(!message.contains(&format!("close {}`", unfinished.ticket)));
+    for ticket in [&landed.ticket, &unfinished.ticket] {
+        assert_eq!(holder(&sandbox, ticket), corrections[1]["replaced_by"]);
+    }
+}
+
+#[test]
 fn a_deleted_thread_is_replaced_by_one_named_after_its_work() {
     std::thread::scope(|scope| {
         for (thread, title) in [(ALICE, "Board"), (BOB, "Show old PRs")] {

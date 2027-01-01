@@ -6,13 +6,13 @@ use crate::domain::passage::Passage;
 use crate::domain::repository;
 use crate::domain::run;
 use crate::domain::ticket::{self, Status, Ticket};
-use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
 use crate::studio::runs::launch::Site;
 use crate::studio::runs::new_worktree::NewWorktree;
 use crate::studio::runs::shared::{Shared, SwitchedWorktree};
+use crate::studio::runs::succession::refuse_open_in;
 use crate::studio::runs::{Dispatched, Reservation, WorkerChoice, new_run};
 use crate::studio::triage::refuse_closed;
 
@@ -38,7 +38,7 @@ impl Studio {
         let (kind, deliverable) = self.work_of(&ticket)?;
         let run_kind = run::Kind::from(deliverable);
         let earlier = self.storage.runs_of(id)?;
-        refuse_open(&args.repository, &earlier)?;
+        refuse_open_in(&args.repository, &earlier)?;
         let prepared = self.prepare(
             &args.repository,
             Some(&kind),
@@ -75,7 +75,7 @@ impl Studio {
             if ticket.fields.kind.as_ref() != Some(&kind.kind.name) {
                 return Err(StudioError::KindChanged(ticket.id));
             }
-            refuse_open(&args.repository, &self.storage.runs_of(id)?)?;
+            refuse_open_in(&args.repository, &self.storage.runs_of(id)?)?;
             let run = change.unused_run_id(id)?;
             let branch = run.branch(&ticket.fields.title);
             if project.has_branch(&branch).map_err(refused)? || branches.contains(&branch) {
@@ -132,19 +132,5 @@ fn check_dispatch(ticket: &Ticket, thread: &agent::Id) -> Result<(), StudioError
             id: ticket.id.clone(),
             status,
         }),
-    }
-}
-
-fn refuse_open(repository: &repository::Name, runs: &[Stored]) -> Result<(), StudioError> {
-    let mut newest_first = runs.iter().rev();
-    let open = newest_first
-        .find(|stored| stored.run.repository == *repository && stored.run.end.is_none());
-    match open {
-        Some(stored) => Err(StudioError::OpenRun {
-            run: stored.id.clone(),
-            kind: stored.run.kind,
-            repository: repository.clone(),
-        }),
-        None => Ok(()),
     }
 }

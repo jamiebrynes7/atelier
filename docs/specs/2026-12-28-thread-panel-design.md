@@ -175,11 +175,11 @@ Epics and ids                          Epics and ids
 | Run ended | "PR 41 merged" for `landed`, unless the PR's own event says it. Nothing for `answered`. Else "Run 1 rejected", "failed" or "abandoned". | The PR, or unfolds its report |
 | Worker failed, worker stopped | "Worker failed" or "Worker stopped", in red while it is the latest row | Worker's chat |
 | Handed over | "New thread took over" | Nothing |
-| Status changed to `accepted` | "Ready to merge", unless the ticket closed with it or a later run replaced the work | The PR, if there is only one |
+| Status changed to `accepted` | "Ready to merge", unless the ticket closed with it, as in old histories, or a later run replaced the work | The PR, if there is only one |
 
 The interface never shows the word "accepted", because it doesn't say who accepted what. The status
 means that the thread has checked the report against the criteria and CI is green, so only the merge
-is left. A ticket without a PR closes at that point and leaves the panel.
+is left. After the merge the ticket stays in the panel until its thread closes it.
 
 Other events aren't shown. If a run reported more than once, only its latest report unfolds.
 

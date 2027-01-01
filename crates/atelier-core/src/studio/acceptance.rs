@@ -10,7 +10,7 @@ use crate::program::ask_each;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::cleanup::Cleaning;
-use crate::studio::deliveries::{Delivered, Delivery, close_if_delivered};
+use crate::studio::deliveries::{Delivered, Delivery};
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
 use crate::studio::tickets::{Edited, StoredTicket, now, save_edited};
@@ -27,7 +27,6 @@ pub struct Accepted {
     pub stored: StoredTicket,
     pub unmet: Vec<Unmet>,
     pub edited: Edited,
-    pub delivered: Deliverable,
     pub cleaning: Cleaning,
 }
 
@@ -74,6 +73,12 @@ impl Studio {
                 return Err(StudioError::OutcomeWithoutAnswer(id.clone()));
             }
             let deliveries = self.deliveries(id)?;
+            if deliveries.pending.is_empty() {
+                return Err(StudioError::NothingToAccept {
+                    id: id.clone(),
+                    status: ticket.fields.status,
+                });
+            }
             let pending = deliveries.pending.iter();
             let missing = pending.filter(|delivery| seen.of(delivery).is_none());
             let missing: Vec<_> = missing
@@ -109,13 +114,7 @@ impl Studio {
         let mut ticket = before.clone();
         ticket.fields.status = Status::Accepted;
         let mut is_changed = ticket != before;
-        save_edited(&mut change, &before, ticket.clone())?;
-        let accepted_only = ticket.clone();
-        close_if_delivered(&mut ticket, &deliveries.pending);
-        if ticket != accepted_only {
-            is_changed = true;
-            save_edited(&mut change, &accepted_only, ticket)?;
-        }
+        save_edited(&mut change, &before, ticket)?;
         for (commit, delivery) in accepted {
             for Stored { id, run, .. } in delivery.runs() {
                 if run.accepted_commit() != Some(&commit) {
@@ -131,12 +130,10 @@ impl Studio {
             change.commit(&format!("ticket: accept {id}"))?;
         }
         drop(change);
-        let stored = self.ticket(id)?;
         Ok(Accepted {
-            cleaning: self.clean_if_closed(&stored),
-            stored,
+            stored: self.ticket(id)?,
+            cleaning: Cleaning::default(),
             unmet,
-            delivered: Deliverable::PullRequest,
             edited: match is_changed {
                 true => Edited::Changed,
                 false => Edited::Unchanged,

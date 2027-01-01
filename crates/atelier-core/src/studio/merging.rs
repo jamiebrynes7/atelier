@@ -13,7 +13,7 @@ use crate::storage::change::Change;
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::cleanup::Cleaning;
-use crate::studio::deliveries::{Deliveries, Delivery, close_if_delivered};
+use crate::studio::deliveries::{Deliveries, Delivery};
 use crate::studio::error::StudioError;
 use crate::studio::leases::check_holder;
 use crate::studio::outside::pull_request::PullRequestSeen;
@@ -32,6 +32,21 @@ pub struct Merged {
     pub landed: Vec<Landing>,
     pub cleaning: Cleaning,
     pub refusal: Option<StudioError>,
+}
+
+impl Merged {
+    pub fn next_steps(&self) -> &'static [NextStep] {
+        match (self.stored.ticket.fields.status, &self.refusal) {
+            (Status::Ready, None) => &[NextStep::Close, NextStep::StartRun],
+            _ => &[],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextStep {
+    Close,
+    StartRun,
 }
 
 #[derive(Debug)]
@@ -198,6 +213,7 @@ impl Studio {
         check_holder(&ticket, thread)?;
         match ticket.fields.status {
             Status::Accepted => Ok(Progress::ToMerge),
+            Status::Ready if self.landed_and_idle(&ticket)?.is_some() => Ok(Progress::AlreadyDone),
             status => Err(StudioError::NotAccepted {
                 id: id.clone(),
                 status,
@@ -274,12 +290,12 @@ impl Studio {
         merges: &[Merge],
     ) -> Result<Vec<Landing>, StudioError> {
         let mut landed = Vec::new();
-        let mut pending = Vec::new();
+        let mut is_pending = false;
         for delivery in self.deliveries(id)?.pending {
             let mut merges = merges.iter();
             let Some(merge) = merges.find(|merge| merge.pull_request == delivery.pull_request)
             else {
-                pending.push(delivery);
+                is_pending = true;
                 continue;
             };
             for Stored {
@@ -306,16 +322,16 @@ impl Studio {
             .collect();
         let names = names.join(", ");
         let before = change.ticket(id)?.ticket;
-        let mut ticket = before.clone();
-        close_if_delivered(&mut ticket, &pending);
-        let is_closed = ticket != before;
-        let message = match (is_closed, landed.is_empty()) {
+        let is_ready_again = !is_pending && before.fields.status == Status::Accepted;
+        let message = match (is_ready_again, landed.is_empty()) {
             (false, true) => return Ok(landed),
             (false, false) => format!("run: land {names}"),
-            (true, true) => format!("ticket: close {id}"),
-            (true, false) => format!("ticket: close {id}, which {names} landed"),
+            (true, true) => format!("ticket: return {id} to ready"),
+            (true, false) => format!("ticket: return {id} to ready, as {names} landed"),
         };
-        if is_closed {
+        if is_ready_again {
+            let mut ticket = before.clone();
+            ticket.fields.status = Status::Ready;
             save_edited(&mut change, &before, ticket)?;
         }
         change.commit(&message)?;

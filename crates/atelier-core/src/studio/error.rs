@@ -290,6 +290,18 @@ pub enum StudioError {
         id: ticket::Id,
         status: ticket::Status,
     },
+    #[error("no PR of {id} waits to be merged, so there is nothing to accept")]
+    NothingToAccept {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
+    #[error("only a ready ticket can be closed, and {id} is {status}")]
+    NotClosable {
+        id: ticket::Id,
+        status: ticket::Status,
+    },
+    #[error("{0} delivers an answer, so it is done only once its outcome is accepted")]
+    ClosedByOutcome(ticket::Id),
     #[error("only an accepted ticket can be merged, and {id} is {status}")]
     NotAccepted {
         id: ticket::Id,

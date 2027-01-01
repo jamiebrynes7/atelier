@@ -1,5 +1,6 @@
 pub mod acceptance;
 pub mod cleanup;
+pub mod closing;
 mod deliveries;
 pub mod error;
 pub mod import;

@@ -58,6 +58,7 @@ impl Held {
 pub(super) struct HeldTicket {
     pub(super) stored: Stored,
     pub(super) dossier: Result<Dossier, StudioError>,
+    pub(super) landed_and_idle: Result<Option<run::Id>, StudioError>,
 }
 
 impl HeldTicket {
@@ -141,7 +142,12 @@ impl Studio {
         for stored in listing.tickets {
             if stored.ticket.fields.lease.as_ref() == Some(thread) {
                 let dossier = self.dossier(&stored.ticket.id);
-                tickets.push(HeldTicket { stored, dossier });
+                let landed = self.landed_and_idle(&stored.ticket);
+                tickets.push(HeldTicket {
+                    stored,
+                    dossier,
+                    landed_and_idle: landed.map(|landed| landed.map(|run| run.id)),
+                });
             }
         }
         tickets.sort_by(|a, b| a.stored.ticket.id.cmp(&b.stored.ticket.id));

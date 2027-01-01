@@ -8,6 +8,7 @@ use crate::storage::outcome;
 use crate::studio::Studio;
 use crate::studio::acceptance::{AcceptArgs, Accepted};
 use crate::studio::error::StudioError;
+use crate::studio::runs::succession::refuse_open;
 use crate::studio::tickets::{Edited, StoredTicket, save_edited};
 
 #[derive(Debug)]
@@ -37,13 +38,7 @@ impl Studio {
             return Err(StudioError::OutcomeNeeded(id));
         };
         let runs = self.storage.runs_of(&id)?;
-        if let Some(open) = runs.iter().find(|stored| stored.run.end.is_none()) {
-            return Err(StudioError::OpenRun {
-                run: open.id.clone(),
-                kind: open.run.kind,
-                repository: open.run.repository.clone(),
-            });
-        }
+        refuse_open(&runs)?;
         let mut outcomes = runs.iter().map(|stored| stored.run.outcome());
         if !outcomes.any(|outcome| outcome == Some(Outcome::Answered)) {
             return Err(StudioError::NotAnswered(id));
@@ -61,7 +56,6 @@ impl Studio {
             stored,
             unmet: Vec::new(),
             edited: Edited::Changed,
-            delivered: Deliverable::Answer,
         })
     }
 

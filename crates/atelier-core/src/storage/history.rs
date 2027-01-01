@@ -20,6 +20,17 @@ pub struct Stored {
     pub path: PathBuf,
 }
 
+impl Stored {
+    pub(crate) fn complete(self) -> Result<Vec<Event>, Error> {
+        let Self {
+            events,
+            unreadable,
+            path,
+        } = self;
+        Lines { events, unreadable }.complete(&path)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Listing {
     pub(crate) histories: Vec<(Home, Vec<Event>)>,

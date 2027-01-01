@@ -1,12 +1,11 @@
 use atelier_core::domain::title::Title;
 use atelier_core::domain::workstream;
-use atelier_core::studio::leases::Leases;
 use atelier_core::studio::tickets::{Edited, TicketFilter};
 use clap::{Args, Subcommand};
 
 use crate::commands::{Context, body_text};
 use crate::failure::Failure;
-use crate::output;
+use crate::output::{self, Tickets};
 
 #[derive(Args)]
 pub(crate) struct WorkstreamArgs {
@@ -83,10 +82,10 @@ impl WorkstreamArgs {
                     ..TicketFilter::default()
                 })?;
                 output::skipped(&listing.unreadable);
-                let leases = Leases::of(&listing.tickets);
+                let tickets = Tickets::look_up(&studio, &listing);
                 match json {
-                    true => output::workstream_with_tickets_json(&stored, &listing, &leases)?,
-                    false => output::workstream_with_tickets_text(&stored, &listing, &leases)?,
+                    true => output::workstream_with_tickets_json(&stored, &tickets)?,
+                    false => output::workstream_with_tickets_text(&stored, &tickets)?,
                 }
                 return Ok(());
             }

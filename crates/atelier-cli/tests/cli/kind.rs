@@ -50,7 +50,7 @@ impl Dispatcher<'_> {
         ] {
             self.sandbox.succeed_as(ALICE, &args);
         }
-        assert_eq!(self.status(), "done");
+        assert_eq!(self.status(), "ready");
     }
 }
 

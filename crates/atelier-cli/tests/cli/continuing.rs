@@ -101,7 +101,7 @@ fn a_new_worker_goes_on_in_the_same_workspace_and_both_runs_land_with_the_pr() {
         "--json",
     ];
     let merged: Value = serde_json::from_str(&sandbox.succeed_as(ALICE, &merge)).unwrap();
-    assert_eq!(merged["status"], "done");
+    assert_eq!(merged["status"], "ready");
     assert_eq!(merged["merged"].as_array().unwrap().len(), 2);
     assert_eq!(sandbox.github.merges().len(), 1);
 }

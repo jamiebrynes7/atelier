@@ -1,11 +1,34 @@
 use std::iter::successors;
 
 use crate::domain::report::{Change, Findings};
-use crate::domain::repository::PullRequest;
+use crate::domain::repository::{self, PullRequest};
 use crate::domain::run::{self, Run};
 use crate::storage::run::Stored;
 use crate::studio::Studio;
 use crate::studio::error::StudioError;
+
+pub(crate) fn refuse_open(runs: &[Stored]) -> Result<(), StudioError> {
+    refuse_first_open(runs.iter())
+}
+
+pub(crate) fn refuse_open_in(
+    repository: &repository::Name,
+    runs: &[Stored],
+) -> Result<(), StudioError> {
+    let newest_first = runs.iter().rev();
+    refuse_first_open(newest_first.filter(|stored| stored.run.repository == *repository))
+}
+
+fn refuse_first_open<'a>(mut runs: impl Iterator<Item = &'a Stored>) -> Result<(), StudioError> {
+    match runs.find(|stored| stored.run.end.is_none()) {
+        Some(open) => Err(StudioError::OpenRun {
+            run: open.id.clone(),
+            kind: open.run.kind,
+            repository: open.run.repository.clone(),
+        }),
+        None => Ok(()),
+    }
+}
 
 pub(crate) fn refuse_settled(stored: &Stored, runs: &[Stored]) -> Result<(), StudioError> {
     let run = &stored.id;
