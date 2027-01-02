@@ -233,6 +233,7 @@ fn a_stop_that_was_cut_off_is_carried_on_with_the_workers_it_left() {
     stopping.kill().unwrap();
     stopping.wait().unwrap();
     sandbox.paseo.let_go("workspace archive");
+    wait_until(|| sandbox.paseo.is_archived(&other.agent));
     assert_eq!(holder(&dispatcher), ALICE);
 
     let stopped = stop(&sandbox);
@@ -247,7 +248,6 @@ fn a_stop_that_was_cut_off_is_carried_on_with_the_workers_it_left() {
     assert_eq!(continued["also_ended"], json!([first.id()]));
     assert_eq!(continued["open_pull_request"], PR);
     assert_eq!(stopped["kept"][0]["run"], second.id());
-    wait_until(|| sandbox.paseo.is_archived(&other.agent));
     assert_eq!(lease(&dispatcher), Value::Null);
     assert_eq!(lease(&working), Value::Null);
     assert!(sandbox.paseo.is_archived(ALICE));

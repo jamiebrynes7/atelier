@@ -13,9 +13,12 @@ answer() {
     echo "$1"
     exit 0
 }
+replace() {
+    cat > "new-$$"
+    mv "new-$$" "$1"
+}
 change_agent() {
-    sed "$2" "$1" > "$1.new"
-    mv "$1.new" "$1"
+    sed "$2" "$1" | replace "$1"
 }
 archive_agent() {
     change_agent "$1" 's/"Archived":false/"Archived":true/; s/"archivedAt":null/"archivedAt":"2040-01-01T11:00:00Z"/'
@@ -99,7 +102,7 @@ workspace-create)
     done
     [ "$isolation" = local ] && {
         entry="{\"workspaceId\":\"wks_$id\",\"name\":\"$title\",\"cwd\":\"$project\"}"
-        echo "$entry" > "workspaces/wks_$id"
+        echo "$entry" | replace "workspaces/wks_$id"
         answer "$entry"
     }
     [ -f misplacing ] && branch="$branch-1"
@@ -108,7 +111,7 @@ workspace-create)
         refuse WORKSPACE_CREATE_FAILED "git failed"
     echo "$project" > "worktrees/$id.project"
     entry="{\"workspaceId\":\"wks_$id\",\"name\":\"$title\",\"cwd\":\"$worktree\"}"
-    echo "$entry" > "workspaces/wks_$id"
+    echo "$entry" | replace "workspaces/wks_$id"
     answer "$entry"
     ;;
 workspace-ls)
@@ -178,7 +181,7 @@ run)
     done
     [ -f "workspaces/$workspace" ] || refuse WORKSPACE_NOT_FOUND "Workspace not found: $workspace"
     listed="\"id\":\"$agent\",\"status\":\"running\",\"updatedAt\":\"2040-01-01T09:00:00Z\",\"lastUserMessageAt\":\"2040-01-01T09:00:00Z\",\"archivedAt\":null,\"workspaceId\":\"$workspace\",\"labels\":{${names#,}}"
-    echo "{$listed,\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" > "agents/$agent"
+    echo "{$listed,\"Id\":\"$agent\",\"Status\":\"running\",\"Archived\":false,\"Workspace\":\"$workspace\",$(cat vague 2>/dev/null || got)}" | replace "agents/$agent"
     printf '%s' "$PASEO_AGENT_ID" > "parents/$agent"
     echo "Using workspace $workspace" >&2
     answer "{\"agentId\":\"$agent\",\"status\":\"running\"}"
