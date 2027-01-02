@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,6 +9,8 @@ export interface Failure {
   prints?: object;
   isKilled?: boolean;
 }
+
+const APPEND_TO_EXISTING = constants.O_WRONLY | constants.O_APPEND;
 
 export class FakeStudio {
   readonly root: string;
@@ -34,7 +37,7 @@ export class FakeStudio {
   }
 
   async install(script: string) {
-    const recordCall = `require("node:fs").appendFileSync(${JSON.stringify(this.path("calls"))}, JSON.stringify(process.argv.slice(2)) + "\\n");`;
+    const recordCall = `require("node:fs").appendFileSync(${JSON.stringify(this.path("calls"))}, JSON.stringify(process.argv.slice(2)) + "\\n", { flag: ${APPEND_TO_EXISTING} });`;
     await writeFile(this.path("bin", "atelier"), `#!${process.execPath}\n${recordCall}\n${script}\n`);
     await chmod(this.path("bin", "atelier"), 0o755);
   }
