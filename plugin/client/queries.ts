@@ -67,15 +67,27 @@ export function finishedQuery(of: { directory: string; thread: string }, ask: As
   return whenShown([readFinished.name, of.directory, of.thread], () => ask(of));
 }
 
+export function criteriaQuery(of: { directory: string; run: string }, ask: Ask<typeof of, ShownRun>) {
+  return queryOptions({
+    queryKey: [readRun.name, "criteria", of.directory, of.run],
+    queryFn: async () => (await valueFrom(ask(of))).criteria,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: ({ state }) => (state.data === undefined ? RETRY_EVERY_MS : false),
+    ...ASKING,
+  });
+}
+
 export function runQuery(of: { directory: string; run: string }, reportedAt: string, ask: Ask<typeof of, ShownRun>) {
   return queryOptions({
     queryKey: [readRun.name, of.directory, of.run, reportedAt],
-    queryFn: async () => {
-      const answer = await ask(of);
-      if (answer.status === "failed") throw new Error(answer.error);
-      return answer.value;
-    },
+    queryFn: () => valueFrom(ask(of)),
     staleTime: Number.POSITIVE_INFINITY,
     ...ASKING,
   });
+}
+
+async function valueFrom<Value>(asked: Promise<Answer<Value>>): Promise<Value> {
+  const answer = await asked;
+  if (answer.status === "failed") throw new Error(answer.error);
+  return answer.value;
 }

@@ -333,50 +333,34 @@ mod tests {
     }
 
     #[test]
-    fn a_call_is_recognised_as_each_provider_shows_it() {
-        let text = format!("{ACCEPTED}{TIME}");
-        let content = json!({"content": [{"type": "text", "text": text}], "isError": false});
-        for output in [accepted(), json!(text), content] {
-            let mut item = call("atelier_report", &json!({"summary": "x"}), &output);
-            for name in ["mcp__paseo__atelier_report", "paseo.atelier_report"] {
-                item["name"] = json!(name);
-                let chat = Chat::with(std::slice::from_ref(&item));
-                let report = chat.latest_report().unwrap();
-                assert_eq!(report.at.to_string(), TIME);
-                assert_eq!(report.input["summary"], "x");
+    fn a_report_counts_in_the_forms_that_the_plugin_shows_as_a_card() {
+        #[derive(Deserialize)]
+        struct Contract {
+            report_calls: Vec<Sample>,
+        }
+        #[derive(Deserialize)]
+        struct Sample {
+            accepted_at: Option<Timestamp>,
+            call: Value,
+        }
+        let contract = include_str!("../../../../plugin/contract.json");
+        let Contract { report_calls } = serde_json::from_str(contract).unwrap();
+        assert!(report_calls.iter().any(|one| one.accepted_at.is_some()));
+        assert!(report_calls.iter().any(|one| one.accepted_at.is_none()));
+        for Sample { accepted_at, call } in report_calls {
+            let chat = Chat::with(std::slice::from_ref(&call));
+            let report = chat.latest_report();
+            assert_eq!(report.map(|report| report.at), accepted_at, "{call}");
+            if let Some(report) = report {
+                assert_eq!(Value::from(report.input.clone()), call["detail"]["input"]);
             }
-            item.as_object_mut().unwrap().remove("mcp");
-            assert!(Chat::with(&[item]).latest_report().is_some());
         }
     }
 
     #[test]
-    fn only_an_accepted_call_to_the_tool_itself_counts() {
-        let quoted = format!("atelier_report\n{ACCEPTED}{TIME}");
-        let refused = json!({"output": "Refused. Correct this"});
-        let mut failed = call("atelier_report", &json!({}), &accepted());
-        failed["status"] = json!("failed");
-        let mut renamed = call("atelier_report", &json!({}), &accepted());
-        renamed["mcp"]["tool"] = json!("notes");
-        let mut longer = call("not_an_atelier_report", &json!({}), &accepted());
-        longer["name"] = json!("fakeatelier_report");
-        longer.as_object_mut().unwrap().remove("mcp");
-        let chat = Chat::with(&[
-            call("atelier_report", &json!({}), &refused),
-            call("atelier_report", &json!({}), &Value::Null),
-            call("atelier_report", &json!({}), &json!({"output": quoted})),
-            failed,
-            renamed,
-            longer,
-            json!({
-                "type": "tool_call",
-                "name": "Bash",
-                "detail": {"type": "shell", "command": "atelier_report", "output": accepted()},
-                "status": "completed",
-            }),
-            json!({"type": "new to us"}),
-        ]);
-        assert!(chat.accepted.is_empty(), "{chat:?}");
+    fn an_item_that_is_new_to_us_is_passed_over() {
+        let chat = Chat::with(&[json!({"type": "new to us"}), request("Which one?")]);
+        assert_eq!(chat.accepted.len(), 1, "{chat:?}");
     }
 
     #[test]

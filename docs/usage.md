@@ -86,6 +86,18 @@ to open its file.
 At the panel's lower edge, "Finished" unfolds the tickets that the thread held when they were closed. After a
 handover they stay beside the old thread's chat. `atelier thread finished` lists the same.
 
+## Read a worker's chat
+
+The plugin folds the brief at the start of a worker's chat to one row, "Worker brief". Click it for the full text.
+
+An accepted report is a card in the place of its tool call: the outcome, the pull request, the summary, and the
+criteria, unmet ones first with the reason. Click a met criterion for its evidence, a follow-up for why it isn't done
+now, and "Decisions" for the choices that the brief left to the worker. A probe's card has its answer, recommendation
+and evidence. A criterion shows only its id, such as `c1`, while `atelier run show` can't be read.
+
+With Paseo's chat display "Collapse turns", unfold the turn to see the card. If another plugin also redraws tool calls,
+the one that comes first in Paseo's config draws the report.
+
 ## Capture an idea
 
 Type `/capture <idea>` in any chat in Paseo. An agent in the background turns it into a draft in the inbox, with

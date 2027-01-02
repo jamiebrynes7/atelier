@@ -9,9 +9,12 @@ const [change, probe, unreported] = contract.shown_runs.map((shown) => resultsOf
 test("results list unmet criteria with their reason, then met ones, then follow-ups", () => {
   assert.deepEqual(change, {
     of: "change",
-    findings: [
+    criteria: [
       { key: "c2", tone: "unmet", text: "The summary is readable", detail: "Too long on a phone" },
       { key: "c1", tone: "met", text: "Epics become workstreams", detail: "A test" },
+    ],
+    met: 1,
+    followUps: [
       { key: "follow-up-0", tone: "follow-up", text: "Icons", detail: "They need a designer" },
     ],
   });
@@ -30,4 +33,10 @@ test("a probe has its answer, recommendation and evidence", () => {
 
 test("a run without a report has no results", () => {
   assert.deepEqual(unreported, { of: "nothing" });
+});
+
+test("a criterion whose text isn't known goes by its id", () => {
+  const { report } = run.parse(contract.shown_runs[0]);
+  const results = resultsOf({ criteria: [], report });
+  assert.deepEqual(results.of === "change" && results.criteria.map(({ text }) => text), ["c2", "c1"]);
 });

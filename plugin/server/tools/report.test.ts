@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import contract from "../../contract.json" with { type: "json" };
+import { change as shownChange } from "../../shared/report.ts";
 import { report } from "./report.ts";
 import { MAX_INPUT_LENGTH } from "./checked-tool.ts";
 import { problems, untested } from "./testing.ts";
@@ -65,6 +66,16 @@ test("only a completed change needs a pull request", async () => {
   assert.deepEqual(await problems(change, { ...CHANGE, pr: null }), ['pr: must not be null when the outcome is "completed"']);
   for (const outcome of ["rejected", "failed"]) {
     assert.deepEqual(await problems(change, { ...CHANGE, outcome, pr: null }), []);
+  }
+});
+
+test("the tool and the card in the chat take the same addresses of pull requests", async () => {
+  const taken = [CHANGE.pr, ` ${CHANGE.pr}`, `${CHANGE.pr}\n`, "HTTP://example.com/1"];
+  const refused = ["", "1", "ftp://example.com/1", "javascript:alert(1)", "https:example.com/1"];
+  for (const pr of [...taken, ...refused]) {
+    const isTaken = taken.includes(pr);
+    assert.equal((await problems(change, { ...CHANGE, pr })).length === 0, isTaken, pr);
+    assert.equal(shownChange.safeParse({ ...CHANGE, pr }).success, isTaken, pr);
   }
 });
 

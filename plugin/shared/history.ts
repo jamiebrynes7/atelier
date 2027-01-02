@@ -1,6 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { answerWith } from "./answers.ts";
+import { change, probe } from "./report.ts";
 import { studio } from "./studios.ts";
 
 export const CAUSES = ["ci", "conflict", "gap", "user", "gone"] as const;
@@ -50,22 +51,15 @@ const history = z.object({ events: z.array(event), unreadable: z.number(), isCom
 
 export type History = z.output<typeof history>;
 
-const verdict = z.discriminatedUnion("met", [
-  z.object({ id: z.string(), met: z.literal(true), evidence: z.string() }),
-  z.object({ id: z.string(), met: z.literal(false), reason: z.string() }),
+const shownReport = z.union([
+  change.pick({ criteria: true, follow_ups: true }),
+  probe.pick({ answer: true, evidence: true, recommendation: true }),
 ]);
-
-const change = z.object({
-  criteria: z.array(verdict),
-  follow_ups: z.array(z.object({ title: z.string(), why_not_now: z.string() })),
-});
-
-const probe = z.object({ answer: z.string(), evidence: z.string(), recommendation: z.string() });
 
 export const run = z.object({
   worker: z.object({ agent: z.string() }).optional(),
   criteria: z.array(z.object({ id: z.string(), text: z.string() })),
-  report: z.union([change, probe]).nullable(),
+  report: shownReport.nullable(),
 });
 
 export type ShownRun = z.output<typeof run>;
