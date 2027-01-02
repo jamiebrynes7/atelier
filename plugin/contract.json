@@ -393,7 +393,7 @@
       }
     ],
     "kind_files": {
-      "kinds/rollout/config.toml": "description = \"A feature flag goes out in steps\"\ndelivers = \"pull-request\"\n",
+      "kinds/rollout/config.toml": "description = \"A feature flag goes out in steps\"\ndelivers = \"pull-request\"\nicon = \"flask-conical\"\ncolor = \"green\"\n",
       "kinds/broken/config.toml": "delivers = \"answer\"\n"
     },
     "kinds": {
@@ -402,43 +402,57 @@
           "name": "feature",
           "description": "The user gets new behaviour, or what there is gets faster",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "sparkles",
+          "color": "purple"
         },
         {
           "name": "bug",
           "description": "Something doesn't behave as it should",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "bug",
+          "color": "orange"
         },
         {
           "name": "refactor",
           "description": "The code gets better, and its behaviour stays the same",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "shuffle",
+          "color": "teal"
         },
         {
           "name": "chore",
           "description": "Something has to be set up, updated or tidied",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "brush",
+          "color": "gray"
         },
         {
           "name": "probe",
           "description": "A question has to be answered before something else can go on",
           "delivers": "answer",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "microscope",
+          "color": "pink"
         },
         {
           "name": "idea",
           "description": "It isn't clear yet what should be done",
           "delivers": null,
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "lightbulb",
+          "color": "yellow"
         },
         {
           "name": "rollout",
           "description": "A feature flag goes out in steps",
           "delivers": "pull-request",
-          "origin": "studio"
+          "origin": "studio",
+          "icon": "flask-conical",
+          "color": "green"
         }
       ],
       "unreadable": [

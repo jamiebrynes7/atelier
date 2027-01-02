@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+use atelier_core::domain::kind::look::{Color, Icon};
 use atelier_core::domain::kind::{Deliverable, Kind, Name};
 use atelier_core::storage::kind::{Kinds, Origin, Stored};
 use serde::Serialize;
@@ -15,6 +16,8 @@ struct KindJson<'a> {
     description: &'a str,
     delivers: Option<Deliverable>,
     origin: &'static str,
+    icon: &'a Icon,
+    color: Color,
 }
 
 #[derive(Serialize)]
@@ -40,7 +43,18 @@ impl<'a> From<&'a Stored> for KindJson<'a> {
             description: &kind.description,
             delivers: kind.delivers(),
             origin: named(stored.origin()),
+            icon: &kind.look.icon,
+            color: kind.look.color,
         }
+    }
+}
+
+pub(crate) fn looks_replaced<'a>(kinds: impl IntoIterator<Item = &'a Stored>) {
+    for problem in kinds
+        .into_iter()
+        .filter_map(|own| own.problem_of_look.as_ref())
+    {
+        eprintln!("atelier: the default is shown instead: {problem}");
     }
 }
 
@@ -55,14 +69,21 @@ pub(crate) fn listing_text(kinds: &Kinds) -> io::Result<()> {
     let mut out = io::stdout().lock();
     let names = kinds.usable.iter().map(|own| own.kind.name.as_str().len());
     let name_width = names.max().unwrap_or_default();
+    let icons = kinds
+        .usable
+        .iter()
+        .map(|own| own.kind.look.icon.to_string().len());
+    let icon_width = icons.max().unwrap_or_default();
     for stored in &kinds.usable {
         let kind = &stored.kind;
         writeln!(
             out,
-            "{:name_width$}  {:12}  {:10}  {}",
+            "{:name_width$}  {:12}  {:10}  {:icon_width$}  {:6}  {}",
             kind.name,
             delivered(kind),
             named(stored.origin()),
+            kind.look.icon,
+            kind.look.color,
             kind.description
         )?;
     }
@@ -84,6 +105,7 @@ pub(crate) fn shown_text(stored: &Stored) -> io::Result<()> {
     writeln!(out, "{}  {}", kind.name, kind.description)?;
     writeln!(out, "delivers: {}", delivered(kind))?;
     writeln!(out, "origin:   {}", named(stored.origin()))?;
+    writeln!(out, "icon:     {}, {}", kind.look.icon, kind.look.color)?;
     for file in stored.own_files() {
         writeln!(out, "file:     {}", file.display())?;
     }

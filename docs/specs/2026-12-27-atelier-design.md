@@ -82,6 +82,18 @@ Status: approved
 > - If a kind changes what it delivers, a ticket that had runs goes by its newest one, and starts no other. Its
 >   open run can still be continued, without the kind's text.
 
+> **Changed on 2027-01-02, with the look of a kind:** each kind has an icon and a color, which `atelier kind list`
+> prints and the backlog shows.
+>
+> - `icon` and `color` in a kind's `config.toml` are optional, also for a built-in kind. An icon is a name from
+>   lucide.dev, and a color one of nine names, because one color code rarely reads well in both themes.
+> - `atelier commit` refuses a name that can't be right. Anywhere else such a kind works, with a gray tag's icon or
+>   color in its place, because no ticket should stop over its looks. `atelier kind list` names the mistake. This is
+>   the only mistake in a kind's files that doesn't break it.
+> - The CLI can't know which icons Paseo has, and the plugin can't tell that one is missing. Such a kind
+>   shows without an icon.
+> - A version from before this refuses the two keys, and with them the kind.
+
 > **Changed on 2027-01-01, with threads that are replaced:** `atelier reconcile` starts a new thread in place
 > of one that is archived or deleted, if a ticket it holds has an unfinished run and isn't accepted. It takes
 > over all the leases. Work that is open on such a ticket is therefore no longer listed, unless the ticket has

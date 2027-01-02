@@ -17,7 +17,7 @@ pub(crate) struct KindArgs {
 enum KindCommand {
     #[command(
         about = "List the kinds, and what a ticket of each delivers",
-        long_about = "List the kinds, what a ticket of each delivers, and whether the kind is built in, overridden or the studio's own. A folder kinds/<name>/ in the studio defines a kind. Its config.toml has a `description`, and as `delivers` either \"pull-request\" or \"answer\". Two files are optional: ready.md says what a ticket needs before it is ready, and work.md how a worker goes about it. A folder named like a built-in kind replaces only what its files hold, and can't change what the kind delivers. A kind that can't be used is named with its file and the problem."
+        long_about = "List the kinds, what a ticket of each delivers, and whether the kind is built in, overridden or the studio's own. A folder kinds/<name>/ in the studio defines a kind. Its config.toml has a `description`, and as `delivers` either \"pull-request\" or \"answer\". It can also have an `icon`, named as on lucide.dev, and a `color`: gray, red, orange, yellow, green, teal, blue, purple or pink. Paseo shows them with the kind's tickets. Two files are optional: ready.md says what a ticket needs before it is ready, and work.md how a worker goes about it. A folder named like a built-in kind replaces only what its files hold, and can't change what the kind delivers. A kind that can't be used is named with its file and the problem."
     )]
     List,
     #[command(
@@ -34,6 +34,7 @@ impl KindArgs {
             KindCommand::List => {
                 let kinds = studio.kinds()?;
                 output::skipped(&kinds.broken);
+                output::kind::looks_replaced(&kinds.usable);
                 match self.context.json {
                     true => output::kind::listing_json(&kinds)?,
                     false => output::kind::listing_text(&kinds)?,
@@ -41,6 +42,7 @@ impl KindArgs {
             }
             KindCommand::Show { name } => {
                 let stored = studio.kind(&name)?;
+                output::kind::looks_replaced([&stored]);
                 match self.context.json {
                     true => output::kind::shown_json(&stored)?,
                     false => output::kind::shown_text(&stored)?,

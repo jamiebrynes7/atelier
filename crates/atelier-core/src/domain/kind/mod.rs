@@ -1,4 +1,5 @@
 pub(crate) mod definition;
+pub mod look;
 
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
@@ -6,6 +7,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::domain::kind::look::Look;
 use crate::domain::run;
 
 const NONE: &str = "change";
@@ -14,6 +16,7 @@ const NONE: &str = "change";
 pub struct Kind {
     pub name: Name,
     pub description: String,
+    pub look: Look,
     pub ready: Option<String>,
     pub work: Option<Work>,
 }
@@ -206,6 +209,7 @@ impl From<BuiltIn> for Kind {
         Self {
             name: kind.into(),
             description: kind.description().to_owned(),
+            look: kind.into(),
             ready: Some(kind.ready().to_owned()),
             work: kind.delivers().map(|delivers| Work {
                 delivers,

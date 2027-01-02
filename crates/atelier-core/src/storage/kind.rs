@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::domain::kind::definition::{DefinableName, Definition, Part};
+use crate::domain::kind::definition::{DefinableName, Definition, Invalid, Part};
 use crate::domain::kind::{BuiltIn, Kind, Name};
 use crate::storage::Storage;
 use crate::storage::document::Malformed;
@@ -18,6 +18,7 @@ pub(crate) const KINDS: &str = "kinds";
 #[derive(Debug)]
 pub struct Stored {
     pub kind: Kind,
+    pub problem_of_look: Option<Unreadable>,
     own_parts: Vec<Part>,
 }
 
@@ -49,6 +50,7 @@ impl From<BuiltIn> for Stored {
     fn from(kind: BuiltIn) -> Self {
         Self {
             kind: kind.into(),
+            problem_of_look: None,
             own_parts: Vec::new(),
         }
     }
@@ -162,7 +164,10 @@ impl Storage {
             path: file.to_path_buf(),
             reason: Malformed::KindName(reason),
         })?;
-        self.own_kind(folder, name).map(drop)
+        match self.own_kind(folder, name)?.problem_of_look {
+            Some(problem) => Err(problem),
+            None => Ok(()),
+        }
     }
 
     fn own_kind(&self, folder: &Path, name: DefinableName) -> Result<Stored, Unreadable> {
@@ -185,11 +190,16 @@ impl Storage {
             ready: read(Part::Ready)?,
             work: read(Part::Work)?,
         };
-        let kind = definition.of(name).map_err(|invalid| Unreadable {
-            path: folder.join(file_of(invalid.part)),
-            reason: Malformed::Kind(invalid.problem),
-        })?;
-        Ok(Stored { kind, own_parts })
+        let unusable = |Invalid { part, problem }| Unreadable {
+            path: folder.join(file_of(part)),
+            reason: Malformed::Kind(problem),
+        };
+        let problem_of_look = definition.problem_of_look().map(unusable);
+        Ok(Stored {
+            kind: definition.of(name).map_err(unusable)?,
+            own_parts,
+            problem_of_look,
+        })
     }
 
     fn text_if_any(&self, path: &Path) -> Result<Option<String>, Unreadable> {
