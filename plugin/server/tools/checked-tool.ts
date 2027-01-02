@@ -1,6 +1,7 @@
 import { type AgentToolContext, type AgentToolDefinition, type AgentToolResult, defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import type { Notes } from "../../shared/notes.ts";
+import { ACCEPTED } from "../../shared/report.ts";
 import { storeNotes } from "../notes/store.ts";
 
 export type Fields = Record<string, unknown>;
@@ -28,7 +29,7 @@ export function notingTool({ notesWhenAccepted, ...tool }: NotingTool): AgentToo
     async whenAccepted(input, { agent, paseo }) {
       const at = new Date().toISOString();
       await storeNotes(paseo, agent, notesWhenAccepted(input, at));
-      return { text: `Accepted at ${at}` };
+      return { text: `${ACCEPTED}${at}` };
     },
   });
 }

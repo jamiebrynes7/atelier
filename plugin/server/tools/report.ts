@@ -1,11 +1,10 @@
 import { z } from "zod";
+import { CHANGE_OUTCOMES, COMPLETED, PROBE_OUTCOMES, REPORT_TOOL } from "../../shared/report.ts";
 import { type Fields, notingTool, type NotingTool, text } from "./checked-tool.ts";
 import type { Worker } from "./worker.ts";
 
-const COMPLETED = "completed";
-
 const COMMON = {
-  name: "atelier_report",
+  name: REPORT_TOOL,
   title: "Report",
   notesWhenAccepted: (_input, reported_at) => ({ request: null, report: { reported_at } }),
 } satisfies Partial<NotingTool>;
@@ -29,7 +28,7 @@ function changeReport(criteria: string[]): NotingTool {
 - decisions: the choices you made that your brief didn't settle. The list may be empty.
 - follow_ups: separate work you propose, each with a "title" and "why_not_now". The list may be empty.`,
     fields: {
-      outcome: z.enum([COMPLETED, "rejected", "failed"]),
+      outcome: z.enum(CHANGE_OUTCOMES),
       pr: z.url({ protocol: /^https?$/, error: "must be the address of the pull request, or null if there is none and the outcome is not completed" }).nullable(),
       summary: text,
       criteria: z.array(z.strictObject({ id: z.string(), met: z.boolean(), evidence: text.optional(), reason: text.optional() })),
@@ -52,7 +51,7 @@ const probeReport: NotingTool = {
 - evidence: what you ran or read, and what it showed, so that it can be checked.
 - recommendation: what should happen next.`,
   fields: {
-    outcome: z.enum(["answered", "failed"]),
+    outcome: z.enum(PROBE_OUTCOMES),
     answer: text,
     evidence: text,
     recommendation: text,

@@ -370,6 +370,40 @@ mod tests {
     }
 
     #[test]
+    fn a_brief_starts_as_the_plugin_recognises_it() {
+        #[derive(Deserialize)]
+        struct Contract {
+            briefs: Vec<Sample>,
+        }
+        #[derive(Deserialize)]
+        struct Sample {
+            kind: Kind,
+            start: String,
+        }
+        let contract = include_str!("../../../../../plugin/contract.json");
+        let Contract { briefs } = serde_json::from_str(contract).unwrap();
+        let kinds: Vec<_> = briefs.iter().map(|sample| sample.kind).collect();
+        assert_eq!(kinds, [Kind::Change, Kind::Probe]);
+        for Sample { kind, start } in briefs {
+            let continuation = Continuation {
+                run: "t-7k2m-01".parse().unwrap(),
+                from: COMMIT.parse().unwrap(),
+                because: Cause::Gap,
+            };
+            let continuing = Start::Continuing(Handover {
+                continuation: &continuation,
+                pull_request: None,
+                report: None,
+                statements: Vec::new(),
+                uncommitted: Uncommitted::Nothing,
+            });
+            for brief in [brief(kind), brief_of(kind, continuing)] {
+                assert!(brief.starts_with(&start), "{start}: {brief}");
+            }
+        }
+    }
+
+    #[test]
     fn the_instructions_replace_nothing_of_the_other_sections() {
         for kind in [Kind::Change, Kind::Probe] {
             let brief = brief(kind);

@@ -7,9 +7,21 @@ export interface Finding {
   detail: string;
 }
 
-export type Results = { of: "change"; findings: Finding[] } | { of: "probe"; passages: { heading: string; text: string }[] } | { of: "nothing" };
+export interface ProbePassage {
+  heading: string;
+  text: string;
+}
 
-export function resultsOf({ criteria, report }: ShownRun): Results {
+export interface ChangeResults {
+  of: "change";
+  criteria: Finding[];
+  met: number;
+  followUps: Finding[];
+}
+
+export type Results = ChangeResults | { of: "probe"; passages: ProbePassage[] } | { of: "nothing" };
+
+export function resultsOf({ criteria, report }: Pick<ShownRun, "criteria" | "report">): Results {
   if (report === null) return { of: "nothing" };
   if ("answer" in report) {
     const { answer, recommendation, evidence } = report;
@@ -29,5 +41,5 @@ export function resultsOf({ criteria, report }: ShownRun): Results {
   const followUps = report.follow_ups.map(({ title, why_not_now }, index): Finding => ({ key: `follow-up-${index}`, tone: "follow-up", text: title, detail: why_not_now }));
   const unmet = judged.filter(({ tone }) => tone === "unmet");
   const met = judged.filter(({ tone }) => tone === "met");
-  return { of: "change", findings: [...unmet, ...met, ...followUps] };
+  return { of: "change", criteria: [...unmet, ...met], met: met.length, followUps };
 }

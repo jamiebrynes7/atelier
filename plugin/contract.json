@@ -68,6 +68,64 @@
       }
     }
   ],
+  "report_calls": [
+    {
+      "accepted_at": "2026-12-28T17:13:58.898Z",
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Accepted at 2026-12-28T17:13:58.898Z"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": "2026-12-28T17:13:58.898Z",
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Accepted at 2026-12-28T17:13:58.898Z"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": "2026-12-28T17:13:58.898Z",
+      "call": { "type": "tool_call", "callId": "call_1", "name": "paseo.atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"content": [{"type": "text", "text": "Accepted at 2026-12-28T17:13:58.898Z"}], "isError": false} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": "2026-12-28T17:13:58.898Z",
+      "call": { "type": "tool_call", "callId": "call_1", "name": "paseo.atelier_report", "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": "Accepted at 2026-12-28T17:13:58.898Z" }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Refused. Correct this"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": null }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "atelier_report\nAccepted at 2026-12-28T17:13:58.898Z"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Accepted at noon"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Accepted at 2026-12-28T17:13:58.898Z"} }, "status": "failed", "error": "It broke" }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "atelier_report" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": null }, "status": "running", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "mcp__paseo__atelier_report", "mcp": { "server": "paseo", "tool": "notes" }, "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Accepted at 2026-12-28T17:13:58.898Z"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "fakeatelier_report", "detail": { "type": "unknown", "input": { "outcome": "answered", "answer": "Yes", "evidence": "I ran it", "recommendation": "Build it" }, "output": {"output": "Accepted at 2026-12-28T17:13:58.898Z"} }, "status": "completed", "error": null }
+    },
+    {
+      "accepted_at": null,
+      "call": { "type": "tool_call", "callId": "call_1", "name": "Bash", "detail": { "type": "shell", "command": "atelier_report", "output": "Accepted at 2026-12-28T17:13:58.898Z" }, "status": "completed", "error": null }
+    }
+  ],
+  "briefs": [
+    { "kind": "change", "start": "# Show stale PRs\n\nYou are carrying out run `t-7k2m-02`, a change in the repository site. " },
+    { "kind": "probe", "start": "# Show stale PRs\n\nYou are carrying out run `t-7k2m-02`, a probe in the repository site. " }
+  ],
   "requests": [
     { "kind": "review", "ask": "Review the change", "link": "obelus://session/ob-4k2m9x" },
     { "kind": "ui_check", "ask": "Look at the list", "link": "https://example.com/list" },

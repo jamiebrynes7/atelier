@@ -6,7 +6,7 @@ import type { Standing } from "../shared/standing.ts";
 import type { Point } from "./menu/place.ts";
 import type { AgentState } from "./state.ts";
 
-export type Look = Pick<PluginSidebarViewProps, "theme" | "layout">;
+export type Look = Pick<PluginSidebarViewProps, "theme" | "layout"> & { edge?: number };
 
 export type OnHold = (at: Point) => void;
 
@@ -44,7 +44,7 @@ export function PressableRow({ view, label, depth = 0, expanded, selected, onPre
         disabled={!onPress && !onHold}
         onPress={onPress}
         {...hold}
-        style={({ pressed }) => [styles.row, styles.pressable, heightOf(view), { paddingLeft: EDGE + depth * INDENT }, pressed && highlight]}
+        style={({ pressed }) => [styles.row, styles.pressable, heightOf(view), insets(view, depth), pressed && highlight]}
       >
         <Guides view={view} depth={depth} />
         {children}
@@ -56,7 +56,7 @@ export function PressableRow({ view, label, depth = 0, expanded, selected, onPre
 
 function Guides({ view, depth }: { view: Look; depth: number }) {
   return Array.from({ length: depth }, (_, level) => (
-    <View key={level} style={[styles.guide, { left: EDGE + level * INDENT + DOT_COLUMN / 2, backgroundColor: view.theme.colors.foregroundMuted }]} />
+    <View key={level} style={[styles.guide, { left: edgeOf(view) + level * INDENT + DOT_COLUMN / 2, backgroundColor: view.theme.colors.foregroundMuted }]} />
   ));
 }
 
@@ -108,7 +108,7 @@ export function CountButton({ view, label, value, tone, expanded, onPress }: Cou
       accessibilityLabel={label}
       aria-expanded={expanded}
       onPress={onPress}
-      style={({ pressed }) => [styles.countButton, heightOf(view), pressed && { backgroundColor: border }]}
+      style={({ pressed }) => [styles.countButton, heightOf(view), { paddingRight: edgeOf(view) }, pressed && { backgroundColor: border }]}
     >
       <Text style={[mutedText(view), { color }]}>{value}</Text>
       <Chevron view={view} expanded={expanded} />
@@ -190,7 +190,7 @@ export function Count({ view, value }: { view: Look; value: number }) {
 export function Heading({ view, text, onHold }: { view: Look; text: string; onHold?: OnHold }) {
   const hold = useHold(onHold);
   const heading = (
-    <Text accessibilityRole="header" numberOfLines={1} style={[styles.heading, mutedText(view)]}>
+    <Text accessibilityRole="header" numberOfLines={1} style={[styles.heading, insets(view), mutedText(view)]}>
       {text}
     </Text>
   );
@@ -203,7 +203,7 @@ export function LargeHeading({ view, text, lines = 1, onHold }: { view: Look; te
     <Text
       accessibilityRole="header"
       numberOfLines={lines}
-      style={[styles.heading, styles.large, { color: view.theme.colors.foreground, fontSize: titleSize(view) }]}
+      style={[styles.heading, insets(view), styles.large, { color: view.theme.colors.foreground, fontSize: titleSize(view) }]}
     >
       {text}
     </Text>
@@ -213,7 +213,7 @@ export function LargeHeading({ view, text, lines = 1, onHold }: { view: Look; te
 
 export function ErrorLine({ view, text }: { view: Look; text: string }) {
   return (
-    <Text accessibilityRole="alert" numberOfLines={ERROR_LINES} style={[styles.error, mutedText(view), { color: view.theme.colors.statusDanger }]}>
+    <Text accessibilityRole="alert" numberOfLines={ERROR_LINES} style={[styles.error, insets(view), mutedText(view), { color: view.theme.colors.statusDanger }]}>
       {text}
     </Text>
   );
@@ -221,7 +221,7 @@ export function ErrorLine({ view, text }: { view: Look; text: string }) {
 
 export function Note({ view, text, depth = 0 }: { view: Look; text: string; depth?: number }) {
   return (
-    <View style={[styles.note, { paddingLeft: EDGE + depth * INDENT }]}>
+    <View style={[styles.note, insets(view, depth)]}>
       <Guides view={view} depth={depth} />
       <Text style={mutedText(view)}>{text}</Text>
     </View>
@@ -230,7 +230,7 @@ export function Note({ view, text, depth = 0 }: { view: Look; text: string; dept
 
 export function Passage({ view, heading, text, depth }: { view: Look; heading?: string; text: string; depth: number }) {
   return (
-    <View style={[styles.passage, { paddingLeft: EDGE + depth * INDENT }]}>
+    <View style={[styles.passage, insets(view, depth)]}>
       <Guides view={view} depth={depth} />
       {heading !== undefined && <Text style={mutedText(view)}>{heading}</Text>}
       <Text selectable style={heading === undefined ? mutedText(view) : { color: view.theme.colors.foreground, fontSize: titleSize(view) }}>
@@ -240,11 +240,12 @@ export function Passage({ view, heading, text, depth }: { view: Look; heading?: 
   );
 }
 
-export function Mark({ view, icon, tone }: { view: Look; icon: "Check" | "X" | "CornerDownRight" | "ChevronDown" | "ChevronRight"; tone: "danger" | "muted" }) {
-  const { statusDanger, foregroundMuted } = view.theme.colors;
+export function Mark({ view, icon, tone }: { view: Look; icon: "Check" | "X" | "CornerDownRight" | "ChevronDown" | "ChevronRight"; tone: "danger" | "success" | "muted" }) {
+  const { statusDanger, statusSuccess, foregroundMuted } = view.theme.colors;
+  const color = { danger: statusDanger, success: statusSuccess, muted: foregroundMuted }[tone];
   return (
     <View style={[styles.dotColumn, { height: titleLine(view) }]}>
-      <Icon name={icon} size={PLACE_ICON_SIZE} color={tone === "danger" ? statusDanger : foregroundMuted} />
+      <Icon name={icon} size={PLACE_ICON_SIZE} color={color} />
     </View>
   );
 }
@@ -288,11 +289,19 @@ function colorOf(state: Exclude<DotProps["state"], "idle" | "waiting">, { theme:
   }
 }
 
-function heightOf({ layout }: Look) {
+function edgeOf({ edge = EDGE }: Look): number {
+  return edge;
+}
+
+function insets(view: Look, depth = 0) {
+  return { paddingLeft: edgeOf(view) + depth * INDENT, paddingRight: edgeOf(view) };
+}
+
+export function heightOf({ layout }: Look) {
   return { minHeight: layout.compact ? 44 : 32 };
 }
 
-function titleSize({ theme }: Look): number {
+export function titleSize({ theme }: Look): number {
   return theme.fontSize?.base ?? 14;
 }
 
@@ -300,25 +309,29 @@ function titleLine(view: Look): number {
   return Math.round(titleSize(view) * 1.2);
 }
 
-function mutedText({ theme }: Look) {
-  return { color: theme.colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 12 };
+export function smallSize({ theme }: Look): number {
+  return theme.fontSize?.sm ?? 12;
+}
+
+function mutedText(view: Look) {
+  return { color: view.theme.colors.foregroundMuted, fontSize: smallSize(view) };
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: GAP, paddingHorizontal: EDGE, paddingVertical: 4 },
+  row: { flexDirection: "row", alignItems: "center", gap: GAP, paddingVertical: 4 },
   line: { flexDirection: "row" },
   pressable: { flex: 1 },
-  countButton: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: GAP, minWidth: 56, paddingLeft: GAP, paddingRight: EDGE },
+  countButton: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: GAP, minWidth: 56, paddingLeft: GAP },
   place: { flexDirection: "row", alignItems: "center", gap: 6 },
   placeText: { flexShrink: 1 },
   withIcon: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1 },
   placeNote: { fontStyle: "italic" },
-  note: { paddingRight: EDGE, paddingVertical: 4 },
-  passage: { paddingRight: EDGE, paddingVertical: 4, gap: 2 },
+  note: { paddingVertical: 4 },
+  passage: { paddingVertical: 4, gap: 2 },
   large: { fontWeight: "600" },
   title: { flex: 1 },
-  heading: { paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: 4 },
-  error: { paddingHorizontal: EDGE, paddingVertical: 4 },
+  heading: { paddingTop: 16, paddingBottom: 4 },
+  error: { paddingVertical: 4 },
   guide: { position: "absolute", top: 0, bottom: 0, width: 1, opacity: 0.3, pointerEvents: "none" },
   rule: { height: 1, marginVertical: 8 },
   dotColumn: { width: DOT_COLUMN, alignItems: "center", justifyContent: "center" },

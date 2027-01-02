@@ -3,9 +3,9 @@ import { test, type TestContext } from "node:test";
 import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
 import type { Finished } from "../shared/finished.ts";
-import type { History } from "../shared/history.ts";
+import type { History, ShownRun } from "../shared/history.ts";
 import type { Overview, Studio } from "../shared/studios.ts";
-import { finishedHistoryQuery, finishedQuery, historyQuery, overviewQuery, questionQuery, RETRY_EVERY_MS, runQuery, studiosQuery } from "./queries.ts";
+import { criteriaQuery, finishedHistoryQuery, finishedQuery, historyQuery, overviewQuery, questionQuery, RETRY_EVERY_MS, runQuery, studiosQuery } from "./queries.ts";
 import { agent } from "./testing.ts";
 
 const STUDIO: Studio = { directory: "/work", name: "Work" };
@@ -136,4 +136,22 @@ test("an agent is asked for its question until its host answers", async (t) => {
     assert.deepEqual((await observer.refetch()).data, answer);
     assert.equal(isAskedAgain(), false);
   }
+});
+
+test("reading the criteria before a report is saved doesn't keep the report from the panel", async (t) => {
+  const client = clientFor(t);
+  const of = { directory: "/work", run: "t-1-01" };
+  const unsaved: ShownRun = { criteria: [{ id: "c1", text: "Works" }], report: null };
+  const saved: ShownRun = { ...unsaved, report: { answer: "Yes", evidence: "I ran it", recommendation: "Build it" } };
+  assert.deepEqual(await client.fetchQuery(criteriaQuery(of, async () => ({ status: "read", value: unsaved }))), unsaved.criteria);
+  assert.deepEqual(await client.fetchQuery(runQuery(of, "2026-12-30T10:09:00Z", async () => ({ status: "read", value: saved }))), saved);
+});
+
+test("criteria that can't be read are asked for again until they can", async (t) => {
+  const answers: Answer<ShownRun>[] = [{ status: "failed", error: "broken" }, { status: "read", value: { criteria: [], report: null } }];
+  const observer = new QueryObserver(clientFor(t), criteriaQuery({ directory: "/work", run: "t-1-01" }, async () => answers.shift()!));
+  assert.equal((await observer.refetch()).data, undefined);
+  assert.equal(pollingOf(observer), RETRY_EVERY_MS);
+  assert.deepEqual((await observer.refetch()).data, []);
+  assert.equal(pollingOf(observer), false);
 });
