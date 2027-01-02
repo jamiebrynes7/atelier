@@ -82,6 +82,18 @@ Status: approved
 > - If a kind changes what it delivers, a ticket that had runs goes by its newest one, and starts no other. Its
 >   open run can still be continued, without the kind's text.
 
+> **Changed on 2027-01-02, with the look of a kind:** each kind has an icon and a color, which `atelier kind list`
+> prints and the backlog shows.
+>
+> - `icon` and `color` in a kind's `config.toml` are optional, also for a built-in kind. An icon is a name from
+>   lucide.dev, and a color one of nine names, because one color code rarely reads well in both themes.
+> - `atelier commit` refuses a name that can't be right. Anywhere else such a kind works, with a gray tag's icon or
+>   color in its place, because no ticket should stop over its looks. `atelier kind list` names the mistake. This is
+>   the only mistake in a kind's files that doesn't break it.
+> - The CLI can't know which icons Paseo has, and the plugin can't tell that one is missing. Such a kind
+>   shows without an icon.
+> - A version from before this refuses the two keys, and with them the kind.
+
 > **Changed on 2027-01-01, with threads that are replaced:** `atelier reconcile` starts a new thread in place
 > of one that is archived or deleted, if a ticket it holds has an unfinished run and isn't accepted. It takes
 > over all the leases. Work that is open on such a ticket is therefore no longer listed, unless the ticket has
@@ -123,6 +135,11 @@ Status: approved
 > plugin runs `atelier reconcile` by itself when a thread is archived that still holds a ticket. The sidebar's design
 > describes both, under "Threads that go away".
 
+> **Changed on 2027-01-02, with the backlog:** "The backlog" replaces "The board", which grouped by who has to move
+> next. The sidebar does that, with "Needs you" and the active runs. The backlog shows every open ticket by
+> workstream instead. Nothing offers drafts that were untouched for 60 days to scrap them, and nothing lists
+> active watches yet.
+
 Atelier orchestrates coding agents across many repositories, on top of
 [Paseo](https://paseo.sh). Ideas, tickets, specs and run history live in one private git
 repository. Long-lived **threads** in that repository design and direct the work.
@@ -151,7 +168,7 @@ Short-lived **workers** do it, each in its own Paseo worktree of the project con
 ## Non-goals
 
 - A resident daemon or agent runtime. Paseo provides both.
-- A terminal board.
+- A backlog screen in the terminal.
 - Agent platforms other than Paseo, or forges other than GitHub, for now. Both sit behind
   a clear boundary in the code.
 - Stopping people from working in a project directly. A quick fix needs no ticket.
@@ -178,7 +195,7 @@ Short-lived **workers** do it, each in its own Paseo worktree of the project con
                                                │
                                                ├── Paseo CLI ── worker (project worktree)
                                                └── gh ───────── PRs, CI
- board (Paseo plugin) ── reads JSON from the CLI
+ plugin (Paseo) ── reads JSON from the CLI
 ```
 
 - **The CLI (Rust)** owns the data format, makes every commit to the orchestrator repository,
@@ -188,8 +205,8 @@ Short-lived **workers** do it, each in its own Paseo worktree of the project con
 - **Workers** get a self-contained brief and talk only through their Paseo chat. They never
   read or write the orchestrator repository and do not need the CLI installed. Dispatch
   detaches a worker from its thread, because Paseo archives an agent's children with it.
-- **The board** is a Paseo plugin in this repository, forked from the author's `beans`
-  plugin.
+- **The plugin** for Paseo, in this repository, has the sidebar, the ticket panel and the backlog. It is
+  forked from the author's `beans` plugin.
 
 ### What the CLI enforces
 
@@ -264,8 +281,8 @@ body holds the goal, context and decisions, including the user's rulings.
   checked alone, it is a criterion. Merge small related changes at triage, because a run
   serves one ticket. A ticket may end in a report instead of a PR.
 - **A ticket may span repositories.** A run belongs to exactly one.
-- **Priority** is `high`, `normal` (the default) or `low`. Lists and the board sort by it,
-  then oldest first.
+- **Priority** is `high`, `normal` (the default) or `low`. Lists sort by it, then oldest
+  first. The backlog screen sorts by state before that.
 - **The folder is named by exactly the id**, for tickets and workstreams, and the id is stored
   nowhere else.
 - **Ids are neutral**, for example `t-7k2m`. Imported tickets keep their old ids. Tickets
@@ -299,8 +316,8 @@ did.
 | `done` | The user has confirmed that the goal is met. Refused while any of its tickets is open. |
 | `scrapped` | Will not be done. Refused until its open tickets are scrapped or moved out. |
 
-When a workstream's last open ticket closes, it goes under "Needs you", to confirm it or add
-more work. There is no `ready`, because the user approves tickets. Leases are on tickets, not
+When a workstream's last open ticket closes, it stays in the backlog with no tickets, for the user to
+confirm it or add more work. There is no `ready`, because the user approves tickets. Leases are on tickets, not
 workstreams, so several threads can share one.
 
 Every workstream has an end. There are no standing ones for upkeep or stray bugs.
@@ -505,20 +522,46 @@ A worker resumed after its handover, for a CI failure, a conflict or requested c
 a slot again and waits if the host is full. Threads therefore resume workers through the CLI.
 Waiting resumes get a free slot before new dispatches.
 
-## The board
+## The backlog
 
-It groups by who has to move next:
+A full-page screen of the Paseo plugin that shows every open ticket and where it stands. It only reads, and it
+shows no pull requests, so it asks nothing of GitHub for the list. What needs the user is in the sidebar, which has a
+design of its own.
 
-1. **Needs you**: UI checks, code reviews, questions, drafts to triage, dropped leases,
-   workstreams to confirm
-2. **Running**
-3. **Waiting on others**: active watches
-4. **Ready to dispatch**
+**Where it opens.** From the row "Backlog" at the top of Paseo's sidebar, and from "Inbox" in Atelier's sidebar view,
+which also unfolds the inbox. Both are there only if a studio is among Paseo's projects. Without one, the screen
+says so.
 
-Each "needs you" item says what is asked, links to where to answer it, and says when
-evidence is missing. The user answers in the chat or review tool, not on the board.
+**The list**
 
-Drafts untouched for 60 days are offered as a batch to scrap.
+- One group for each open workstream, oldest first, then the inbox, each with its number of tickets. With several
+  studios, each has a heading.
+- All groups start folded. Each device remembers which ones are unfolded.
+- A ticket is a card: its state as an icon and its title, and below them its kind with the kind's icon, and its
+  priority if that is high or low. A screen reader gets the state as a word, and a pointer over the card shows it.
+- The colors of the built-in kinds are none of those of a state, so that each color means one thing.
+- The state is the first of these that fits, and tickets are listed in this order, then by priority, then oldest first:
+
+| State | When |
+|---|---|
+| running | It has an active run, or its work is accepted and not yet closed |
+| held | A thread holds it. A lease that was dropped doesn't count. |
+| ready | It is `ready`, and nothing blocks it |
+| blocked | A ticket that blocks it is open, also if it is a draft |
+| draft | It is a `draft`, and nothing blocks it |
+
+- The search goes by title and id. It shows its matches with their groups unfolded, and changes nothing about which
+  ones are remembered as unfolded.
+- One repository can be chosen, and each device remembers it. If no open ticket names it any more, all are shown.
+
+**What is open.** A ticket opens beside the list, with its title, id, kind, repositories, priority, text and criteria,
+the open tickets that block it as links, links to the chats of its thread and worker, and its history as in the ticket
+panel. "About", the first row of a workstream, opens the workstream's text. On a phone the list fills the screen, and
+what is opened covers it, with a way back. What is open is part of the screen's address, so it survives a reload.
+
+**How it stays current.** The plugin asks the CLI every 10 seconds while the screen is in view, and never otherwise.
+Devices that ask at the same time share a call. After an error the screen keeps what it had, with the error above it.
+A file that can't be read is named there and hides no other ticket.
 
 ## Watches
 
@@ -557,7 +600,7 @@ and what should happen next. It belongs to a ticket or stands alone.
 ## Delivery
 
 1. **First version:** tickets, workstreams, the inbox, leases, dispatch, report collection,
-   reconcile, the CI and merge loop (`auto` and `ask`), the board plugin, thread and worker
+   reconcile, the CI and merge loop (`auto` and `ask`), the Paseo plugin, thread and worker
    instructions, and the `beans` importer. One host, though runs record their host from the
    start.
 2. **Watches**, and with them the `watch` merge policy.

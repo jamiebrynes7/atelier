@@ -1,8 +1,10 @@
-import { type PluginSidebarViewProps, useAgents, useHosts, usePaseo } from "@getpaseo/plugin/client";
+import { type PluginClientContext, type PluginSidebarViewProps, useAgents, useHosts, usePaseo } from "@getpaseo/plugin/client";
 import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { type HoldOn, NeedsYou, OtherAgents, SectionRows } from "./agent-rows.tsx";
+import { groupKey, SCREEN } from "./backlog/place.ts";
+import { visit } from "./backlog/visit.ts";
 import { grouped } from "./grouping.ts";
 import { useListedAgents, useNow, useSections, useStudios } from "./hooks.ts";
 import { type Action, entriesFor, type Target } from "./menu/entries.ts";
@@ -17,7 +19,7 @@ import { StopDialog } from "./threads/stop-dialog.tsx";
 
 const withoutThread = threadlessRuns();
 
-export function Sidebar({ jobs, ...view }: PluginSidebarViewProps & { jobs: ThreadJobs }) {
+export function Sidebar({ jobs, openScreen, ...view }: PluginSidebarViewProps & { jobs: ThreadJobs; openScreen: PluginClientContext["openScreen"] }) {
   const agents = useListedAgents();
   const known = useStudios();
   const sections = useSections();
@@ -32,6 +34,11 @@ export function Sidebar({ jobs, ...view }: PluginSidebarViewProps & { jobs: Thre
   const { studios, others } = groups;
   const holdOn: HoldOn = (target) => (at) => setMenu({ target, at });
   const entries = menu ? entriesFor(menu.target, groups, threadless, jobs.busyWith) : [];
+  const openInbox = (directory: string) => {
+    visit.openNextAt(groupKey(directory, null));
+    openScreen({ screenId: SCREEN });
+    view.dismiss();
+  };
   const closeMenu = () => setMenu(null);
   return (
     <ScrollView>
@@ -51,7 +58,7 @@ export function Sidebar({ jobs, ...view }: PluginSidebarViewProps & { jobs: Thre
               </View>
             ))}
             {workstreams.length > 0 && <Rule view={view} />}
-            <PressableRow view={view} label={INBOX} onPress={undefined} onHold={holdOnSection(null)}>
+            <PressableRow view={view} label={INBOX} onPress={() => openInbox(studio.directory)} onHold={holdOnSection(null)}>
               <Title view={view} text={INBOX} />
               {overview !== null && <Count view={view} value={overview.inbox_drafts} />}
             </PressableRow>

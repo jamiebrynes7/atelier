@@ -393,7 +393,7 @@
       }
     ],
     "kind_files": {
-      "kinds/rollout/config.toml": "description = \"A feature flag goes out in steps\"\ndelivers = \"pull-request\"\n",
+      "kinds/rollout/config.toml": "description = \"A feature flag goes out in steps\"\ndelivers = \"pull-request\"\nicon = \"flask-conical\"\ncolor = \"green\"\n",
       "kinds/broken/config.toml": "delivers = \"answer\"\n"
     },
     "kinds": {
@@ -402,43 +402,57 @@
           "name": "feature",
           "description": "The user gets new behaviour, or what there is gets faster",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "sparkles",
+          "color": "purple"
         },
         {
           "name": "bug",
           "description": "Something doesn't behave as it should",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "bug",
+          "color": "orange"
         },
         {
           "name": "refactor",
           "description": "The code gets better, and its behaviour stays the same",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "shuffle",
+          "color": "teal"
         },
         {
           "name": "chore",
           "description": "Something has to be set up, updated or tidied",
           "delivers": "pull-request",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "brush",
+          "color": "gray"
         },
         {
           "name": "probe",
           "description": "A question has to be answered before something else can go on",
           "delivers": "answer",
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "microscope",
+          "color": "pink"
         },
         {
           "name": "idea",
           "description": "It isn't clear yet what should be done",
           "delivers": null,
-          "origin": "built-in"
+          "origin": "built-in",
+          "icon": "lightbulb",
+          "color": "yellow"
         },
         {
           "name": "rollout",
           "description": "A feature flag goes out in steps",
           "delivers": "pull-request",
-          "origin": "studio"
+          "origin": "studio",
+          "icon": "flask-conical",
+          "color": "green"
         }
       ],
       "unreadable": [
@@ -469,6 +483,155 @@
       "repositories": ["nimbus", "site"],
       "status": "draft",
       "body": "Uploads fail when nimbus is down.\n\n*As captured:*\n\nuploads should retry  \n- twice this week\n"
+    }
+  },
+  "backlog": {
+    "files": {
+      "workstreams/w-3hq8/workstream.md": "---\ntitle: Importer\nstatus: open\ncreated_at: 2026-12-29T10:00:00Z\n---\n\n## Goal\n\nEpics come along.\n",
+      "workstreams/w-3hq8/tickets/t-7k2m/ticket.md": "---\ntitle: Parse epics\nkind: feature\nstatus: ready\npriority: high\ncreated_at: 2026-12-29T11:00:00Z\nrepositories: [atelier, site]\nblockers: []\nlease: 9a41f4ab-21ec-4eee-b0b1-63dd7261e336\n---\n\nRead them from the folder.\n",
+      "workstreams/w-3hq8/tickets/t-2m8x/ticket.md": "---\ntitle: Keep blockers\nkind: bug\nstatus: ready\npriority: normal\ncreated_at: 2026-12-29T12:00:00Z\nrepositories: [site]\nblockers: [t-5c1d, t-7k2m]\ncriteria:\n  next: 3\n  items:\n    - id: c1\n      text: A blocker stays\n    - id: c2\n      text: A closed one is left out\n---\n\nThey got lost.\n",
+      "inbox/t-4p6r/ticket.md": "---\ntitle: Fix the login page\nstatus: draft\npriority: low\ncreated_at: 2026-12-28T10:00:00Z\nrepositories: []\nblockers: []\n---\n\n",
+      "inbox/t-9b3c/ticket.md": "no fields\n",
+      "archive/inbox/t-5c1d/ticket.md": "---\ntitle: Name the fields\nkind: chore\nstatus: done\npriority: normal\ncreated_at: 2026-12-28T09:00:00Z\nrepositories: []\nblockers: []\n---\n\n"
+    },
+    "colors": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"],
+    "tickets": {
+      "tickets": [
+        {
+          "id": "t-7k2m",
+          "title": "Parse epics",
+          "status": "ready",
+          "priority": "high",
+          "created_at": "2026-12-29T11:00:00Z",
+          "labels": [],
+          "repositories": ["atelier", "site"],
+          "review": null,
+          "blockers": [],
+          "criteria": {
+            "next": 1,
+            "items": []
+          },
+          "kind": "feature",
+          "lease": {
+            "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+            "state": "held"
+          },
+          "workstream": "w-3hq8",
+          "open_blockers": [],
+          "merged_not_closed": false,
+          "path": "workstreams/w-3hq8/tickets/t-7k2m/ticket.md"
+        },
+        {
+          "id": "t-2m8x",
+          "title": "Keep blockers",
+          "status": "ready",
+          "priority": "normal",
+          "created_at": "2026-12-29T12:00:00Z",
+          "labels": [],
+          "repositories": ["site"],
+          "review": null,
+          "blockers": ["t-5c1d", "t-7k2m"],
+          "criteria": {
+            "next": 3,
+            "items": [
+              {
+                "id": "c1",
+                "text": "A blocker stays"
+              },
+              {
+                "id": "c2",
+                "text": "A closed one is left out"
+              }
+            ]
+          },
+          "kind": "bug",
+          "lease": null,
+          "workstream": "w-3hq8",
+          "open_blockers": ["t-7k2m"],
+          "merged_not_closed": false,
+          "path": "workstreams/w-3hq8/tickets/t-2m8x/ticket.md"
+        },
+        {
+          "id": "t-4p6r",
+          "title": "Fix the login page",
+          "status": "draft",
+          "priority": "low",
+          "created_at": "2026-12-28T10:00:00Z",
+          "labels": [],
+          "repositories": [],
+          "review": null,
+          "blockers": [],
+          "criteria": {
+            "next": 1,
+            "items": []
+          },
+          "kind": null,
+          "lease": null,
+          "workstream": null,
+          "open_blockers": [],
+          "merged_not_closed": false,
+          "path": "inbox/t-4p6r/ticket.md"
+        }
+      ],
+      "unreadable": [
+        {
+          "path": "inbox/t-9b3c/ticket.md",
+          "reason": "the file does not start with a block of fields between `---` lines"
+        }
+      ]
+    },
+    "workstreams": {
+      "workstreams": [
+        {
+          "id": "w-3hq8",
+          "title": "Importer",
+          "status": "open",
+          "created_at": "2026-12-29T10:00:00Z",
+          "path": "workstreams/w-3hq8/workstream.md",
+          "open_tickets": ["t-7k2m", "t-2m8x"],
+          "awaits_confirmation": false
+        }
+      ],
+      "unreadable": []
+    },
+    "ticket": {
+      "id": "t-2m8x",
+      "title": "Keep blockers",
+      "status": "ready",
+      "priority": "normal",
+      "created_at": "2026-12-29T12:00:00Z",
+      "labels": [],
+      "repositories": ["site"],
+      "review": null,
+      "blockers": ["t-5c1d", "t-7k2m"],
+      "criteria": {
+        "next": 3,
+        "items": [
+          {
+            "id": "c1",
+            "text": "A blocker stays"
+          },
+          {
+            "id": "c2",
+            "text": "A closed one is left out"
+          }
+        ]
+      },
+      "kind": "bug",
+      "lease": null,
+      "workstream": "w-3hq8",
+      "open_blockers": ["t-7k2m"],
+      "path": "workstreams/w-3hq8/tickets/t-2m8x/ticket.md",
+      "uncovered_criteria": ["c1", "c2"],
+      "body": "\nThey got lost.\n"
+    },
+    "workstream": {
+      "id": "w-3hq8",
+      "title": "Importer",
+      "status": "open",
+      "created_at": "2026-12-29T10:00:00Z",
+      "path": "workstreams/w-3hq8/workstream.md",
+      "body": "\n## Goal\n\nEpics come along.\n"
     }
   }
 }

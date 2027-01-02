@@ -4,6 +4,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::domain::instructions::{self, Scope, Template};
+use crate::domain::kind::look::{Color, Given, Icon, InvalidLook, Look};
 use crate::domain::kind::{BuiltIn, Deliverable, InvalidName, Kind, Name, Work};
 
 text_type!(Description, "a description");
@@ -16,6 +17,11 @@ pub(crate) struct Definition {
 }
 
 impl Definition {
+    pub(crate) fn problem_of_look(&self) -> Option<Invalid> {
+        let invalid = self.config.as_ref()?.problem_of_look()?;
+        Some(Part::Config.is(Problem::Look(invalid)))
+    }
+
     pub(crate) fn of(self, name: DefinableName) -> Result<Kind, Invalid> {
         let config = self.config;
         let mut kind = match BuiltIn::named(&name.0) {
@@ -47,9 +53,19 @@ impl Definition {
 pub(crate) struct Config {
     description: Option<Description>,
     delivers: Option<Deliverable>,
+    icon: Option<Given<Icon>>,
+    color: Option<Given<Color>>,
 }
 
 impl Config {
+    fn problem_of_look(&self) -> Option<InvalidLook> {
+        match (&self.icon, &self.color) {
+            (Some(Given::Invalid), _) => Some(InvalidLook::Icon),
+            (_, Some(Given::Invalid)) => Some(InvalidLook::Color),
+            _ => None,
+        }
+    }
+
     fn replacing(self, built_in: BuiltIn) -> Result<Kind, Invalid> {
         let mut kind = Kind::from(built_in);
         if let Some(built_in) = kind.delivers()
@@ -57,6 +73,7 @@ impl Config {
         {
             return Err(Part::Config.is(Problem::DeliversOther(built_in)));
         }
+        kind.look = look_from(self.icon, self.color, kind.look);
         if let Some(description) = self.description {
             kind.description = description.into();
         }
@@ -65,16 +82,25 @@ impl Config {
 
     fn defining(self, name: DefinableName) -> Result<Kind, Invalid> {
         let missing = |key| Part::Config.is(Problem::NoKey(key));
+        let look = look_from(self.icon, self.color, Look::default());
         let description = self.description.ok_or_else(|| missing("description"))?;
         Ok(Kind {
             name: name.0,
             description: description.into(),
+            look,
             ready: None,
             work: Some(Work {
                 delivers: self.delivers.ok_or_else(|| missing("delivers"))?,
                 text: None,
             }),
         })
+    }
+}
+
+fn look_from(icon: Option<Given<Icon>>, color: Option<Given<Color>>, other: Look) -> Look {
+    Look {
+        icon: icon.map_or(other.icon, Given::or_default),
+        color: color.map_or(other.color, Given::or_default),
     }
 }
 
@@ -114,6 +140,8 @@ pub enum Problem {
     Blank,
     #[error(transparent)]
     Template(instructions::Invalid),
+    #[error(transparent)]
+    Look(InvalidLook),
 }
 
 #[derive(Debug)]
@@ -152,6 +180,15 @@ mod tests {
         Config {
             description: description.map(|text| text.parse().unwrap()),
             delivers,
+            ..Config::default()
+        }
+    }
+
+    fn looking(icon: &str, color: &str) -> Config {
+        Config {
+            icon: Some(icon.into()),
+            color: Some(color.into()),
+            ..config(Some("a"), Some(Deliverable::PullRequest))
         }
     }
 
@@ -210,6 +247,34 @@ mod tests {
         ] {
             assert_eq!(defined("bug", definition), Ok(expected));
         }
+    }
+
+    #[test]
+    fn a_kind_has_the_look_it_names_and_else_a_default_one() {
+        let look = |name, config| {
+            let definition = Definition {
+                config: Some(config),
+                ..Definition::default()
+            };
+            defined(name, definition).unwrap().look
+        };
+        let plain = || config(Some("a"), Some(Deliverable::PullRequest));
+        let of = |icon: &str, color| Look {
+            icon: icon.parse().unwrap(),
+            color,
+        };
+        for name in ["audit", "bug"] {
+            let rocket = of("rocket", Color::Green);
+            assert_eq!(look(name, looking("rocket", "green")), rocket);
+            assert_eq!(look(name, looking("Rocket!", "#fff")), Look::default());
+        }
+        assert_eq!(look("audit", plain()), of("tag", Color::Gray));
+        assert_eq!(look("bug", plain()), Look::from(BuiltIn::Bug));
+        let only_color = Config {
+            icon: None,
+            ..looking("", "red")
+        };
+        assert_eq!(look("bug", only_color), of("bug", Color::Red));
     }
 
     #[test]

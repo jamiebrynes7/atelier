@@ -46,6 +46,11 @@ export function workerOf(run: string, agents: readonly ListedAgent[], { studios 
   return (active?.agent ?? agents.find(({ labels }) => labels.run === run))?.ref.id ?? null;
 }
 
+export function ticketIn({ studios }: Groups<KnownStudio>, { directory, id, title }: TicketRef): Ticket | null {
+  const studio = studios.find(({ of }) => of.studio.directory === directory);
+  return studio ? ticketOf(studio, id, title) : null;
+}
+
 function ticketsOf(chat: ListedAgent, studios: readonly Known[]): Ticket[] {
   return studios.flatMap((studio) => {
     const leases = studio.of.overview?.leases ?? [];

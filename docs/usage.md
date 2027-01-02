@@ -74,6 +74,16 @@ Right-click a thread, or press and hold it, to archive it. If it still has unfin
 a new thread or stop the work instead. The menu of a workstream's heading, and of "Inbox", archives all threads that
 are finished there.
 
+## See the whole backlog
+
+"Backlog", at the top of Paseo's sidebar, opens a screen with every open ticket, by workstream and with the inbox last.
+"Inbox" in Atelier's sidebar view opens it at the inbox. Click a ticket to read it beside the list, and "About"
+for the text of its workstream. The icon before a title shows whether the ticket is running, held by a thread, ready,
+blocked or a draft: point at the row for the word.
+
+Search by title or id, or choose one repository. The device remembers that choice and the groups that you
+unfolded. Nothing can be changed here: ask a thread, or use the CLI. Changes show within about 10 seconds.
+
 ## Use the ticket panel
 
 Beside a thread's chat, the plugin's panel "Tickets" lists the tickets that the thread holds. Beside a
@@ -177,11 +187,27 @@ atelier commit kinds/rollout/config.toml kinds/rollout/work.md
 atelier ticket add "Roll out the new search" --kind rollout
 ```
 
+Two optional keys in `config.toml` say how the backlog in Paseo shows the kind. `icon` is a name as written on
+[lucide.dev](https://lucide.dev/icons), and `color` one of those that `atelier kind list --help` names:
+
+```toml
+icon = "flask-conical"
+color = "green"
+```
+
+Without them, a kind of your own gets a gray tag, and a built-in kind keeps its look. `atelier commit` refuses a color
+that it doesn't know and an icon that isn't written like a name. Neither ever stops a ticket: the kind is shown with
+the default, and `atelier kind list` says why. An icon that your version of Paseo doesn't have isn't noticed: the
+kind then shows without one.
+
+Update Atelier everywhere you use the studio before you add these keys. A version from before them
+takes the kind for broken, and starts no runs for its tickets.
+
 To change a built-in kind, use its name for the folder and add only the files that you want to replace. Start
 from the texts that `atelier kind show <name>` prints. What a built-in kind delivers can't change, and `idea`
 can't be replaced.
 
-A kind with a mistake can't be used until you correct it, also if it replaces a built-in one. `atelier kind list`
+A kind with any other mistake can't be used until you correct it, also if it replaces a built-in one. `atelier kind list`
 names the file and the problem. If you change what your kind `delivers`, tickets that already had runs can
 finish the open ones, but not start others. A run that is continued then has no section for the kind in its brief.
 

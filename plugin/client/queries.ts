@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
+import { type Backlog, readBacklog, readTicket, readWorkstream, type TicketText, type WorkstreamText } from "../shared/backlog.ts";
 import { type Finished, readFinished } from "../shared/finished.ts";
 import { type History, readHistory, readRun, type ShownRun } from "../shared/history.ts";
 import type { Need } from "../shared/standing.ts";
@@ -11,6 +12,7 @@ const ASKING = { networkMode: "always", retry: false } as const;
 const POLL_EVERY_MS = 3_000;
 const POLLING = { refetchInterval: POLL_EVERY_MS, ...ASKING } as const;
 
+export const BACKLOG_EVERY_MS = 10_000;
 const HISTORY_EVERY_MS = 30_000;
 export const RETRY_EVERY_MS = 30_000;
 
@@ -22,6 +24,22 @@ export function studiosQuery(list: () => Promise<Studio[]>) {
 
 export function overviewQuery({ directory }: Studio, ask: Ask<{ directory: string }, Overview>) {
   return queryOptions({ queryKey: [readOverview.name, directory], queryFn: keepingLast(() => ask({ directory })), ...POLLING });
+}
+
+export function backlogQuery(of: { directory: string }, ask: Ask<typeof of, Backlog>) {
+  return whileViewed([readBacklog.name, of.directory], () => ask(of));
+}
+
+export function ticketQuery(of: { directory: string; ticket: string }, ask: Ask<typeof of, TicketText>) {
+  return whileViewed([readTicket.name, of.directory, of.ticket], () => ask(of));
+}
+
+export function workstreamQuery(of: { directory: string; workstream: string }, ask: Ask<typeof of, WorkstreamText>) {
+  return whileViewed([readWorkstream.name, of.directory, of.workstream], () => ask(of));
+}
+
+function whileViewed<Value>(queryKey: string[], read: () => Promise<Answer<Value>>) {
+  return queryOptions<Latest<Value>>({ queryKey, queryFn: keepingLast(read), staleTime: 0, refetchInterval: BACKLOG_EVERY_MS, ...ASKING });
 }
 
 export function questionQuery({ ref }: Pick<ListedAgent, "ref">, read: () => Promise<Need | null>) {

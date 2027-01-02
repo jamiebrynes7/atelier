@@ -2,17 +2,18 @@ import { openExternalUrl, type PluginWorkspacePanelProps, useRpc, useWorkspaceLa
 import { ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { locateTicket, readRun } from "../../shared/history.ts";
+import { locateTicket } from "../../shared/history.ts";
 import { type Dotted, grouped, spoken } from "../grouping.ts";
 import { ageOf } from "../history/age.ts";
 import { rowsOf, type RunNeed, summaryOf } from "../history/events.ts";
+import { useFindWorker } from "../history/worker.ts";
 import { TicketHistory } from "../history/history.tsx";
 import { useAgentIn, useListedAgents, useNow, useStudios } from "../hooks.ts";
 import { Count, Dot, ErrorLine, FirstLine, LargeHeading, type Look, Mark, Note, PressableRow, Subtitle, Title, TwoLines } from "../rows.tsx";
 import type { FinishedTicket } from "./finished.ts";
 import { useChatBeside, useFinished, useFinishedHistory, useHistory, useIsVisible, useOpenTicket } from "./hooks.ts";
 import { ordered } from "./order.ts";
-import { subjectOf, type Ticket, type TicketRef, workerOf } from "./subject.ts";
+import { subjectOf, type Ticket, type TicketRef } from "./subject.ts";
 
 const SCRAPPED = "Scrapped";
 
@@ -32,23 +33,14 @@ export function Panel(view: PluginWorkspacePanelProps) {
   const agents = useListedAgents();
   const { studios, error: listError, isAnswered } = useStudios({ enabled: isVisible });
   const now = useNow();
+  const groups = grouped(agents, studios.map((studio) => ({ ...studio, overview: studio.lastOverview })), now);
   const layout = useWorkspaceLayout(workspaceId);
   const toast = useToast();
-  const showRun = useRpc(readRun);
+  const findWorker = useFindWorker(agents, groups);
   const locate = useRpc(locateTicket);
   const chat = useAgentIn(agents, chatId);
-  const groups = grouped(agents, studios.map((studio) => ({ ...studio, overview: studio.lastOverview })), now);
   const subject = subjectOf(chat, groups, isAnswered);
   const error = listError ?? studios.find((studio) => studio.error !== null)?.error ?? null;
-
-  async function findWorker({ directory }: TicketRef, run: string): Promise<string> {
-    const known = workerOf(run, agents, groups);
-    if (known !== null) return known;
-    const answer = await showRun({ directory, run });
-    if (answer.status === "failed") throw new Error(answer.error);
-    if (!answer.value.worker) throw new Error("This run has no worker");
-    return answer.value.worker.agent;
-  }
 
   async function findFile({ directory, id }: TicketRef): Promise<string> {
     const answer = await locate({ directory, ticket: id });
@@ -62,7 +54,7 @@ export function Panel(view: PluginWorkspacePanelProps) {
     isVisible,
     now,
     error,
-    openChat: (ticket, run) => orSay(findWorker(ticket, run).then((agentId) => navigation?.openAgent({ agentId, serverId: host.id }))),
+    openChat: (ticket, run) => orSay(findWorker(ticket.directory, run).then((agentId) => navigation?.openAgent({ agentId, serverId: host.id }))),
     openFile: (ticket) => orSay(findFile(ticket).then((path) => void layout.open({ panelId: "paseo/file", params: { path } }))),
   };
 

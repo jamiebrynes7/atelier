@@ -300,6 +300,47 @@ fn an_invalid_kind_is_refused_by_commit_with_its_file_and_the_problem() {
 }
 
 #[test]
+fn a_look_that_can_not_be_used_is_refused_by_commit_and_stops_no_ticket() {
+    let sandbox = Sandbox::studio();
+    let look = || {
+        let shown = sandbox.json(&["kind", "show", "rollout"]);
+        ["icon", "color"].map(|key| shown[key].as_str().unwrap().to_owned())
+    };
+    for (own, reason) in [
+        ("icon = \"Rocket\"", "`icon` is not written like"),
+        ("icon = 1", "`icon` is not written like"),
+        ("color = \"#3b9a57\"", "`color` is not one of gray, red"),
+        ("color = [1]", "`color` is not one of gray, red"),
+    ] {
+        sandbox.write(CONFIG, &format!("{CHANGES}{own}\n"));
+        let error = refused(&sandbox, CONFIG);
+        assert!(error.contains(CONFIG) && error.contains(reason), "{error}");
+        let id = sandbox.json(&["ticket", "add", "Roll out", "--kind", "rollout"])["id"].clone();
+        sandbox.succeed(&["ticket", "ready", id.as_str().unwrap()]);
+        assert_eq!(look(), ["tag", "gray"]);
+        for args in [&["kind", "list"][..], &["kind", "show", "rollout"]] {
+            let output = sandbox.atelier(args).output().unwrap();
+            let warning = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                output.status.success() && warning.contains(CONFIG),
+                "{warning}"
+            );
+            assert!(warning.contains(reason), "{warning}");
+        }
+    }
+    sandbox.write(
+        CONFIG,
+        &format!("{CHANGES}icon = \"rocket\"\ncolor = \"green\"\n"),
+    );
+    sandbox.succeed(&["commit", CONFIG]);
+    assert_eq!(look(), ["rocket", "green"]);
+    for args in [&["kind", "list"][..], &["kind", "show", "rollout"]] {
+        let text = sandbox.succeed(args);
+        assert!(text.contains("rocket") && text.contains("green"), "{text}");
+    }
+}
+
+#[test]
 fn only_the_three_files_of_a_kind_are_committed() {
     let sandbox = Sandbox::studio();
     sandbox.write(CONFIG, CHANGES);

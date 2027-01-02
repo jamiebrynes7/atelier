@@ -5,7 +5,7 @@ Supersedes: docs/specs/2026-12-27-atelier-design.md, "Tickets" (that facts known
 are never stored) and "Layout" (one more file per ticket)
 
 Every ticket gets a recorded history of what happened to it. A panel beside a thread's chat shows
-the tickets that thread holds and, for each, its history. The board shows the same history.
+the tickets that thread holds and, for each, its history. The backlog shows the same history.
 
 > **Changed on 2026-12-29, with `atelier wait`:**
 >
@@ -63,7 +63,8 @@ to a ticket is spread over its run records, the worker's chat, GitHub and git hi
 
 - Answering requests or changing tickets in the panel.
 - An activity feed for the whole studio.
-- Upcoming tickets in the panel, and the finished ones of a workstream or the whole studio. The board has them.
+- Upcoming tickets in the panel, and the finished ones of a workstream or the whole studio. The backlog has the
+  upcoming ones.
 
 ## Ticket history
 
@@ -104,7 +105,7 @@ however many commands see it.
 - Each of these makes at most one commit per check, holding everything it found.
 - Being recorded is separate from being delivered: an event that `reconcile` recorded first is still
   returned by the owning thread's next `wait`.
-- The panel, the sidebar and the board never write. They show newer outside events live, and those
+- The panel, the sidebar and the backlog never write. They show newer outside events live, and those
   look the same as recorded ones.
 
 Tickets that existed before this change start with an empty history. Nothing is backfilled.
@@ -254,10 +255,9 @@ The panel remembers the last chat for its tab, so this also holds after a reload
 - **A report shows once the CLI has saved it,** which the thread's `atelier wait` does within its next check.
   Everything else shows without being recorded first.
 
-## The board
+## The backlog
 
-Opening a ticket on the board shows its description and criteria, then the same history, from
-creation. This replaces the separate run history there.
+Opening a ticket in the backlog shows its text and criteria, then the same history with the same component.
 
 ## Architecture
 
@@ -270,7 +270,7 @@ creation. This replaces the separate run history there.
   records `status_changed` to `done` or `scrapped`, and then `released` with the thread. `atelier thread finished` is
   a command of its own, because `atelier overview` is asked every 3 seconds and the archive only grows.
 - **The plugin** maps events to text and colours, and draws them with one component for the panel,
-  the worker's view and the board. That component and the one for a run's results know nothing of the panel.
+  the worker's view and the backlog. That component and the one for a run's results know nothing of the panel.
 
 A replacement thread's handover, defined in the sidebar's design, includes the history of each of its
 tickets.

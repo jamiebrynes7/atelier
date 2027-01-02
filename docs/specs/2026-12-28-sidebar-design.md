@@ -1,11 +1,14 @@
 # Atelier sidebar: design
 
 Date: 2026-12-28
-Supersedes: docs/specs/2026-12-27-atelier-design.md, "The board" (where it opens) and "Leases and
+Supersedes: docs/specs/2026-12-27-atelier-design.md, "Leases and
 reconcile" (the row for a dropped lease with an active worker or open PR)
 
 A Paseo sidebar view that shows which agents need the user, and which workstream each agent belongs
-to. It is part of the Atelier Paseo plugin, together with the board.
+to. It is part of the Atelier Paseo plugin, together with the backlog.
+
+> **Changed on 2027-01-02, with the backlog:** the screen that this design called the board is the backlog, which
+> the overall design describes. "Inbox" opens it with the inbox unfolded.
 
 ## Problem
 
@@ -60,7 +63,7 @@ Other agents                   2 >
 | Workstream | A heading, for each workstream with a live thread or an active run | Nothing |
 | Thread | Its Paseo title, and its number of active runs if it has any | Name: opens its chat. Count: expands its runs. |
 | Run | The ticket's title, with the ticket's id, the repository and the host as a subtitle | Opens the worker's chat |
-| Inbox | The number of drafts to triage, then the threads whose place is the inbox | Opens the board |
+| Inbox | The number of drafts to triage, then the threads whose place is the inbox | Opens the backlog, with the inbox unfolded |
 | Other agents | Collapsed. Every agent that has no other place. | Expands |
 
 - A workstream can have several threads, and a thread serves one workstream. A thread names itself with
@@ -68,7 +71,7 @@ Other agents                   2 >
   renaming it in Paseo is enough.
 - Workstreams, and the threads in them, are listed oldest first, so rows don't move as states change.
 - Threads start collapsed. Which ones are expanded is remembered on each device.
-- A workstream without live threads or active runs appears only on the board. A closed one stays until
+- A workstream without live threads or active runs appears only in the backlog. A closed one stays until
   its last thread is archived.
 - An agent is live if Paseo lists it and it isn't archived. Workstreams go by when they were created,
   and threads by when Paseo created the agent.
@@ -80,9 +83,9 @@ Other agents                   2 >
 - Finished threads are never hidden. They stay where they are until the user archives them.
 - Actions are in a menu, which "The context menu" describes.
 - With more than one studio, each gets a heading above its workstreams. With one, there is none.
-- A sidebar row opens the board, which is a full-page screen instead of a workspace tab.
+- A row at the top of Paseo's sidebar opens the backlog, which is a full-page screen instead of a workspace tab.
 - "Needs you" lists only what an agent is blocked on, or work that has stopped. Drafts to triage and
-  workstreams to confirm stay on the board.
+  workstreams to confirm are in the backlog.
 
 ### Where an agent is listed
 
@@ -375,7 +378,7 @@ sidebar view (client) --- agents, status, questions, labels ------ Paseo
 
 - **The CLI** owns all studio data and rules. Handing over, stopping and reconciling are CLI commands. Only the
   plain archiving of a thread is a call from the app to Paseo.
-- **One query**, `atelier overview --json`, returns what the sidebar and the board need from one studio:
+- **One query**, `atelier overview --json`, returns what the sidebar needs from one studio, and the backlog in part:
   all workstreams, closed ones included; the current leases; the active runs with their ticket, thread,
   worker, repository, host and stage; the number of inbox drafts; and the files that couldn't be read. A run is
   active until it has ended or another one continues it. `null` says that a ticket is in the inbox, that
@@ -499,6 +502,6 @@ From Paseo's documentation, not tested:
 
 ## Delivery
 
-Part of the first version, with the board. It depends on leases, dispatch, reports and reconcile, and
+Part of the first version, with the backlog. It depends on leases, dispatch, reports and reconcile, and
 on `needs_user` in the `agent-status` plugin in the user's dotfiles. On
 one host, the host in a run's subtitle is always the same; it is shown from the start.
