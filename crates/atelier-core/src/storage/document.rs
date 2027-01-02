@@ -12,6 +12,7 @@ use crate::domain::text::InvalidLine;
 use crate::domain::{id, instructions};
 use crate::storage::Storage;
 use crate::storage::error::{Error, Unreadable};
+use crate::storage::history::UnreadableLine;
 
 const FENCE: &str = "---\n";
 
@@ -85,6 +86,8 @@ pub enum Malformed {
     Kind(Problem),
     #[error("the record is invalid: {0}")]
     Record(serde_json::Error),
+    #[error(transparent)]
+    Event(UnreadableLine),
 }
 
 #[cfg(test)]

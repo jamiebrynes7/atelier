@@ -80,6 +80,10 @@ impl Error {
                 reason: Malformed::NotRead(source),
             }),
             Self::Unreadable(unreadable) => Ok(unreadable),
+            Self::UnreadableHistory { path, line } => Ok(Unreadable {
+                path,
+                reason: Malformed::Event(line),
+            }),
             error => Err(error),
         }
     }

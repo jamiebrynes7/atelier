@@ -28,6 +28,14 @@ enum ThreadCommand {
         name: agent::Name,
     },
     #[command(
+        about = "List the tickets that a thread finished",
+        long_about = "List the closed tickets that the calling thread, or the one named, held when they were closed, as done or scrapped. The last one closed comes first. A ticket that the thread released before is not in the list, nor one that was reopened. After a handover, the tickets that were closed before it stay with the old thread. A ticket that can't be read is named, unless its history shows that it was another thread's, and the rest is listed."
+    )]
+    Finished {
+        #[arg(help = "The thread whose tickets to list, instead of the calling one")]
+        thread: Option<agent::Id>,
+    },
+    #[command(
         about = "Hand a thread over to a new one, which takes its place",
         long_about = "Start a new thread that takes over from the calling thread, or from the one named. Use it for example when the chat has become long. The new thread has the same title, model and permissions, runs in the same workspace, and holds all tickets of the old one. Runs go on. It starts with a message that names the files of each ticket, each unfinished run, the last messages of the old thread, and the note. Write decisions about a ticket into the ticket first and commit that with `atelier commit`, because the new thread trusts those files over the messages, and a ticket with uncommitted changes can't be handed over, and say in the note what is in no ticket yet. At the end the old thread is archived, so a thread that hands itself over is interrupted there: make this the last thing it does. If the new thread can't be started or can't get the tickets, nothing changes and the old one goes on. It is refused while a run of the thread is still starting, and if a ticket of it can't be read. It works without a ticket too, unless the thread works for another studio. A thread that is archived or deleted can be named if it still holds a ticket."
     )]
@@ -60,6 +68,16 @@ impl ThreadArgs {
                 match self.context.json {
                     true => output::named_thread_json(&thread, &name)?,
                     false => output::line(&format!("named thread {thread} \"{name}\""))?,
+                }
+                Ok(())
+            }
+            ThreadCommand::Finished { thread } => {
+                let thread = named_or_calling(thread)?;
+                let finished = self.context.open_studio()?.finished_by(&thread)?;
+                output::skipped(&finished.unreadable);
+                match self.context.json {
+                    true => output::finished::json(&finished)?,
+                    false => output::finished::text(&mut io::stdout().lock(), &finished)?,
                 }
                 Ok(())
             }

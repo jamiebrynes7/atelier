@@ -132,6 +132,38 @@ pub(crate) fn last_holder(events: &[Event]) -> Option<&agent::Id> {
     })?
 }
 
+#[derive(Debug)]
+pub(crate) struct Closing {
+    pub(crate) at: Timestamp,
+    pub(crate) status: ticket::Status,
+    pub(crate) holder: Option<agent::Id>,
+}
+
+impl Closing {
+    pub(crate) fn last_in(events: &[Event]) -> Option<Self> {
+        let (index, at, status) =
+            events
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(index, event)| match event.kind {
+                    Kind::StatusChanged(StatusChange { to, .. }) => Some((index, event.time, to)),
+                    _ => None,
+                })?;
+        let holder = || {
+            events[index..].iter().find_map(|event| match &event.kind {
+                Kind::Released(Holder { thread }) => Some(thread.clone()),
+                _ => None,
+            })
+        };
+        status.is_closed().then(|| Self {
+            at,
+            status,
+            holder: holder(),
+        })
+    }
+}
+
 pub(crate) fn landed_since_approval(events: &[Event]) -> BTreeSet<&run::Id> {
     let approval = StatusChange {
         from: ticket::Status::Draft,
@@ -202,6 +234,14 @@ impl Kind {
                 Some(thread)
             }
             _ => None,
+        }
+    }
+
+    pub(crate) fn names_holder(&self, thread: &agent::Id) -> bool {
+        match self {
+            Self::Leased(holder) | Self::Released(holder) => holder.thread == *thread,
+            Self::HandedOver(Transfer { from, to }) => [from, to].contains(&thread),
+            _ => false,
         }
     }
 
@@ -567,6 +607,69 @@ mod tests {
             ended("04", "landed"),
         ]);
         assert_eq!(landed(&events), ["t-1-03", "t-1-04"]);
+    }
+
+    #[test]
+    fn a_closed_ticket_belongs_to_whoever_held_it_at_its_last_closing() {
+        let [alice, bob] = [
+            "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+            "335fb2cc-3f0b-4cc3-9901-7c250cb8cbaa",
+        ];
+        let at = |minute: usize, details: &str| {
+            event(&format!(
+                r#"{{"time":"2026-12-28T10:0{minute}:00Z","kind":{details}}}"#
+            ))
+        };
+        let status =
+            |from: &str, to: &str| format!(r#""status_changed","from":"{from}","to":"{to}""#);
+        let released = |thread: &str| format!(r#""released","thread":"{thread}""#);
+        let leased = |thread: &str| format!(r#""leased","thread":"{thread}""#);
+        let merged = || {
+            let pr = "https://github.com/me/site/pull/41";
+            format!(r#""pr_merged","pr":"{pr}","run":"t-a-01""#)
+        };
+        let (done, scrapped) = (status("ready", "done"), status("draft", "scrapped"));
+        let reopened = status("done", "draft");
+        for (story, expected) in [
+            (vec![], None),
+            (vec![leased(alice), released(alice)], None),
+            (vec![done.clone()], Some((0, None))),
+            (
+                vec![leased(alice), released(alice), done.clone()],
+                Some((2, None)),
+            ),
+            (
+                vec![leased(alice), done.clone(), released(alice)],
+                Some((1, Some(alice))),
+            ),
+            (
+                vec![done.clone(), merged(), released(alice)],
+                Some((0, Some(alice))),
+            ),
+            (vec![done.clone(), released(alice), reopened.clone()], None),
+            (
+                vec![
+                    done,
+                    released(alice),
+                    reopened,
+                    leased(bob),
+                    scrapped,
+                    released(bob),
+                ],
+                Some((4, Some(bob))),
+            ),
+        ] {
+            let events: Vec<_> = story.iter().enumerate().map(|(n, it)| at(n, it)).collect();
+            let found = Closing::last_in(&events).map(|closing| {
+                let index = events.iter().position(|event| event.time == closing.at);
+                (
+                    index.unwrap(),
+                    closing.holder.map(|holder| holder.to_string()),
+                )
+            });
+            let expected = expected.map(|(index, holder)| (index, holder.map(str::to_owned)));
+            assert_eq!(found, expected, "{story:?}");
+        }
     }
 
     #[test]

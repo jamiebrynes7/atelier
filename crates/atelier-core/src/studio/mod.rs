@@ -4,6 +4,7 @@ pub mod closing;
 pub mod coverage;
 mod deliveries;
 pub mod error;
+pub mod finished;
 pub mod import;
 pub mod instructions;
 pub(crate) mod kinds;
