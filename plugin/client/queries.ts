@@ -1,16 +1,18 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
+import { type Finished, readFinished } from "../shared/finished.ts";
 import { type History, readHistory, readRun, type ShownRun } from "../shared/history.ts";
 import type { Need } from "../shared/standing.ts";
 import { listStudios, type Overview, readOverview, type Studio } from "../shared/studios.ts";
 import type { ListedAgent } from "./agents.ts";
-import { keepingLast } from "./latest.ts";
+import { keepingLast, type Latest } from "./latest.ts";
 
 const ASKING = { networkMode: "always", retry: false } as const;
 const POLL_EVERY_MS = 3_000;
 const POLLING = { refetchInterval: POLL_EVERY_MS, ...ASKING } as const;
 
-export const HISTORY_EVERY_MS = 30_000;
+const HISTORY_EVERY_MS = 30_000;
+export const RETRY_EVERY_MS = 30_000;
 
 type Ask<Input, Value> = (input: Input) => Promise<Answer<Value>>;
 
@@ -32,14 +34,37 @@ export function questionQuery({ ref }: Pick<ListedAgent, "ref">, read: () => Pro
   });
 }
 
+function historyKey({ directory, ticket }: { directory: string; ticket: string }): string[] {
+  return [readHistory.name, directory, ticket];
+}
+
 export function historyQuery(of: { directory: string; ticket: string }, ask: Ask<typeof of, History>) {
   return queryOptions({
-    queryKey: [readHistory.name, of.directory, of.ticket],
+    queryKey: historyKey(of),
     queryFn: keepingLast(() => ask(of)),
     staleTime: 0,
     refetchInterval: HISTORY_EVERY_MS,
     ...ASKING,
   });
+}
+
+function whenShown<Value>(queryKey: string[], read: () => Promise<Answer<Value>>) {
+  return queryOptions<Latest<Value>>({
+    queryKey,
+    queryFn: keepingLast(read),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: ({ state: { data } }) => (data && data.error !== null ? RETRY_EVERY_MS : false),
+    ...ASKING,
+  });
+}
+
+export function finishedHistoryQuery(of: { directory: string; ticket: string }, ask: Ask<typeof of, History>) {
+  return whenShown(historyKey(of), () => ask(of));
+}
+
+export function finishedQuery(of: { directory: string; thread: string }, ask: Ask<typeof of, Finished>) {
+  return whenShown([readFinished.name, of.directory, of.thread], () => ask(of));
 }
 
 export function runQuery(of: { directory: string; run: string }, reportedAt: string, ask: Ask<typeof of, ShownRun>) {

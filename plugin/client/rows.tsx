@@ -240,7 +240,7 @@ export function Passage({ view, heading, text, depth }: { view: Look; heading?: 
   );
 }
 
-export function Mark({ view, icon, tone }: { view: Look; icon: "Check" | "X" | "CornerDownRight"; tone: "danger" | "muted" }) {
+export function Mark({ view, icon, tone }: { view: Look; icon: "Check" | "X" | "CornerDownRight" | "ChevronDown" | "ChevronRight"; tone: "danger" | "muted" }) {
   const { statusDanger, foregroundMuted } = view.theme.colors;
   return (
     <View style={[styles.dotColumn, { height: titleLine(view) }]}>

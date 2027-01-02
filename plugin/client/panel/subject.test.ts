@@ -8,6 +8,7 @@ import type { ListedAgent } from "../agents.ts";
 import { grouped, type KnownStudio } from "../grouping.ts";
 import { needsIn } from "../needs.ts";
 import { agent } from "../testing.ts";
+import { turnFor } from "./asking.ts";
 import { ordered } from "./order.ts";
 import { subjectOf, type Ticket, workerOf } from "./subject.ts";
 
@@ -61,7 +62,7 @@ test("each chat shows what the spec's table says", () => {
   assert.equal(shown("far"), "none");
   assert.equal(shown("other"), "none");
   const idle = beside("thread", [thread], [studio({})]);
-  assert.deepEqual(idle, { kind: "thread", id: "thread", title: "Epics and ids", tickets: [] });
+  assert.deepEqual(idle, { kind: "thread", id: "thread", title: "Epics and ids", tickets: [], signs: JSON.stringify([[WORK, []]]) });
 });
 
 test("a thread that isn't listed, such as an archived one, still shows its tickets", () => {
@@ -137,4 +138,17 @@ test("the worker of a run is found by its record or its label", () => {
   const agents = [working("t-1-01"), agent("old", { studio: WORK, run: "t-0-01" })];
   const groups = grouped(agents, [studio({ runs: [run("t-1")] })], NOW);
   assert.deepEqual(["t-1-01", "t-0-01", "t-5-01"].map((id) => workerOf(id, agents, groups)), ["t-1-01", "old", null]);
+});
+
+test("closing a thread's last ticket is a change even while another studio was never read", () => {
+  const unread = { ...studio(null), studio: { directory: "/unread", name: "unread" } };
+  const signsWith = (studios: KnownStudio[]) => {
+    const subject = beside("thread", [agent("thread", { studio: WORK, workstream: "epics" })], studios);
+    assert.equal(subject.kind, "thread");
+    return subject.kind === "thread" ? subject.signs : null;
+  };
+  const before = signsWith([studio({ leases: [lease("t-1")] }), unread]);
+  const after = signsWith([studio({}), unread]);
+  assert.equal(turnFor(before, after, { isVisible: true, isFirstRead: false }).asksNow, true);
+  assert.equal(signsWith([studio(null), unread]), null);
 });

@@ -83,6 +83,9 @@ time you open such a chat in a workspace. If you closed it, the "+" beside the E
 Click a ticket for its history, and an event for what it is about. Right-click a ticket, or press and hold it,
 to open its file.
 
+At the panel's lower edge, "Finished" unfolds the tickets that the thread held when they were closed. After a
+handover they stay beside the old thread's chat. `atelier thread finished` lists the same.
+
 ## Capture an idea
 
 Type `/capture <idea>` in any chat in Paseo. An agent in the background turns it into a draft in the inbox, with
