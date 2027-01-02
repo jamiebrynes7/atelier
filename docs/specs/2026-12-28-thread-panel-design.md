@@ -43,6 +43,9 @@ the tickets that thread holds and, for each, its history. The board shows the sa
 > **Changed on 2027-01-01, with threads that are replaced:** the event of a handover is `handed_over`, with
 > both threads as `from` and `to`. It stands in place of `released` and `leased`.
 
+> **Changed on 2027-01-02, with finished tickets:** the panel also lists the tickets that the thread finished, which
+> was a non-goal before. "Finished tickets" below describes them.
+
 ## Problem
 
 A thread with several tickets in flight gives no overview of them, short of asking it. What happened
@@ -60,7 +63,7 @@ to a ticket is spread over its run records, the worker's chat, GitHub and git hi
 
 - Answering requests or changing tickets in the panel.
 - An activity feed for the whole studio.
-- Upcoming or finished tickets in the panel. The board has them.
+- Upcoming tickets in the panel, and the finished ones of a workstream or the whole studio. The board has them.
 
 ## Ticket history
 
@@ -144,10 +147,44 @@ Epics and ids                          Epics and ids
   question in a prompt, which the history doesn't have. An open ticket shows it as its last event, unless the
   history says the same already.
 - **Order:** failed, then needing the user, then oldest first. Rows don't move while one is open.
-- **A ticket leaves** the panel when the thread no longer holds it.
+- **A ticket leaves** the list when the thread no longer holds it. If the thread closed it, it is then under
+  "Finished".
 - **Right-click or long press** on a row opens the ticket's file in Paseo, also from a worker's workspace. It is
   the only action, so there is no menu. A long press opens it on release, unless
   the finger moved: a sheet that appears under the finger would take the release as a tap.
+
+### Finished tickets
+
+```
+Epics and ids                          Epics and ids
+No tickets in flight                   No tickets in flight
+
+                                       v Finished                     20
+                                         . Update the importer         12h
+                                         . Archive threads safely      12h
+                                             . Started                 14h
+                                             . PR 43 opened            12h
+                                             . PR 43 merged            12h
+                                         . An idea that was dropped     2d
+> Finished                     20          Scrapped
+```
+
+- **Which tickets:** those that the thread held when they were closed, as done or scrapped, and that are still closed. If
+  a ticket was closed more than once, the last closing counts. One that the thread released before, or that was
+  reopened, isn't there. Neither is one that no thread held, such as most imported ones. A ticket that is reopened
+  while the panel is in view leaves the list when the panel next asks.
+- **After a handover,** the new thread starts without the old one's finished tickets. They stay with the old thread,
+  whose chat can still be opened.
+- **"Finished" with its count is at the lower edge of the panel,** however many tickets are in flight. Without
+  finished tickets it isn't there.
+- **Unfolded, it grows upwards from there.** The row stays in sight, and each of the two lists scrolls by itself. The
+  tickets in flight keep the room that they need, up to half of the height.
+- **Order and look:** the last one closed first, with its age on the right and a grey dot. There is no subtitle, except
+  "Scrapped" for a scrapped ticket, which also stays while the ticket is open.
+- **A click, a right-click and a long press** do what they do in the list above. One ticket at most is open across
+  both lists.
+- **It starts folded** each time the panel turns to the thread, and unfolds if the ticket that was left open is in it.
+  So a ticket whose history is open when its thread closes it stays open. Whether it was folded isn't remembered.
 
 ### History in the panel
 
@@ -190,7 +227,7 @@ shows its evidence. Proposed follow-ups come last, if there are any, and a click
 
 | Focused chat | The panel shows |
 |---|---|
-| A thread, also an archived one | Its tickets |
+| A thread, also an archived one | Its tickets, and those it finished |
 | A thread that holds none | "No tickets in flight" |
 | A worker | The history of its ticket, under the ticket's title, without the list |
 | Any other agent, or one whose studio is on another host | "Not an Atelier chat" |
@@ -205,6 +242,8 @@ The panel remembers the last chat for its tab, so this also holds after a reload
 |---|---|---|
 | Which tickets a thread holds, and their active runs | `atelier overview` | Every 3 seconds, shared with the sidebar |
 | What happened to a ticket | `atelier ticket history <id>` | When it comes into view, every 30 seconds, and at once when its runs, or their workers' notes or state in Paseo, change |
+| Which tickets a thread finished | `atelier thread finished <thread>`, in each studio | When the panel comes into view on the thread, and when its tickets in flight change. If the command fails, every 30 seconds until it works |
+| What happened to a finished ticket | `atelier ticket history <id>` | When it is opened, or comes into view again while it is open. If the command fails, every 30 seconds until it works |
 | A run's results | `atelier run show <run>` | When they are unfolded, once for each report |
 | The ticket's file | `atelier ticket show <id>` | When it is opened |
 
@@ -227,6 +266,9 @@ creation. This replaces the separate run history there.
 - **The CLI** returns a ticket's history as JSON: recorded events merged with newer live ones, each
   marked as one or the other. A report is asked for by itself. What the plugin relies on in these answers is
   in `plugin/contract.json`.
+- **What a thread finished is worked out from the histories** in the archive, and not stored: closing a held ticket
+  records `status_changed` to `done` or `scrapped`, and then `released` with the thread. `atelier thread finished` is
+  a command of its own, because `atelier overview` is asked every 3 seconds and the archive only grows.
 - **The plugin** maps events to text and colours, and draws them with one component for the panel,
   the worker's view and the board. That component and the one for a run's results know nothing of the panel.
 
@@ -245,6 +287,10 @@ tickets.
   returns an event that isn't recorded.
 - **The CLI is missing or fails.** The panel keeps what it showed last, below one line with the error. If only
   one ticket's history fails, the line is in that ticket, also while it is closed.
+- **A finished ticket or its history can't be read.** The others are listed, and a line under "Finished" names the
+  file, also while the section is folded or has nothing else. It is named only beside a thread that the readable part
+  of its history mentions, or beside every thread if nothing can be read from it. If the command fails, the section
+  keeps what it showed, with the error.
 
 ## Testing seams
 

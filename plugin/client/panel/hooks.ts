@@ -1,11 +1,14 @@
 import { type PluginPanelProps, useRpc, useSettings, useTabState, useWorkspaceLayout } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
+import { readFinished } from "../../shared/finished.ts";
 import { readHistory } from "../../shared/history.ts";
 import { afterClick, openIn, openTickets } from "../../shared/panel.ts";
-import { historyQuery } from "../queries.ts";
-import type { Ticket } from "./subject.ts";
+import { finishedHistoryQuery, finishedQuery, historyQuery } from "../queries.ts";
+import { type Reading, turnFor } from "./asking.ts";
+import { type AllFinished, finishedIn } from "./finished.ts";
+import type { Ticket, TicketRef } from "./subject.ts";
 
 type Tab = PluginPanelProps<object>["tab"];
 
@@ -34,14 +37,38 @@ export function useIsVisible(workspaceId: string, tab: Tab): boolean {
 export function useHistory({ directory, id, signs }: Ticket, isVisible: boolean) {
   const ask = useRpc(readHistory);
   const { data, refetch } = useQuery({ ...historyQuery({ directory, ticket: id }, ask), enabled: isVisible });
-  const isFirstRead = data === undefined;
-  const asked = useRef(signs);
-  useEffect(() => {
-    if (asked.current === signs || (isVisible && isFirstRead)) return;
-    asked.current = signs;
-    if (isVisible) void refetch();
-  }, [signs, isVisible, isFirstRead, refetch]);
+  useAskAgain(signs, { isVisible, isFirstRead: data === undefined }, refetch);
   return data ?? { value: null, error: null };
+}
+
+export function useFinishedHistory({ directory, id }: TicketRef, isVisible: boolean) {
+  const ask = useRpc(readHistory);
+  const { data } = useQuery({ ...finishedHistoryQuery({ directory, ticket: id }, ask), enabled: isVisible });
+  return data ?? { value: null, error: null };
+}
+
+interface FinishedBy {
+  thread: string;
+  studios: readonly string[];
+  inFlight: readonly TicketRef[];
+  signs: string | null;
+  shownError: string | null;
+}
+
+export function useFinished({ thread, studios, inFlight, signs, shownError }: FinishedBy, isVisible: boolean): AllFinished {
+  const ask = useRpc(readFinished);
+  const answers = useQueries({ queries: studios.map((directory) => ({ ...finishedQuery({ directory, thread }, ask), enabled: isVisible })) });
+  useAskAgain(signs, { isVisible, isFirstRead: answers.some(({ data }) => data === undefined) }, () => answers.forEach(({ refetch }) => void refetch()));
+  return finishedIn(studios.map((directory, index) => ({ directory, answer: answers[index]?.data })), inFlight, shownError);
+}
+
+function useAskAgain(signs: string | null, reading: Reading, askAgain: () => unknown) {
+  const last = useRef(signs);
+  useEffect(() => {
+    const { asked, asksNow } = turnFor(last.current, signs, reading);
+    last.current = asked;
+    if (asksNow) askAgain();
+  });
 }
 
 export function useOpenTicket(thread: string) {

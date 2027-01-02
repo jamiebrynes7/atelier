@@ -2,17 +2,20 @@ import type { ListedAgent } from "../agents.ts";
 import { type Dotted, type Groups, type KnownStudio, mostUrgent, type Run, type StudioGroups, type Thread, threadTitleOf } from "../grouping.ts";
 import type { RunNeed } from "../history/events.ts";
 
-export interface Ticket {
+export interface TicketRef {
   directory: string;
   id: string;
   title: string;
+}
+
+export interface Ticket extends TicketRef {
   dot: Dotted;
   need: RunNeed | null;
   signs: string;
 }
 
 export type Subject =
-  | { kind: "thread"; id: string; title: string; tickets: Ticket[] | null }
+  | { kind: "thread"; id: string; title: string; tickets: Ticket[] | null; signs: string | null }
   | { kind: "worker"; ticket: Ticket }
   | { kind: "pending" }
   | { kind: "none" };
@@ -33,7 +36,7 @@ export function subjectOf(chat: ListedAgent | null, { studios }: Groups<KnownStu
   const title = threadTitleOf(chat, studios.map(({ of }) => of));
   if (title !== null) {
     const isKnown = studios.every(({ of }) => of.overview !== null);
-    return { kind: "thread", id: chat.ref.id, title, tickets: isKnown || held.length > 0 ? held : null };
+    return { kind: "thread", id: chat.ref.id, title, tickets: isKnown || held.length > 0 ? held : null, signs: heldSignsOf(held, studios) };
   }
   return { kind: isAnswered && studios.every(({ of }) => of.overview !== null) ? "none" : "pending" };
 }
@@ -48,6 +51,12 @@ function ticketsOf(chat: ListedAgent, studios: readonly Known[]): Ticket[] {
     const leases = studio.of.overview?.leases ?? [];
     return leases.filter(({ thread }) => thread === chat.ref.id).map(({ ticket }) => ticketOf(studio, ticket.id, ticket.title));
   });
+}
+
+function heldSignsOf(held: readonly Ticket[], studios: readonly Known[]): string | null {
+  const known = studios.filter(({ of }) => of.overview !== null).map(({ of }) => of.studio.directory);
+  if (known.length === 0) return null;
+  return JSON.stringify(known.map((studio) => [studio, held.filter(({ directory }) => directory === studio).map(({ id }) => id).sort()]));
 }
 
 function ticketOf(studio: Known, id: string, title: string): Ticket {

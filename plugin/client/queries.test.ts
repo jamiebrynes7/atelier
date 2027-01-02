@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
+import type { Finished } from "../shared/finished.ts";
 import type { History } from "../shared/history.ts";
 import type { Overview, Studio } from "../shared/studios.ts";
-import { historyQuery, overviewQuery, questionQuery, runQuery, studiosQuery } from "./queries.ts";
+import { finishedHistoryQuery, finishedQuery, historyQuery, overviewQuery, questionQuery, RETRY_EVERY_MS, runQuery, studiosQuery } from "./queries.ts";
 import { agent } from "./testing.ts";
 
 const STUDIO: Studio = { directory: "/work", name: "Work" };
@@ -13,6 +14,11 @@ function clientFor(t: TestContext): QueryClient {
   const client = new QueryClient();
   t.after(() => client.clear());
   return client;
+}
+
+function pollingOf(observer: QueryObserver<any, any, any, any, any>) {
+  const { refetchInterval } = observer.options;
+  return typeof refetchInterval === "function" ? refetchInterval(observer.getCurrentQuery()) : refetchInterval;
 }
 
 test("a host that never answered keeps its error while it is asked again", async (t) => {
@@ -53,6 +59,54 @@ test("a query that fails keeps what it read last, with the error", async (t) => 
   assert.deepEqual((await observer.refetch()).data, { value: history, error: null });
   assert.deepEqual((await observer.refetch()).data, { value: history, error: "broken" });
   assert.deepEqual((await observer.refetch()).data, { value: history, error: null });
+});
+
+test("finished tickets and their histories are asked for when they come into view, and not again while they stay", async (t) => {
+  const calls: string[] = [];
+  const answerTo = <Value>(what: string, value: Value) => async (): Promise<Answer<Value>> => {
+    calls.push(what);
+    return { status: "read", value };
+  };
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const client = clientFor(t);
+  client.mount();
+  t.after(() => client.unmount());
+  const history: History = { events: [], unreadable: 0, isComplete: true };
+  const observers = [
+    new QueryObserver(client, finishedQuery({ directory: "/work", thread: "a" }, answerTo("finished", { tickets: [], unreadable: [] }))),
+    new QueryObserver(client, finishedHistoryQuery({ directory: "/work", ticket: "t-1" }, answerTo("history", history))),
+  ];
+  const show = () => observers.map((observer) => observer.subscribe(() => {}));
+  const hide = show();
+  await settled();
+  assert.deepEqual(calls, ["finished", "history"]);
+  assert.deepEqual(observers.map(pollingOf), [false, false]);
+  t.after(() => focusManager.setFocused(undefined));
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await settled();
+  assert.equal(calls.length, 2);
+  hide.forEach((stop) => stop());
+  const hideAgain = show();
+  await settled();
+  assert.deepEqual(calls.slice(2), ["finished", "history"]);
+  hideAgain.forEach((stop) => stop());
+});
+
+test("finished tickets and a history that couldn't be read are asked for again until they can", async (t) => {
+  const client = clientFor(t);
+  const failing = async (): Promise<Answer<never>> => ({ status: "failed", error: "broken" });
+  const finished = [failing, async (): Promise<Answer<Finished>> => ({ status: "read", value: { tickets: [], unreadable: [] } })];
+  const histories = [failing, async (): Promise<Answer<History>> => ({ status: "read", value: { events: [], unreadable: 0, isComplete: true } })];
+  for (const observer of [
+    new QueryObserver(client, finishedQuery({ directory: "/work", thread: "a" }, () => finished.shift()!())),
+    new QueryObserver(client, finishedHistoryQuery({ directory: "/work", ticket: "t-1" }, () => histories.shift()!())),
+  ]) {
+    await observer.refetch();
+    assert.equal(pollingOf(observer), RETRY_EVERY_MS);
+    await observer.refetch();
+    assert.equal(pollingOf(observer), false);
+  }
 });
 
 test("a report is asked for once, and again only if that failed or there is a newer one", async (t) => {

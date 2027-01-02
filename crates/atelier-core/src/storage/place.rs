@@ -68,6 +68,7 @@ impl Shelf {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Open,
+    Archived,
     Everywhere,
 }
 
@@ -75,6 +76,7 @@ impl Scope {
     pub(crate) fn shelves(self) -> &'static [Shelf] {
         match self {
             Self::Open => &[Shelf::Open],
+            Self::Archived => &[Shelf::Archive],
             Self::Everywhere => &Shelf::ALL,
         }
     }

@@ -39,7 +39,11 @@ pub(crate) struct Listing {
 
 impl Storage {
     pub fn history(&self, id: &ticket::Id) -> Result<Stored, Error> {
-        let path = self.ticket(id)?.folder().join(FILE);
+        self.history_beside(&self.ticket(id)?.path)
+    }
+
+    pub(crate) fn history_beside(&self, ticket: &Path) -> Result<Stored, Error> {
+        let path = ticket.with_file_name(FILE);
         let Lines { events, unreadable } = Lines::parse(&self.history_content(&path)?);
         Ok(Stored {
             events,
@@ -62,8 +66,7 @@ impl Storage {
     }
 
     pub(crate) fn history_of_damaged(&self, ticket: &Damaged) -> Result<Vec<Event>, Error> {
-        let path = ticket.reason.path.with_file_name(FILE);
-        Ok(Lines::parse(&self.history_content(&path)?).events)
+        Ok(self.history_beside(&ticket.reason.path)?.events)
     }
 
     pub(crate) fn history_content(&self, path: &Path) -> Result<Vec<u8>, Error> {

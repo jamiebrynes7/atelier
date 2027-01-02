@@ -286,6 +286,22 @@
       }
     ]
   },
+  "finished": {
+    "thread": "9a41f4ab-21ec-4eee-b0b1-63dd7261e336",
+    "printed": {
+      "tickets": [
+        { "id": "t-7k2m", "title": "Parse epics", "status": "done", "closed_at": "2026-12-31T10:00:00Z" },
+        { "id": "t-2m8x", "title": "Keep blockers", "status": "scrapped", "closed_at": "2026-12-30T10:00:00Z" }
+      ],
+      "unreadable": [
+        { "path": "archive/inbox/t-4p6r/history.jsonl", "reason": "line 1: the event is not valid JSON" },
+        {
+          "path": "archive/inbox/t-9b3c/ticket.md",
+          "reason": "the file does not start with a block of fields between `---` lines"
+        }
+      ]
+    }
+  },
   "located": { "id": "t-7k2m", "path": "inbox/t-7k2m/ticket.md" },
   "capture": {
     "settings": [

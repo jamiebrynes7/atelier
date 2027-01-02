@@ -7,6 +7,7 @@ mod coverage;
 mod criteria;
 mod dispatcher;
 mod ending;
+mod finished;
 mod github;
 mod history;
 mod import;
