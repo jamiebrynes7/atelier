@@ -20,6 +20,10 @@ export interface Shown {
   studios: StudioHeader[];
 }
 
+export function errorAt({ error, studios }: { error: string | null; studios: readonly Pick<StudioHeader, "studio" | "error">[] }, directory: string): string | null {
+  return error ?? studios.find(({ studio }) => studio.directory === directory)?.error ?? null;
+}
+
 export function studiosToShow(asked: readonly Asked[], unreachable: string | null): Shown {
   const errors = asked.map(({ answer }) => (answer?.error ?? null));
   const [first = null] = errors;

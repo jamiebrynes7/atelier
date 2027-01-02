@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { Answer } from "../shared/answers.ts";
+import type { Backlog, TicketText, WorkstreamText } from "../shared/backlog.ts";
 import type { Finished } from "../shared/finished.ts";
 import type { History, ShownRun } from "../shared/history.ts";
 import type { Overview, Studio } from "../shared/studios.ts";
-import { criteriaQuery, finishedHistoryQuery, finishedQuery, historyQuery, overviewQuery, questionQuery, RETRY_EVERY_MS, runQuery, studiosQuery } from "./queries.ts";
+import { BACKLOG_EVERY_MS, backlogQuery, criteriaQuery, finishedHistoryQuery, finishedQuery, historyQuery, overviewQuery, questionQuery, RETRY_EVERY_MS, runQuery, studiosQuery, ticketQuery, workstreamQuery } from "./queries.ts";
 import { agent } from "./testing.ts";
 
 const STUDIO: Studio = { directory: "/work", name: "Work" };
@@ -154,4 +155,26 @@ test("criteria that can't be read are asked for again until they can", async (t)
   assert.equal(pollingOf(observer), RETRY_EVERY_MS);
   assert.deepEqual((await observer.refetch()).data, []);
   assert.equal(pollingOf(observer), false);
+});
+
+test("the backlog and what is open in it are asked for every ten seconds, and keep what they read last with the error", async (t) => {
+  const client = clientFor(t);
+  const backlog: Backlog = { tickets: [], workstreams: [], kinds: [], overview: { workstreams: [], leases: [], runs: [], inbox_drafts: 0 }, unreadable: [] };
+  const thenBroken = <Value>(value: Value) => {
+    const answers: Answer<Value>[] = [{ status: "read", value }, { status: "failed", error: "broken" }];
+    return async () => answers.shift()!;
+  };
+  const ticket = { id: "t-1" } as TicketText;
+  const workstream = { id: "w-1" } as WorkstreamText;
+  const asked = [
+    { observer: new QueryObserver(client, backlogQuery({ directory: "/work" }, thenBroken(backlog))), value: backlog },
+    { observer: new QueryObserver(client, ticketQuery({ directory: "/work", ticket: "t-1" }, thenBroken(ticket))), value: ticket },
+    { observer: new QueryObserver(client, workstreamQuery({ directory: "/work", workstream: "w-1" }, thenBroken(workstream))), value: workstream },
+  ];
+  assert.equal(BACKLOG_EVERY_MS, 10_000);
+  for (const { observer, value } of asked) {
+    assert.equal(pollingOf(observer), BACKLOG_EVERY_MS);
+    assert.deepEqual((await observer.refetch()).data, { value, error: null });
+    assert.deepEqual((await observer.refetch()).data, { value, error: "broken" });
+  }
 });

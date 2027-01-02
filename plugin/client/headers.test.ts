@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Asked, studiosToShow } from "./headers.ts";
+import { type Asked, errorAt, studiosToShow } from "./headers.ts";
 
 const counted = (name: string, inbox_drafts: number): Asked => ({
   studio: { directory: `/${name}`, name },
@@ -78,4 +78,11 @@ test("a studio that fails or can't be reached still has what it answered last", 
 
 test("a host without studios shows neither an inbox nor an error", () => {
   assert.deepEqual(shown([], null), { error: null, studios: [] });
+});
+
+test("the error at a studio is the one that all have, or else its own", () => {
+  const some = studiosToShow([counted("a", 0), failed("b", "broken")], null);
+  assert.deepEqual(["/a", "/b", "/gone"].map((directory) => errorAt(some, directory)), [null, "broken", null]);
+  const all = studiosToShow([failed("a", "no CLI"), failed("b", "no CLI")], null);
+  assert.deepEqual(["/a", "/b"].map((directory) => errorAt(all, directory)), ["no CLI", "no CLI"]);
 });

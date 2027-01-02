@@ -9,7 +9,8 @@ import { type Report, report } from "../../shared/report.ts";
 import { type ChangeResults, resultsOf } from "../history/results.ts";
 import { FindingRows, ProbePassages } from "../history/results.tsx";
 import { criteriaQuery } from "../queries.ts";
-import { Chevron, Count, heightOf, type Look, Passage, PressableRow, smallSize, Subtitle, titleSize } from "../rows.tsx";
+import { Chevron, Count, heightOf, type Look, Passage, PressableRow, smallSize, titleSize } from "../rows.tsx";
+import { Divider, Section, SectionTitle } from "../section.tsx";
 import { type Brief, brief, briefIn } from "./brief.ts";
 import { numberOfPr, reportIn } from "./report.ts";
 
@@ -162,34 +163,9 @@ function PrBadge({ view, pr }: { view: Look; pr: string }) {
   );
 }
 
-function Section({ view, title, note, children }: { view: Look; title: string; note: string; children: ReactNode }) {
-  return (
-    <>
-      <Divider view={view} />
-      <View style={styles.section}>
-        <SectionTitle view={view} text={title} />
-        <Subtitle view={view} text={note} />
-      </View>
-      {children}
-    </>
-  );
-}
-
-function SectionTitle({ view, text }: { view: Look; text: string }) {
-  return (
-    <Text accessibilityRole="header" style={[styles.heading, { color: view.theme.colors.foregroundMuted, fontSize: smallSize(view) }]}>
-      {text}
-    </Text>
-  );
-}
-
 function Card({ view, children }: { view: Look; children: ReactNode }) {
   const { border, surface2 } = view.theme.colors;
   return <View style={[styles.card, { borderColor: border, backgroundColor: surface2 }]}>{children}</View>;
-}
-
-function Divider({ view }: { view: Look }) {
-  return <View style={[styles.divider, { backgroundColor: view.theme.colors.border }]} />;
 }
 
 function Heading({ view, text }: { view: Look; text: string }) {
@@ -212,10 +188,8 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: 10, paddingVertical: 6, overflow: "hidden" },
   top: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: EDGE, paddingVertical: 4 },
   heading: { flex: 1, fontWeight: "600" },
-  divider: { height: 1, marginVertical: 6 },
   body: { paddingHorizontal: EDGE, paddingVertical: 6 },
   passages: { gap: 8 },
-  section: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: EDGE, paddingTop: 6, paddingBottom: 2 },
   badge: { flexDirection: "row", alignItems: "center", gap: 2 },
   pressedBadge: { opacity: 0.82 },
 });

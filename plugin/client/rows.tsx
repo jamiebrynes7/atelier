@@ -10,7 +10,7 @@ export type Look = Pick<PluginSidebarViewProps, "theme" | "layout"> & { edge?: n
 
 export type OnHold = (at: Point) => void;
 
-const RUNNING_BLUE = "#3b93e8";
+export const RUNNING_BLUE = "#3b93e8";
 const ERROR_LINES = 3;
 const CHEVRON_SIZE = 14;
 const PLACE_ICON_SIZE = 12;
@@ -289,7 +289,7 @@ function colorOf(state: Exclude<DotProps["state"], "idle" | "waiting">, { theme:
   }
 }
 
-function edgeOf({ edge = EDGE }: Look): number {
+export function edgeOf({ edge = EDGE }: Look): number {
   return edge;
 }
 
@@ -313,7 +313,7 @@ export function smallSize({ theme }: Look): number {
   return theme.fontSize?.sm ?? 12;
 }
 
-function mutedText(view: Look) {
+export function mutedText(view: Look) {
   return { color: view.theme.colors.foregroundMuted, fontSize: smallSize(view) };
 }
 

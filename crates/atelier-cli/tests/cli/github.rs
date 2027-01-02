@@ -100,12 +100,14 @@ impl GitHub {
     }
 
     pub fn merges(&self) -> Vec<String> {
-        let calls = fs::read_to_string(self.path("calls")).unwrap_or_default();
+        let mut calls = self.calls();
+        calls.retain(|call| call.starts_with("pr merge"));
         calls
-            .lines()
-            .filter(|call| call.starts_with("pr merge"))
-            .map(str::to_owned)
-            .collect()
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        let calls = fs::read_to_string(self.path("calls")).unwrap_or_default();
+        calls.lines().map(str::to_owned).collect()
     }
 
     fn pull(&self, address: &str) -> PathBuf {

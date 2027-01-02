@@ -1,4 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { BacklogItem, BacklogScreen } from "./client/backlog/screen.tsx";
+import { SCREEN } from "./client/backlog/place.ts";
 import { offerCapture } from "./client/capture/command.ts";
 import { looks } from "./client/capture/popover.tsx";
 import { addCards } from "./client/cards/cards.tsx";
@@ -14,7 +16,9 @@ export default function contribute(client: PluginClientContext) {
   const jobs = new ThreadJobs(client);
   const withdrawRest = offerWhereStudiosAre(client, () => {
     const withdraw = [
-      client.addSidebarView({ id: "atelier", title: "Atelier", Component: (view) => <Sidebar {...view} jobs={jobs} /> }),
+      client.addScreen({ id: SCREEN, title: "Backlog", Component: BacklogScreen }),
+      client.addSidebarHeaderItem({ id: SCREEN, title: "Backlog", Component: BacklogItem }),
+      client.addSidebarView({ id: "atelier", title: "Atelier", Component: (view) => <Sidebar {...view} jobs={jobs} openScreen={(screen) => client.openScreen(screen)} /> }),
       client.addWorkspacePanel({ id: PANEL, title: "Tickets", icon: "ListTree", locations: ["explorer"], Component: Panel }),
       client.addChatFooterItem({ id: "open-tickets", Component: PanelOpener }),
     ];

@@ -74,6 +74,16 @@ Right-click a thread, or press and hold it, to archive it. If it still has unfin
 a new thread or stop the work instead. The menu of a workstream's heading, and of "Inbox", archives all threads that
 are finished there.
 
+## See the whole backlog
+
+"Backlog", at the top of Paseo's sidebar, opens a screen with every open ticket, by workstream and with the inbox last.
+"Inbox" in Atelier's sidebar view opens it at the inbox. Click a ticket to read it beside the list, and "About"
+for the text of its workstream. The icon before a title shows whether the ticket is running, held by a thread, ready,
+blocked or a draft: point at the row for the word.
+
+Search by title or id, or choose one repository. The device remembers that choice and the groups that you
+unfolded. Nothing can be changed here: ask a thread, or use the CLI. Changes show within about 10 seconds.
+
 ## Use the ticket panel
 
 Beside a thread's chat, the plugin's panel "Tickets" lists the tickets that the thread holds. Beside a
